@@ -2757,7 +2757,8 @@ void doPageNumbers(Document& d) {
 void doExport(Document& d) {
     std::vector<FormField> f(3);
     f[0] = {FormField::Choice, L"Export as:", {L"PNG pictures (best for text and drawings)", L"JPEG pictures (smaller, for photos)", L"Plain text (.txt)",
-                                               L"Markdown (.md)", L"Word document (.docx)", L"Excel workbook, tables only (.xlsx)", L"CSV, tables only (.csv)"}, L"", 4};
+                                               L"Markdown (.md)", L"Word document (.docx)", L"PowerPoint slides (.pptx)", L"Excel workbook, tables only (.xlsx)",
+                                               L"CSV, tables only (.csv)"}, L"", 4};
     f[1] = {FormField::Choice, L"Picture resolution:", {L"72 dpi (screen)", L"150 dpi (good quality)", L"220 dpi (high quality)", L"300 dpi (print)"}, L"", 1};
     f[2] = {FormField::Text, L"Pages (empty = all):", {}, L""};
     g_formDoc = &d;
@@ -2765,15 +2766,15 @@ void doExport(Document& d) {
     g_formDoc = nullptr;
     if (!ok) return;
     static const exporter::Format fmts[] = {exporter::Format::Png, exporter::Format::Jpeg, exporter::Format::Text, exporter::Format::Markdown,
-                                            exporter::Format::Word, exporter::Format::ExcelXlsx, exporter::Format::Csv};
+                                            exporter::Format::Word, exporter::Format::PowerPoint, exporter::Format::ExcelXlsx, exporter::Format::Csv};
     static const int dpis[] = {72, 150, 220, 300};
-    const exporter::Format fmt = fmts[std::clamp(f[0].choice, 0, 6)];
+    const exporter::Format fmt = fmts[std::clamp(f[0].choice, 0, 7)];
     const bool pics = fmt == exporter::Format::Png || fmt == exporter::Format::Jpeg;
     std::vector<int> pages = pagesFromText(d, f[2].text);
 
     static const wchar_t* filters[] = {L"PNG pictures (*.png)\0*.png\0", L"JPEG pictures (*.jpg)\0*.jpg\0", L"Text files (*.txt)\0*.txt\0",
-                                       L"Markdown files (*.md)\0*.md\0", L"Word documents (*.docx)\0*.docx\0", L"Excel workbooks (*.xlsx)\0*.xlsx\0",
-                                       L"CSV files (*.csv)\0*.csv\0"};
+                                       L"Markdown files (*.md)\0*.md\0", L"Word documents (*.docx)\0*.docx\0", L"PowerPoint presentations (*.pptx)\0*.pptx\0",
+                                       L"Excel workbooks (*.xlsx)\0*.xlsx\0", L"CSV files (*.csv)\0*.csv\0"};
     wchar_t buf[MAX_PATH * 2] = L"";
     std::wstring base = d.title();
     size_t dot = base.find_last_of(L'.');
@@ -2782,7 +2783,7 @@ void doExport(Document& d) {
     OPENFILENAMEW ofn{sizeof(ofn)};
     ofn.hwndOwner = app.wnd;
     ofn.lpstrTitle = pics ? L"Export as (each page gets its number added)" : L"Export as";
-    ofn.lpstrFilter = filters[std::clamp(f[0].choice, 0, 6)];
+    ofn.lpstrFilter = filters[std::clamp(f[0].choice, 0, 7)];
     ofn.lpstrFile = buf;
     ofn.nMaxFile = MAX_PATH * 2;
     ofn.lpstrDefExt = exporter::extension(fmt);
@@ -3828,7 +3829,7 @@ void showToolsMenu(const RECT& anchor) {
     padd(P_SPLIT, L"Split into several files...");
     AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(pg), L"Edit pages");
     sep();
-    add(T_EXPORT, L"Export as pictures, text, Word or Excel...");
+    add(T_EXPORT, L"Export as pictures, text, Word, PowerPoint or Excel...");
     add(N_PDFA, L"Save a PDF/A copy (for archiving)...");
     HMENU rate = CreatePopupMenu();
     add(T_READ, speech::speaking() ? L"Stop reading aloud\tCtrl+Shift+U" : L"Read aloud\tCtrl+Shift+U");
@@ -4475,7 +4476,7 @@ void showMainMenu(const RECT& anchor) {
         AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(ws), L"Workspaces");
     }
     add(MM_SAVEAS, L"Save as...\tCtrl+Shift+S", has);
-    add(MM_EXPORT, L"Export as pictures, text, Word or Excel...", has);
+    add(MM_EXPORT, L"Export as pictures, text, Word, PowerPoint or Excel...", has);
     add(MM_WEBVIEW, L"Save a copy for the web (Fast Web View)...", has);
     add(MM_REPAIR, L"Repair a damaged PDF...");
     add(MM_CLOSE, L"Close tab\tCtrl+W", has);

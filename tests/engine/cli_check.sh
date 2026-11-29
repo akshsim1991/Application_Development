@@ -2,7 +2,7 @@
 # The command line features checked with any build (the Mac app, the Linux engine check), as tests/smoke.sh checks them
 # on Windows: export, compress, passwords, redaction, forms, compare, text to PDF, hidden data, page tools, pictures,
 # PDF/A, fonts and comment shapes. Results are checked with independent tools (pdfminer for text, pikepdf for structure,
-# python-docx and openpyxl). Needs python3 with: reportlab pillow pikepdf python-docx openpyxl pdfminer.six
+# python-docx, python-pptx and openpyxl). Needs python3 with: reportlab pillow pikepdf python-docx python-pptx openpyxl pdfminer.six
 # Usage: cli_check.sh PROGRAM [jpeg]   ("jpeg": the build can write JPEG pictures; the Linux check cannot)
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -30,6 +30,11 @@ check "csv keeps the number"        "grep -q '\"2,250.75\"' '$W/out.csv'"
 check "docx opens (python-docx)"    "python3 -c \"import docx;d=docx.Document('$W/out.docx');assert len(d.tables)==1\""
 check "xlsx opens (openpyxl)"       "python3 -c \"import openpyxl;w=openpyxl.load_workbook('$W/out.xlsx');assert w.active['C3'].value==2250.75\""
 check "png is the page"             "python3 -c \"from PIL import Image;im=Image.open('$W/out-1.png');assert im.size[0]>700\""
+# PowerPoint: text boxes that can be edited (fonts, sizes, paragraphs), pictures of their own, the rest as the background
+run --export pptx "$W/slides.pdf" "$W/slides.pptx"
+for w in opens title paragraph picture background raised scan; do
+  check "pptx $w (python-pptx)" "python3 '$here/pptx_check.py' '$W/slides.pptx' $w"
+done
 if [ -n "$jpeg" ]; then
   run --export jpg "$W/rich.pdf" "$W/out.jpg" 100
   check "export jpg"                "python3 -c \"from PIL import Image;assert Image.open('$W/out-1.jpg').format=='JPEG'\""

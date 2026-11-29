@@ -9,7 +9,7 @@ inline std::wstring body(const std::wstring& platform /* L"Windows" or L"macOS" 
            L". Read, search, print and present documents in tabs and windows; change and replace text, fill in and build "
            L"forms, sign, add comments, highlights, drawings, stamps, pictures and tables; add watermarks, page numbers, "
            L"bookmarks and links; reorganise, merge, split and extract pages; compress, redact, password-protect, recognise "
-           L"text (OCR), compare and measure; export pages as pictures, text, Word or Excel. Everything happens on " + where +
+           L"text (OCR), compare and measure; export pages as pictures, text, Word, PowerPoint or Excel. Everything happens on " + where +
            L", with no account, cloud service or tracking.\n\n"
            L"Created by: Akshaya Simha\n\n"
            L"DEVELOPMENT HISTORY\n"

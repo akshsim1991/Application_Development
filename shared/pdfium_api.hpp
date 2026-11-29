@@ -158,6 +158,11 @@
     X(FPDFText_GetLooseCharBox)  \
     X(FPDFText_GetFontSize)      \
     X(FPDFText_GetFontWeight)    \
+    X(FPDFText_GetFontInfo)      \
+    X(FPDFText_GetFillColor)     \
+    X(FPDFText_GetStrokeColor)   \
+    X(FPDFText_GetMatrix)        \
+    X(FPDFPageObj_GetIsActive)   \
     X(FPDFPageObj_GetType)       \
     X(FPDFImageObj_GetBitmap)    \
     X(FPDFImageObj_LoadJpegFileInline) \

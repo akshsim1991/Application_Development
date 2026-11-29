@@ -316,14 +316,15 @@ std::wstring baseName(Document& d) {
     if (!d) return;
     Fields f(3);
     f[0] = {Field::Choice, L"Export as:", {L"PNG pictures (best for text and drawings)", L"JPEG pictures (smaller, for photos)", L"Plain text (.txt)",
-                                         L"Markdown (.md)", L"Word document (.docx)", L"Excel workbook, tables only (.xlsx)", L"CSV, tables only (.csv)"}, L"", 4};
+                                         L"Markdown (.md)", L"Word document (.docx)", L"PowerPoint slides (.pptx)", L"Excel workbook, tables only (.xlsx)",
+                                         L"CSV, tables only (.csv)"}, L"", 4};
     f[1] = {Field::Choice, L"Picture resolution:", {L"72 dpi (screen)", L"150 dpi (good quality)", L"220 dpi (high quality)", L"300 dpi (print)"}, L"", 1};
     f[2] = {Field::Text, L"Pages (empty = all):", {}, L""};
     form::show(self.window, L"Export", f, L"Export…", [d](const Fields& v) { return badPages(*d, v[2].text); }, [self, d](const Fields& v) {
         static const exporter::Format fmts[] = {exporter::Format::Png, exporter::Format::Jpeg, exporter::Format::Text, exporter::Format::Markdown,
-                                                exporter::Format::Word, exporter::Format::ExcelXlsx, exporter::Format::Csv};
+                                                exporter::Format::Word, exporter::Format::PowerPoint, exporter::Format::ExcelXlsx, exporter::Format::Csv};
         static const int dpis[] = {72, 150, 220, 300};
-        const exporter::Format fmt = fmts[std::clamp(v[0].choice, 0, 6)];
+        const exporter::Format fmt = fmts[std::clamp(v[0].choice, 0, 7)];
         const int dpi = dpis[std::clamp(v[1].choice, 0, 3)];
         const std::vector<int> pages = pagesFromText(*d, v[2].text);
         const bool pics = fmt == exporter::Format::Png || fmt == exporter::Format::Jpeg;

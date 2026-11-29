@@ -2,6 +2,25 @@
 
 Free forever. Windows, macOS, Android, iPhone and iPad. Newest first.
 
+## Next version (being made)
+
+Windows and macOS. Everything happens on the device; nothing is sent anywhere.
+
+- New: PDF to PowerPoint (Export > PowerPoint slides (.pptx), and `--export pptx` on the command line). Each page
+  becomes a slide: its text in text boxes you can edit, with the page's fonts, sizes, bold and italic, colours and
+  raised or lowered letters (x², H₂O); paragraphs stay paragraphs (justified ones too) and keep the page's line breaks;
+  centred and right-aligned lines stay so, table columns line up. Pictures become pictures of their own that you can
+  move, resize or replace (cut-outs and transparency kept). Lines, shapes, shading and text set at an angle are the
+  slide's background, so the slide looks like the page. Scanned pages keep the scan as a picture with the recognised
+  text over it (invisible, so it can be searched and copied). Fonts PDFs carry under other names (TeX's, URW's
+  Nimbus, Liberation...) become the Office font that looks and measures like them.
+- Find sensitive information finds more, on the device: people's names (after Mr/Mrs/Dr, a "Name:" label or "Dear",
+  or a known first name and a surname), postal addresses, dates of birth, credit and debit card numbers (checked like
+  a bank does), passport, voter ID, driving licence, GSTIN, vehicle numbers, IBAN, US social security numbers and IP
+  addresses. Look-alikes (dates that are not birth dates, company names, order numbers) are left alone.
+- Corrected: exporting pictures from the command line with a file name without a folder (`--export png out.png`)
+  named the pictures "out.png-1.png".
+
 ## 2026.11.28 "Escape" (28 November 2026)
 
 Windows and macOS (Android stays at 2026.11.27, the iPhone at 2.28.0):

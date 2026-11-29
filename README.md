@@ -43,13 +43,13 @@ OCR for scanned pages (Tesseract, adds an invisible text layer; can first list t
 (type, embedded or not, subset, visible or invisible text, pages), read aloud (Windows voices), print (one window with a live
 preview of every sheet, 1-9 pages per sheet, greyscale, two-sided, the printer's own settings, progress with Cancel), remove hidden data (metadata, attachments, scripts,
 hidden comments) with a report of what was removed, save a PDF/A-2b copy for archiving, document properties,
-export as PNG / JPEG pictures, plain text, Markdown, Word (.docx) and Excel (.xlsx / .csv, tables only).
+export as PNG / JPEG pictures, plain text, Markdown, Word (.docx), PowerPoint slides (.pptx) and Excel (.xlsx / .csv, tables only).
 
 **Command line** (no window; exit code 0 means success)
 
 ```
 FeatherPDF.exe file.pdf [more.pdf]                          open in the running window
-FeatherPDF.exe --export png|jpg|txt|md|docx|xlsx|csv in.pdf out [dpi]
+FeatherPDF.exe --export png|jpg|txt|md|docx|pptx|xlsx|csv in.pdf out [dpi]
 FeatherPDF.exe --compress in.pdf out.pdf [dpi]
 FeatherPDF.exe --protect in.pdf out.pdf open-password [owner-password]
 FeatherPDF.exe --ocr in.pdf out.pdf [language]

@@ -61,15 +61,16 @@ bool endsWith(const std::wstring& s, const wchar_t* tail) {
 } // namespace
 
 int run(std::vector<std::wstring> files) {
-    // Command line export, without a window: FeatherPDF.exe --export png|jpg|txt|md|docx|xlsx|csv <pdf> <output> [dpi]
+    // Command line export, without a window: FeatherPDF.exe --export png|jpg|txt|md|docx|pptx|xlsx|csv <pdf> <output> [dpi]
     // The exit code is 0 on success, 2 for bad arguments, 3 when the PDF cannot be opened, 4 when the export fails.
     if (!files.empty() && files[0] == L"--export") {
         if (files.size() < 4) return 2;
         static const struct { const wchar_t* name; exporter::Format f; } names[] = {
             {L"png", exporter::Format::Png}, {L"jpg", exporter::Format::Jpeg}, {L"txt", exporter::Format::Text}, {L"md", exporter::Format::Markdown},
-            {L"docx", exporter::Format::Word}, {L"xlsx", exporter::Format::ExcelXlsx}, {L"csv", exporter::Format::Csv}};
+            {L"docx", exporter::Format::Word}, {L"xlsx", exporter::Format::ExcelXlsx}, {L"csv", exporter::Format::Csv},
+            {L"pptx", exporter::Format::PowerPoint}};
         int fi = -1;
-        for (int i = 0; i < 7; ++i) if (files[1] == names[i].name) fi = i;
+        for (int i = 0; i < 8; ++i) if (files[1] == names[i].name) fi = i;
         if (fi < 0) return 2;
         Document doc;
         if (doc.open(files[2]) != OpenResult::Ok) return 3;

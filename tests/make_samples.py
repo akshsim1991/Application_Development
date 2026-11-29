@@ -236,11 +236,33 @@ for i, line in enumerate(["This agreement is made between the parties on the fir
     d.text((250, 400 + i * 110), line, font=font, fill=0)
 scan.save(f"{out}/scan.png")
 c = canvas.Canvas(f"{out}/scan.pdf", pagesize=A4); c.drawImage(f"{out}/scan.png", 0, 0, width=595.27, height=841.89); c.save()
+
+# slides (PowerPoint export test): a centred title, a justified paragraph, a picture, a label set at an angle, a raised
+# letter; then a scanned page with invisible recognised text over it
+from reportlab.platypus import Frame
+from reportlab.lib.enums import TA_JUSTIFY
+from reportlab.lib.styles import ParagraphStyle
+c = canvas.Canvas(f"{out}/slides.pdf", pagesize=A4)
+c.setFillColorRGB(0.1, 0.2, 0.6); c.setFont("Helvetica-Bold", 28); c.drawCentredString(297.6, 770, "Feather Slides"); c.setFillColorRGB(0, 0, 0)
+Frame(72, 560, 451, 150, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0).addFromList([Paragraph(
+    "Sales grew in every region this quarter, led by the northern stores, which opened two new branches and hired forty "
+    "people. Costs stayed flat because the new warehouse replaced two older ones, and the delivery fleet now runs on "
+    "electric vans. The board is asked to approve the plan for next year.",
+    ParagraphStyle("j", fontName="Times-Roman", fontSize=11, leading=14, alignment=TA_JUSTIFY))], c)
+c.drawImage(f"{out}/big.png", 300, 300, width=225, height=150)
+c.saveState(); c.translate(560, 300); c.rotate(90); c.setFont("Helvetica", 9); c.drawString(0, 0, "Turned label"); c.restoreState()
+c.setFont("Helvetica", 12); c.drawString(72, 250, "E = mc"); c.setFont("Helvetica", 8); c.drawString(72 + c.stringWidth("E = mc", "Helvetica", 12), 255, "2")
+c.showPage()
+c.drawImage(f"{out}/scan.png", 0, 0, width=595.27, height=841.89)
+t = c.beginText(); t.setTextRenderMode(3); t.setFont("Helvetica", 12); t.setTextOrigin(90, 735)
+t.textLine("This agreement is made between the parties on the first day of May."); c.drawText(t)
+c.save()
 # paragraphs in an embedded font: ragged, justified and serif (paragraph editing test), and one at the foot of a page
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_JUSTIFY
+from reportlab.lib.styles import ParagraphStyle
 sans = next((f for f in ["/usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"] if os.path.exists(f)), None)
 serif = next((f for f in ["/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
                           "/System/Library/Fonts/Supplemental/Times New Roman.ttf"] if os.path.exists(f)), None)

@@ -1,12 +1,12 @@
 #pragma once
-// Export of a document's pages as pictures, plain text, Markdown, Word, or Excel tables.
+// Export of a document's pages as pictures, plain text, Markdown, Word, PowerPoint slides, or Excel tables.
 #include <string>
 #include <vector>
 #include "document.hpp"
 
 namespace exporter {
 
-enum class Format { Png, Jpeg, Text, Markdown, Word, ExcelXlsx, Csv };
+enum class Format { Png, Jpeg, Text, Markdown, Word, ExcelXlsx, Csv, PowerPoint };
 
 struct Result {
     bool ok = false;

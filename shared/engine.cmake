@@ -42,6 +42,7 @@ set(ENGINE_SOURCES
   ${SHARED}/image.cpp
   ${SHARED}/compress.cpp
   ${SHARED}/exporter.cpp
+  ${SHARED}/slides.cpp
   ${SHARED}/picture.cpp
   ${SHARED}/pdfa.cpp
   ${SHARED}/visualdiff.cpp

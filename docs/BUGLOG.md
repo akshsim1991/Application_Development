@@ -1829,3 +1829,40 @@ check's Ctrl+click run finished (the box run passed; Ctrl+click picked both para
 **Published:** 2026.11.28 "Escape" for Windows and macOS (28 November): the Windows UI check (every new button) and the
 Mac build check (toolbar, Office conversion, header and footer window, strict command line) passed. Android stays at
 2026.11.27 and the iPhone at 2.28.0. Every download matches latest.json.
+
+### B-139 Find sensitive information missed names, addresses, card and ID numbers - Medium (all)
+- **Found:** the comparison with Nitro PDF (29 November): its sensitive-data finder knows people's names, addresses and
+  more kinds of numbers; ours found e-mails, phones, Aadhaar, PAN and bank account numbers only. The user asked for
+  "smarter sensitive data", with nothing done in the cloud.
+- **Fix:** new kinds in shared/sensitive.cpp: names (titles, labels, "Dear", a list of first names), postal addresses
+  (labels, or a postcode line with a street word and the lines above it), dates of birth (after the words that say so),
+  card numbers (network prefix and the Luhn check), ID numbers (passport with the word, voter ID, driving licence,
+  GSTIN with its check character, vehicle numbers with a state code, IBAN mod 97, US SSN) and IP addresses.
+- **Tests:** the command-line check finds each kind in a new sample (sensitive2.pdf) and leaves the look-alikes in it
+  alone; the engine matches Windows.
+
+### B-140 No PDF to PowerPoint - Medium (Windows, macOS)
+- **Found:** the comparison with Nitro PDF: it makes PowerPoint slides of a PDF; we exported to Word and Excel only.
+- **Fix:** shared/slides.cpp writes the .pptx itself (no Office needed). Text: PDFium's characters with their fonts,
+  sizes, colours and directions, gathered into lines, then into blocks of evenly spaced lines that line up left, right
+  or centre, then paragraphs; level text only (text at an angle, mirrored, clipping or without known characters stays
+  in the picture). Pictures: each drawn alone (masks and cut-outs kept) at its own resolution, when nothing else is
+  drawn over it. The background: the page drawn without those objects (switched off with FPDFPageObj_SetIsActive and
+  switched back on; the document is not changed). Found on the way and corrected: a weight PDFium worked out from a
+  wrong stem width made "Times-Roman" bold; a line-end hyphen comes from PDFium as character 2; LibreOffice carries a
+  paragraph's left margin into the next ones unless each says its own; TeX squeezes spaces, so lines keep the page's
+  breaks (PowerPoint still justifies them) and boxes are as wide as the lines set with ordinary spaces.
+- **Tests:** pages compared with the slides as LibreOffice draws them (text, a two-column paper, a review with
+  figures, a Google Docs page, transparency, a scan with recognised text, a clipped picture, a shape over a picture,
+  a turned page). The command-line check opens the slides of a new sample with python-pptx: slide size, the title's
+  font, size, colour and place, a justified paragraph in one wrapping box, the picture's place and resolution, the
+  background with the turned label in it, a raised letter, the scan with invisible text. The Windows UI check does
+  the same with the Windows build (pictures as JPEG through GDI+), the Mac build check with the Mac's.
+
+### B-141 Picture export from the command line: "out.png-1.png" - Low (all)
+- **Found:** while checking B-140: `--export png file.pdf out.png` (a name without a folder) wrote out.png-1.png.
+- **Cause:** the extension was cut only when the dot came after the last slash, and with no slash the position of the
+  slash is "none", which no dot comes after.
+- **Fix:** a name without a folder has its extension cut too. The apps always give a full path, so only the command
+  line was affected.
+

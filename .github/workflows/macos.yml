@@ -37,7 +37,7 @@ jobs:
 
       - name: The command line features work as on Windows
         run: |
-          python3 -m pip install --quiet --only-binary=:all: reportlab pillow numpy pikepdf python-docx openpyxl pdfminer.six cryptography fonttools
+          python3 -m pip install --quiet --only-binary=:all: reportlab pillow numpy pikepdf python-docx python-pptx openpyxl pdfminer.six cryptography fonttools
           FEATHER_STRICT=1 bash tests/engine/cli_check.sh "$PWD/build-mac/Feather PDF.app/Contents/MacOS/Feather PDF" jpeg
 
       - name: Real PDFs from other programs are edited correctly (Google Docs, LaTeX, htmldoc, TCPDF)

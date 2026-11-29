@@ -4,7 +4,7 @@ name: Windows UI check
 
 on:
   push:
-    paths: ["Windows/src/**", "tests/windows/uicheck.py", ".github/workflows/windows-ui.yml"]
+    paths: ["Windows/src/**", "shared/slides.cpp", "tests/windows/uicheck.py", "tests/engine/pptx_check.py", ".github/workflows/windows-ui.yml"]
   workflow_dispatch:
 
 jobs:
@@ -23,6 +23,7 @@ jobs:
           cmake --build build --target FeatherPDF
           mkdir -p out && cp build/FeatherPDF.exe build/pdfium.dll out/
           pip install reportlab && python3 tests/android/make_test_pdf.py out/in.pdf
+          pip install pillow pikepdf && mkdir -p samples && python3 tests/make_samples.py samples && cp samples/slides.pdf out/
       - uses: actions/upload-artifact@v4
         with:
           name: app
@@ -42,6 +43,17 @@ jobs:
         run: |
           pip install --quiet pillow pikepdf pdfminer.six
           python tests/windows/uicheck.py "$PWD\app\FeatherPDF.exe" "$PWD\app\in.pdf" "$PWD\ui"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: PDF to PowerPoint (pictures as Windows writes them)
+        shell: pwsh
+        run: |
+          pip install --quiet python-pptx
+          New-Item -ItemType Directory -Force ui | Out-Null
+          $p = Start-Process -FilePath "$PWD\app\FeatherPDF.exe" -ArgumentList "--export", "pptx", "`"$PWD\app\slides.pdf`"", "`"$PWD\ui\slides.pptx`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Host "export failed: $($p.ExitCode)"; exit 1 }
+          python tests/engine/pptx_check.py "$PWD\ui\slides.pptx" all
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -c "import zipfile,sys;n=zipfile.ZipFile(sys.argv[1]).namelist();print(n);assert any(x.endswith('.jpeg') for x in n)" "$PWD\ui\slides.pptx"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()

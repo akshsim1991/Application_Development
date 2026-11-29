@@ -14,6 +14,7 @@ add_executable(FeatherPDF WIN32
   ${SHARED}/equation.cpp
   ${SHARED}/mathfonts.cpp
   ${SHARED}/exporter.cpp
+  ${SHARED}/slides.cpp
   src/speech.cpp
   ${SHARED}/redact.cpp
   ${SHARED}/sensitive.cpp

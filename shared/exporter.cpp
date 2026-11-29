@@ -1,6 +1,8 @@
 #include "exporter.hpp"
 #include "image.hpp"
 #include "platform.hpp"
+#include "slides.hpp"
+#include "zipwrite.hpp"
 #include <algorithm>
 #include <ctime>
 #include <cwctype>
@@ -39,66 +41,6 @@ bool writeFileBytes(const std::wstring& path, const std::string& data, std::wstr
         default: err = L"The file could not be saved. The folder may be read-only, or the file may be open in Word or Excel."; return false;
     }
 }
-
-// ---------- minimal zip writer (stored, no compression) for .docx / .xlsx ----------
-
-uint32_t crc32(const std::string& s) {
-    static uint32_t table[256];
-    static bool init = false;
-    if (!init) {
-        for (uint32_t i = 0; i < 256; ++i) {
-            uint32_t c = i;
-            for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            table[i] = c;
-        }
-        init = true;
-    }
-    uint32_t c = 0xFFFFFFFFu;
-    for (unsigned char b : s) c = table[(c ^ b) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFu;
-}
-
-class Zip {
-public:
-    void add(const std::string& name, const std::string& data) {
-        Entry e{name, crc32(data), static_cast<uint32_t>(data.size()), static_cast<uint32_t>(out_.size())};
-        entries_.push_back(e);
-        u32(0x04034b50); u16(20); u16(0x0800); u16(0); u16(time_); u16(date_);
-        u32(e.crc); u32(e.size); u32(e.size); u16(static_cast<uint16_t>(name.size())); u16(0);
-        out_ += name; out_ += data;
-    }
-    std::string finish() {
-        const uint32_t start = static_cast<uint32_t>(out_.size());
-        for (const Entry& e : entries_) {
-            u32(0x02014b50); u16(20); u16(20); u16(0x0800); u16(0); u16(time_); u16(date_);
-            u32(e.crc); u32(e.size); u32(e.size); u16(static_cast<uint16_t>(e.name.size()));
-            u16(0); u16(0); u16(0); u16(0); u32(0); u32(e.offset);
-            out_ += e.name;
-        }
-        const uint32_t len = static_cast<uint32_t>(out_.size()) - start;
-        u32(0x06054b50); u16(0); u16(0); u16(static_cast<uint16_t>(entries_.size())); u16(static_cast<uint16_t>(entries_.size()));
-        u32(len); u32(start); u16(0);
-        return out_;
-    }
-    Zip() {
-        const time_t now = time(nullptr);
-        tm t{};
-#ifdef _WIN32
-        localtime_s(&t, &now);
-#else
-        localtime_r(&now, &t);
-#endif
-        time_ = static_cast<uint16_t>((t.tm_hour << 11) | (t.tm_min << 5) | (t.tm_sec / 2));
-        date_ = static_cast<uint16_t>(((t.tm_year + 1900 - 1980) << 9) | ((t.tm_mon + 1) << 5) | t.tm_mday);
-    }
-private:
-    struct Entry { std::string name; uint32_t crc, size, offset; };
-    void u16(uint16_t v) { out_.push_back(static_cast<char>(v & 0xFF)); out_.push_back(static_cast<char>(v >> 8)); }
-    void u32(uint32_t v) { u16(static_cast<uint16_t>(v & 0xFFFF)); u16(static_cast<uint16_t>(v >> 16)); }
-    std::string out_;
-    std::vector<Entry> entries_;
-    uint16_t time_ = 0, date_ = 0;
-};
 
 // ---------- page text layout ----------
 
@@ -376,7 +318,7 @@ std::string writeDocx(Document& d, const std::vector<int>& pages) {
         if (k + 1 < pages.size()) body += "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>";
     }
     const std::string ns = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
-    Zip z;
+    zipwrite::Zip z;
     z.add("[Content_Types].xml",
           "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
           "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>"
@@ -429,7 +371,7 @@ std::string colName(int c) {
 }
 
 std::string writeXlsx(const std::vector<Table>& tables) {
-    Zip z;
+    zipwrite::Zip z;
     std::string wbSheets, wbRels, ct;
     for (size_t t = 0; t < tables.size(); ++t) {
         std::string rows;
@@ -494,7 +436,8 @@ std::string writeCsv(const std::vector<Table>& tables) {
 const wchar_t* extension(Format f) {
     switch (f) {
         case Format::Png: return L"png"; case Format::Jpeg: return L"jpg"; case Format::Text: return L"txt";
-        case Format::Markdown: return L"md"; case Format::Word: return L"docx"; case Format::ExcelXlsx: return L"xlsx"; default: return L"csv";
+        case Format::Markdown: return L"md"; case Format::Word: return L"docx"; case Format::ExcelXlsx: return L"xlsx";
+        case Format::PowerPoint: return L"pptx"; default: return L"csv";
     }
 }
 
@@ -512,8 +455,8 @@ Result run(Document& d, const std::vector<int>& pages, Format f, const std::wstr
 
     if (f == Format::Png || f == Format::Jpeg) {
         std::wstring base = path;
-        size_t dot = base.find_last_of(L'.');
-        if (dot != std::wstring::npos && dot > base.find_last_of(L"\\/")) base.resize(dot);
+        const size_t dot = base.find_last_of(L'.'), slash = base.find_last_of(L"\\/");
+        if (dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash)) base.resize(dot);   // (a name with no folder too)
         const auto& api = pdfium::api();
         for (int p : pages) {
             const PageSize& ps = d.pageSize(p);
@@ -540,7 +483,12 @@ Result run(Document& d, const std::vector<int>& pages, Format f, const std::wstr
     }
 
     std::string data;
-    if (f == Format::Text || f == Format::Markdown || f == Format::Word) {
+    if (f == Format::PowerPoint) {   // slides: text boxes, pictures and the rest of each page (scans too)
+        slides::Result sr;
+        data = slides::write(d, pages, sr);
+        if (data.empty()) { res.error = sr.error.empty() ? L"The slides could not be made." : sr.error; return res; }
+        res.items = sr.slides;
+    } else if (f == Format::Text || f == Format::Markdown || f == Format::Word) {
         bool any = false;
         for (int p : pages) if (d.charCount(p) > 0) { any = true; break; }
         if (!any) {

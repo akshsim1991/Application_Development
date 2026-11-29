@@ -263,12 +263,28 @@ def box(title="Scan to PDF"):
     if s: u.GetWindowTextW(s, b, n + 1)
     return hh, b.value
 
+def visible_windows():
+    """Every visible top-level window: (class, title, process id), for the log when a box is not found."""
+    out = []
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hh, _):
+        if u.IsWindowVisible(hh):
+            cls = ctypes.create_unicode_buffer(128); u.GetClassNameW(hh, cls, 128)
+            n = u.GetWindowTextLengthW(hh); b = ctypes.create_unicode_buffer(n + 1); u.GetWindowTextW(hh, b, n + 1)
+            pid = wintypes.DWORD(); u.GetWindowThreadProcessId(hh, ctypes.byref(pid))
+            out.append((cls.value, b.value, pid.value))
+        return True
+    u.EnumWindows(each, 0)
+    return out
+
 def wait_dialog(words, seconds=20, title="Scan to PDF"):
+    hh, t = None, ""
     for _ in range(seconds * 2):
         hh, t = box(title)
         if hh and words.lower() in t.lower(): return hh, t
         time.sleep(0.5)
-    return None, box(title)[1]
+    print(f"  note looked for {title!r} with {words!r}: found {hh} {t!r}; windows: {visible_windows()}", flush=True)
+    return None, t
 
 def start(env=None):
     p = subprocess.Popen([exe], env=env)

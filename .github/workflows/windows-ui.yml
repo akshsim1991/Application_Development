@@ -45,12 +45,14 @@ jobs:
           python tests/windows/uicheck.py "$PWD\app\FeatherPDF.exe" "$PWD\app\in.pdf" "$PWD\ui"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: The Office add-in (a fake Word, Excel and PowerPoint; no Office on the runner)
+        if: always()   # (each check runs, whatever the one before it found)
         shell: pwsh
         run: |
           pip install --quiet pywin32
           python tests/windows/officecheck.py "$PWD\app"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: PDF to PowerPoint (pictures as Windows writes them)
+        if: always()   # (each check runs, whatever the one before it found)
         shell: pwsh
         run: |
           pip install --quiet python-pptx

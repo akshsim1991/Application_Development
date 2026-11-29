@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #include "annot.hpp"
+#include "blur.hpp"
 #include "batch.hpp"
 #include "compress.hpp"
 #include "document.hpp"
@@ -666,6 +667,23 @@ int run(std::vector<std::wstring> files) {
             if (!r.ok) ++failed;
         }
         return failed ? 4 : 0;
+    }
+    // --blur in.pdf out.pdf text "words" [case] | area page left bottom right top : blurred out for good (pages from 1)
+    if (files.size() >= 5 && files[0] == L"--blur") {
+        Document doc;
+        if (doc.open(files[1]) != OpenResult::Ok) return 3;
+        std::vector<blur::Area> areas;
+        if (files[3] == L"text") areas = blur::findText(doc, files[4], files.size() > 5 && files[5] == L"case");
+        else if (files[3] == L"area" && files.size() >= 9)
+            areas.push_back({wint(files[4].c_str()) - 1, std::wcstod(files[5].c_str(), nullptr), std::wcstod(files[6].c_str(), nullptr),
+                             std::wcstod(files[7].c_str(), nullptr), std::wcstod(files[8].c_str(), nullptr)});
+        else return 2;
+        if (areas.empty()) return 6;
+        const blur::Result r = blur::apply(doc, areas);
+        std::fputs(("blur: " + std::to_string(r.areas) + " areas, " + std::to_string(r.textRemoved) + " text removed, " + std::to_string(r.redrawn) +
+                    " redrawn, " + std::to_string(r.removed) + " removed " + platform::utf8(r.error) + "\n").c_str(), stdout);
+        if (!r.areas) return 4;
+        return doc.saveAs(files[2]) == SaveResult::Ok ? 0 : 4;
     }
     if (!files.empty() && files[0] == L"--scans") {   // --scans out.pdf dpi picture [picture ...] : scanned pages at their real size
         if (files.size() < 4) return 2;

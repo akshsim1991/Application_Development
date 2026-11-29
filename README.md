@@ -42,7 +42,7 @@ document as a PDF next to it, opened in Feather PDF. On the Mac: Open in Feather
 **Tools** · batch mode (OCR, watermark, compress, password, signing for a whole folder, saved presets), search all PDFs in a folder, redaction check, forms (create fields, find blanks, fill from a CSV sheet, export answers), paragraph editing, move / resize pictures and text with guides, visual compare, visible signature and time stamp, find and replace, tables (found on any page and edited in a grid), delete header and footer (repeated titles, dates, page numbers, rules and logos found and removed for good, also on scans; odd / even pages; page lists; a drawn area; preview and undo), bookmarks, links, handwritten signatures (type, draw or picture), ruler and protractor with units and drawing scale, compare two documents,  stamps (Approved, Draft, Confidential, custom), notes summary (all comments and highlights as Markdown), full screen
 and presentation mode, watermark, page numbers, compress (recompresses large pictures), password protection with AES-256 and
 permission limits (written by Feather PDF itself), digital signatures (sign with a Windows certificate or a .pfx file, make your
-own certificate, check the signatures of a document, warning when a signed file was changed), redaction (mark areas / selected text / search results, then apply),
+own certificate, check the signatures of a document, warning when a signed file was changed), redaction (mark areas / selected text / search results, then apply), blur out (selected text, a picture, an area or a word everywhere; taken out of the file, the rest of the page kept),
 OCR for scanned pages (Tesseract, adds an invisible text layer; can first list the fonts used and which pages are scans), fonts used in a PDF
 (type, embedded or not, subset, visible or invisible text, pages), read aloud (Windows voices), print (one window with a live
 preview of every sheet, 1-9 pages per sheet, greyscale, two-sided, the printer's own settings, progress with Cancel), remove hidden data (metadata, attachments, scripts,
@@ -69,6 +69,7 @@ FeatherPDF.exe --formexport form.pdf answers.csv|xlsx
 FeatherPDF.exe --visualdiff a.pdf b.pdf overlay.png [page]
 FeatherPDF.exe --topdf in.txt|in.md out.pdf                 plain text or Markdown to PDF
 FeatherPDF.exe --scans out.pdf dpi picture [picture ...]   scanned pictures as pages at their real size
+FeatherPDF.exe --blur in.pdf out.pdf text "words" | area page left bottom right top   blur out for good
 FeatherPDF.exe --office-addin on|off [report.txt]          the Create PDF button in Word, Excel and PowerPoint
 FeatherPDF.exe --sanitize in.pdf out.pdf [comments] [bookmarks]   remove hidden data (report in out.pdf.txt)
 FeatherPDF.exe --pages in.pdf out.pdf reverse|noblanks|nodupes|header|background

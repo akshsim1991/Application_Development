@@ -65,6 +65,7 @@ extern NSNotificationName const FPPageViewChanged;   // the page shown or the zo
 // The selected text (dragging over the text of a page), and Select All of the page shown.
 - (NSString*)selectedText;
 - (BOOL)hasSelection;
+- (void)clearTextSelection;
 
 // Called when a link (or anything else) jumps to another page, with the page left (for Back).
 @property(nonatomic, copy) void (^jumped)(int fromPage);

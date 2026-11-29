@@ -253,15 +253,18 @@ close_app(app)
 u.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]; u.FindWindowW.restype = wintypes.HWND
 u.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]; u.GetDlgItem.restype = wintypes.HWND
 
+boxlog = os.path.join(out, "boxes.txt")   # the app's message boxes draw their words themselves: it writes them here
+os.environ["FEATHER_UI_BOXLOG"] = boxlog
+
 def box(title="Scan to PDF"):
-    """The message box with this title, and its words (its text is the control 0xFFFF): (None, "") when there is none."""
-    hh = u.FindWindowW("#32770", title)
+    """The app's message box with this title on the screen, and its words (the last such box it wrote): (None, "")."""
+    hh = u.FindWindowW("FeatherMessageBox", title) or u.FindWindowW("#32770", title)
     if not hh: return None, ""
-    s = u.GetDlgItem(hh, 0xFFFF)
-    n = u.GetWindowTextLengthW(s) if s else 0
-    b = ctypes.create_unicode_buffer(n + 1)
-    if s: u.GetWindowTextW(s, b, n + 1)
-    return hh, b.value
+    words = ""
+    if os.path.exists(boxlog):
+        for line in open(boxlog, encoding="utf-8", errors="replace").read().splitlines():
+            if line.startswith(title + "|"): words = line[len(title) + 1:]
+    return hh, words
 
 def visible_windows():
     """Every visible top-level window: (class, title, process id), for the log when a box is not found."""
@@ -336,6 +339,27 @@ if hh: key(0x0D); time.sleep(1)
 hh, _ = box()
 if hh: u.PostMessageW(hh, 0x0010, 0, 0)
 close_app(app)
+
+# ---- Blur out: Find and blur out from the command palette, then saved: the words gone, the rest kept ----
+work = os.path.join(out, "blur.pdf")
+shutil.copy(pdf, work)
+app = subprocess.Popen([exe, work])
+for _ in range(60):
+    time.sleep(1)
+    if window(): break
+time.sleep(3)
+hh = window()[0][0] if window() else None
+if hh: u.ShowWindow(hh, 3); u.SetForegroundWindow(hh); time.sleep(2)
+key(0x11, 0x4B); typed("Find and blur out"); time.sleep(0.5); key(0x0D); time.sleep(2)
+typed("Sales rose"); key(0x0D)
+hh, t = wait_dialog("Blur them all out", 15, "Find and blur out")
+check(f"blur: the words are found and the blur asked for ({t[:100]})", hh is not None)
+key(0x0D); time.sleep(3)                      # Yes
+shot("50-blurred", log=True)
+key(0x11, 0x53); time.sleep(3)                # Ctrl+S
+close_app(app)
+t = text_of(work)
+check("blur: saved, the words are gone from the file, the rest of the page kept", "Sales rose" not in t and "Online orders" in t and "Next steps" in t)
 
 print("ALL PASSED" if fails == 0 else f"{fails} FAILED", flush=True)
 sys.exit(1 if fails else 0)

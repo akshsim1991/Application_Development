@@ -779,6 +779,7 @@ static NSRect stretched(NSRect r, int h, double dx, double dy) {
 }
 
 - (BOOL)hasSelection { return _selPage >= 0 && _selAnchor >= 0; }
+- (void)clearTextSelection { _selAnchor = _selFocus = -1; [self setNeedsDisplay:YES]; }
 
 - (NSString*)selectedText {
     if (![self hasSelection]) return @"";

@@ -1900,3 +1900,21 @@ Mac build check (toolbar, Office conversion, header and footer window, strict co
   loaded by a 32-bit PowerShell; off and on again. The Mac build check sees the PDF Services alias made and leading
   to the app.
 
+### B-144 No way to blur out text or pictures - Medium (Windows, macOS)
+- **Found:** the user (29 November): "include an option called as blur out for the text as well as for images."
+  Redaction blacks areas out and turns whole pages into pictures; nothing blurred, and nothing kept the rest of a page.
+- **Fix:** shared/blur.cpp. For each area: the page drawn there, averaged over blocks about as tall as the text (so no
+  letter keeps a shape that could be matched against a font) and smoothed, put on top as a picture; under it, text
+  whose letters fall in the area is removed (a text object reaching out of the area is redrawn as a picture with that
+  part blurred, and its words outside the area put back as invisible text, so they are still found and copied);
+  pictures, drawings and groups wholly inside are removed, those partly inside redrawn with the part blurred (large
+  background shapes and frames are left); groups holding text are opened first. One undo step; the page is written
+  through the checked content writer. Windows: Edit PDF > Blur out (selected text, an area dragged, the picked
+  picture, find and blur out), Blur out in the text and picture right-click menus, the command palette. Mac: Edit >
+  Blur Out and the same right-click items. `--blur in.pdf out.pdf text "words" | area page l b r t`.
+  On the way: the Windows sensitive-information menu item named the old kinds only (now names, addresses, cards, IDs).
+- **Tests:** the command-line check blurs a card number on a line of other words (the number gone from the text, the
+  words before and after it still found, the place smoothed and not black) and a photograph (its detail gone, the label
+  beside it kept), and finds nothing to blur for words that are not there. The Windows UI check runs Find and blur out
+  from the command palette and reads the saved file; the Mac build check runs Find and Blur Out.
+

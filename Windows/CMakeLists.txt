@@ -17,6 +17,7 @@ add_executable(FeatherPDF WIN32
   ${SHARED}/slides.cpp
   src/speech.cpp
   ${SHARED}/redact.cpp
+  ${SHARED}/blur.cpp
   ${SHARED}/sensitive.cpp
   ${SHARED}/search.cpp
   ${SHARED}/splitmerge.cpp

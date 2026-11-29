@@ -27,6 +27,11 @@ sent anywhere.
   PDF. It works with 32-bit and 64-bit Office, needs no administrator, and can be turned off in Settings > File Explorer
   and Office. On the Mac: "Open in Feather PDF" in the PDF menu of every Print window (Word, Excel, PowerPoint, Pages,
   Safari...), switched in Settings > Advanced.
+- New: Blur out, for text and pictures (Edit PDF > Blur out on Windows, Edit > Blur Out on the Mac, and in the
+  right-click menus): the selected text, the selected picture, an area you drag a box over, or every place a word
+  appears. The blur is for good: what was under it is taken out of the file, not just covered, and the rest of the page
+  stays as it was (words beside a blurred number on the same line can still be found and copied). Undo brings it back
+  until you save.
 - Find sensitive information finds more, on the device: people's names (after Mr/Mrs/Dr, a "Name:" label or "Dear",
   or a known first name and a surname), postal addresses, dates of birth, credit and debit card numbers (checked like
   a bank does), passport, voter ID, driving licence, GSTIN, vehicle numbers, IBAN, US social security numbers and IP

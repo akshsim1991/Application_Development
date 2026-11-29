@@ -7,7 +7,7 @@ menu, with Settings > File Explorer (2.22.0). Android (from 2.21.0 "Puma") has t
 Version 2.20.0 "Aspire" on both. "Yes" for the Mac means the feature is in the Mac app's menus or windows (not only in the shared
 engine underneath). This list is updated with every Mac batch until every row says Yes.
 
-**macOS: 135 of 135 (100 %).** Rows marked "new, to be tried by hand" are built and pass the Mac build checks, but have not yet been tried by a person on a Mac.
+**macOS: 136 of 136 (100 %).** Rows marked "new, to be tried by hand" are built and pass the Mac build checks, but have not yet been tried by a person on a Mac.
 
 | Sl. No. | Area | Feature | Windows | macOS | Note |
 |---:|---|---|:---:|:---:|---|
@@ -146,3 +146,4 @@ engine underneath). This list is updated with every Mac batch until every row sa
 | 133 | Pages | Scan to PDF from a scanner (Windows: Windows' scanning window, then the next pages with the same settings; Mac: Apple's scanner window), pages at their real size, then text recognition | Yes | Yes | new in 2026.11.29: checked with pictures in place of a scanner on the Windows runner and in the Mac build check, and the no-scanner message on Windows; to be tried by hand with a scanner |
 | 134 | Tools | Office: a Create PDF button in Word, Excel and PowerPoint (Windows); Open in Feather PDF in every Print window's PDF menu (Mac) | Yes | Yes | new in 2026.11.29: the Windows add-in driven by a fake Word, Excel and PowerPoint on the Windows runner; to be tried by hand in Office |
 | 135 | Tools | Find sensitive information: names, addresses, dates of birth, card and ID numbers, IP addresses, besides e-mails, phones, Aadhaar, PAN and bank accounts | Yes | Yes | new in 2026.11.29: the engine check finds each in a sample and leaves look-alikes alone |
+| 136 | Tools | Blur out text and pictures (selected text, a picked picture, a dragged area, every place a word appears): blurred on the page and taken out of the file, the rest of the page kept | Yes | Yes | new in 2026.11.29: checked in the engine check (text gone, words beside it found, blurred not black), the Windows UI check and the Mac build check |

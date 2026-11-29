@@ -61,6 +61,7 @@
 #include "picture.hpp"
 #include "scan.hpp"
 #include "officeaddin.hpp"
+#include "blur.hpp"
 #include "topdf.hpp"
 #include "printing.hpp"
 #include "pdfa.hpp"
@@ -215,7 +216,7 @@ int headerH() { return tabH() + toolH() + editRowH(); }
 void lookUpKind(int kind); void readAloud(); void syncSideBySide(bool fromFirst); void linkOnSelection(); void openUri(const std::wstring& uri);
 void formReset(); void flattenDocument(); void formExport(); void formFillFromCsv(); void startFormField(Viewer::Tool t); bool formFieldDraw(Document& d, const Viewer::Event& e); void formAutoDetect();
 void sanitizeDialog(); void pdfaDialog(); void showFonts(Document& d); void searchFolder(); void batchDialog(); void writeSession(); void clearSession(); bool restoreSession();
-void startStamp(const std::wstring& text, COLORREF col); void pictureAction(int cmd); void addPictureItems(HMENU m);
+void startStamp(const std::wstring& text, COLORREF col); void pictureAction(int cmd); void addPictureItems(HMENU m); void blurAction(Document& d, int cmd);
 void refreshLinks(Document& d); std::wstring signaturePathFwd();
 void doFindReplace(); void addDocumentTab(std::unique_ptr<Document> doc); void tableInsert(); void tableEdit(); void tableDelete(); void addBookmarkHere(); void doGreyscale();
 void startLink(); void insertEquation(); void signatureAction(int cmd); void startCopyArea(); void setPageLayout(int layout); void rotateView(int turns); void rotateShown(int turns);
@@ -599,7 +600,7 @@ enum MenuId { M_HIGHLIGHT = 300, M_UNDERLINE, M_STRIKE, M_SQUIGGLY, M_COMMENT, M
               T_WATERMARK = 500, T_NUMBERS, T_EXPORT, T_READ, T_RATE = 510, T_COLOURS = 520, T_PRINT = 530, T_PROPS, T_RED_AREA = 540, T_RED_SEL, T_RED_FIND, T_RED_CLEAR, T_RED_APPLY, M_RED_REMOVE, T_COMPRESS, T_EDIT_TEXT, T_ADD_TEXT, T_TEXT_STYLE, T_PROTECT, T_UNPROTECT, T_OCR, T_SIGN, T_OWNCERT, T_SHOWSIGS, T_NOTES, T_FULLSCREEN, T_PRESENT, T_STAMP = 700, T_STAMP_CUSTOM = 720, T_PICTURE, T_DEFAULT_VIEWER, T_RECENT = 600, T_RECENT_CLEAR = 620, M_COPY_PAGE,
               P_DELETE = 400, P_BLANK, P_ROT_R, P_ROT_L, P_ROT_ALL, P_MOVE, P_EXTRACT, P_INSERT, P_MERGE, P_CROP, P_SPLIT, P_CROPBOX, P_NEWPDF, P_NUP, P_REVERSE, P_BLANKS, P_DUPES, P_HEADER, P_BGCOLOR, P_HFDELETE, P_INTERLEAVE, M_HL_COLOUR = 320, M_DRAW_COLOUR = 340, M_WIDTH = 360 };
 // extra menu ids
-enum ExtraId { M_SELALL = 990, M_ADDCOMMENT_HERE, M_EDITTEXT_HERE, N_SELECTOBJ = 1012, N_EDITPARA = 1010, M_EDITPARA_HERE, N_RED_CHECK = 999, N_BATCH = 998, N_RED_SENSITIVE = 997, N_SANITIZE = 1020, N_PDFA, N_FONTS, N_ACCESS, N_REVIEW, F_RADIO = 1030, F_LIST, F_DATE, F_RESET, F_FLATTEN, F_CALC, A_POLYGON = 1040, A_CLOUD, A_CALLOUT, A_DATESTAMP = 1050, M_TABLE_HERE = 1080, M_TABLEDEL_HERE, N_EQUATION_INS = 1095, PX_ROT_R = 1060, PX_ROT_L, PX_FLIP_H, PX_FLIP_V, PX_CROP, PX_ADJUST, PX_GREY, PX_REPLACE, PX_SAVE, PX_FRONT, PX_BACK, PX_PASTE, F_EXPORT = 1000, F_FILL, F_TEXT, F_CHECK, F_COMBO, F_AUTO, N_FINDREPLACE = 800, N_TABLE_INS, N_TABLE_EDIT, N_TABLE_DEL, N_BOOKMARK, N_BW, N_LINK, N_SIG_TYPE, N_SIG_DRAW, N_SIG_PIC, N_SIG_SAVED,
+enum ExtraId { M_SELALL = 990, M_ADDCOMMENT_HERE, M_EDITTEXT_HERE, N_SELECTOBJ = 1012, N_EDITPARA = 1010, M_EDITPARA_HERE, N_RED_CHECK = 999, N_BATCH = 998, N_RED_SENSITIVE = 997, N_SANITIZE = 1020, N_PDFA, N_FONTS, N_ACCESS, N_REVIEW, F_RADIO = 1030, F_LIST, F_DATE, F_RESET, F_FLATTEN, F_CALC, A_POLYGON = 1040, A_CLOUD, A_CALLOUT, A_DATESTAMP = 1050, M_TABLE_HERE = 1080, M_TABLEDEL_HERE, N_EQUATION_INS = 1095, PX_ROT_R = 1060, PX_ROT_L, PX_FLIP_H, PX_FLIP_V, PX_CROP, PX_ADJUST, PX_GREY, PX_REPLACE, PX_SAVE, PX_FRONT, PX_BACK, PX_PASTE, B_SEL = 1100, B_AREA, B_PIC, B_FIND, F_EXPORT = 1000, F_FILL, F_TEXT, F_CHECK, F_COMBO, F_AUTO, N_FINDREPLACE = 800, N_TABLE_INS, N_TABLE_EDIT, N_TABLE_DEL, N_BOOKMARK, N_BW, N_LINK, N_SIG_TYPE, N_SIG_DRAW, N_SIG_PIC, N_SIG_SAVED,
                N_TEXTSIZE = 820, N_LAYOUT = 840, N_ROTL = 850, N_ROTR, N_BACK, N_FWD, N_RELOAD, N_COPYAREA, N_PALETTE, N_COMPARE, N_SBS_OPEN, N_SBS_TAB, N_SBS_OFF, N_SBS_LINK, N_SBS_HORZ, N_SBS_VERT, N_SBS_SWAP,
                G_RULER = 870, G_PROT, G_RULERS, G_KEEP, G_CLEAR, G_UNITS = 880, G_SCALE = 890, Z_BASE = 900, N_OPENFILEBOX = 950, N_SEARCH_WEB, N_LOOKUP = 960, N_READ_FROM = 970, N_SELECT_NOTES };
 constexpr double kZoomPresets[] = {0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0};
@@ -1613,9 +1614,13 @@ const wchar_t* toolHint(Viewer::Tool t) {
     }
 }
 
+bool g_blurArea = false;   // the redaction box tool blurs out what is drawn over (Blur out > An area) instead of marking it
+void blurOut(Document& d, const std::vector<blur::Area>& areas);
+
 void setTool(Viewer::Tool t) {
     if (app.inlineEd.active()) app.inlineEd.commit();
     app.tool = (app.tool == t) ? Viewer::Tool::None : t;   // choosing the active tool again switches it off
+    if (app.tool != Viewer::Tool::Redact) g_blurArea = false;
     app.viewer.setTool(app.tool);
     static bool rowWas = false;   // the edit row came or went: the pages move down or up under it
     if (editRowShown() != rowWas) { rowWas = editRowShown(); relayoutChildren(); }
@@ -1969,6 +1974,11 @@ void onViewerEvent(const Viewer::Event& e) {
                     break;
                 }
                 case Viewer::Tool::Redact: {
+                    if (g_blurArea) {   // Blur out an area: blurred at once
+                        blurOut(*d, {{e.page, std::min(e.pts[0].x, e.pts[1].x), std::min(e.pts[0].y, e.pts[1].y),
+                                      std::max(e.pts[0].x, e.pts[1].x), std::max(e.pts[0].y, e.pts[1].y)}});
+                        break;
+                    }
                     d->redactions.push_back({e.page, std::min(e.pts[0].x, e.pts[1].x), std::min(e.pts[0].y, e.pts[1].y),
                                              std::max(e.pts[0].x, e.pts[1].x), std::max(e.pts[0].y, e.pts[1].y)});
                     app.viewer.setMarks(&d->redactions);
@@ -2076,6 +2086,7 @@ void onViewerEvent(const Viewer::Event& e) {
             add(M_HIGHLIGHT, L"Highlight\tCtrl+H", hasSel);
             add(M_UNDERLINE, L"Underline\tCtrl+U", hasSel);
             add(M_STRIKE, L"Strikethrough\tCtrl+Shift+K", hasSel);
+            add(B_SEL, L"Blur out", hasSel);
             add(N_LINK, L"Add a link...", hasSel);
             sep();
             if (e.page >= 0) add(M_ADDCOMMENT_HERE, L"Add comment here...");
@@ -2133,6 +2144,7 @@ void onViewerEvent(const Viewer::Event& e) {
                 case M_UNDERLINE: markupSelection(annot::Markup::Underline, false); break;
                 case M_STRIKE: markupSelection(annot::Markup::Strikethrough, false); break;
                 case M_COMMENT: markupSelection(annot::Markup::Highlight, true); break;
+                case B_SEL: case B_PIC: blurAction(*d, cmd); break;
                 case PX_ROT_R: case PX_ROT_L: case PX_FLIP_H: case PX_FLIP_V: case PX_CROP: case PX_ADJUST: case PX_GREY:
                 case PX_REPLACE: case PX_SAVE: case PX_FRONT: case PX_BACK: case PX_PASTE: pictureAction(cmd); break;
                 case M_COPY_PAGE:
@@ -3105,6 +3117,7 @@ void findSensitive(Document& d) {
 void redactionMenuAction(Document& d, int cmd) {
     switch (cmd) {
         case T_RED_AREA:
+            if (g_blurArea && app.tool == Viewer::Tool::Redact) { g_blurArea = false; notice(L"Drag a box over what to redact."); break; }   // (stays on, now marking)
             setTool(Viewer::Tool::Redact);
             break;
         case T_RED_SEL: {
@@ -3735,6 +3748,7 @@ void toolsDispatch(int cmd) {
         case F_FLATTEN: flattenDocument(); break;
         default:
             if (cmd >= PX_ROT_R && cmd <= PX_PASTE) { pictureAction(cmd); break; }
+            if (cmd >= B_SEL && cmd <= B_FIND) { blurAction(*d, cmd); break; }
             if (cmd >= T_STAMP && cmd < T_STAMP + 7) { startStamp(kStampNames[cmd - T_STAMP], kStampCols[cmd - T_STAMP]); break; }
             if ((cmd >= T_RED_AREA && cmd <= T_RED_APPLY) || cmd == N_RED_CHECK || cmd == N_RED_SENSITIVE) { redactionMenuAction(*d, cmd); break; }
             if (cmd >= P_DELETE && cmd <= P_INTERLEAVE) { pagesMenuAction(cmd, {}); break; }
@@ -3791,13 +3805,19 @@ void showToolsMenu(const RECT& anchor) {
     AppendMenuW(red, MF_STRING | (app.tool == Viewer::Tool::Redact ? MF_CHECKED : 0), T_RED_AREA, L"Mark areas to redact");
     AppendMenuW(red, MF_STRING, T_RED_SEL, L"Mark selected text");
     AppendMenuW(red, MF_STRING, T_RED_FIND, L"Find and mark...");
-    AppendMenuW(red, MF_STRING, N_RED_SENSITIVE, L"Find sensitive information (e-mail, phone, Aadhaar, PAN, bank)...");
+    AppendMenuW(red, MF_STRING, N_RED_SENSITIVE, L"Find sensitive information (names, addresses, card and ID numbers, e-mail, phone...)...");
     AppendMenuW(red, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(red, d->redactions.empty() ? MF_GRAYED : MF_STRING, T_RED_APPLY, L"Apply redactions...");
     AppendMenuW(red, d->redactions.empty() ? MF_GRAYED : MF_STRING, T_RED_CLEAR, L"Clear marks");
     AppendMenuW(red, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(red, MF_STRING, N_RED_CHECK, L"Check that the text is gone...");
     AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(red), L"Redact");
+    HMENU bl = CreatePopupMenu();
+    AppendMenuW(bl, MF_STRING | (app.viewer.hasSelection() ? 0 : MF_GRAYED), B_SEL, L"Blur out the selected text");
+    AppendMenuW(bl, MF_STRING | (g_blurArea && app.tool == Viewer::Tool::Redact ? MF_CHECKED : 0), B_AREA, L"Blur out an area (drag a box over text or a picture)");
+    AppendMenuW(bl, MF_STRING | (picksObjects() && app.sel.page >= 0 && !app.sel.objects.empty() ? 0 : MF_GRAYED), B_PIC, L"Blur out the picked picture or object");
+    AppendMenuW(bl, MF_STRING, B_FIND, L"Find and blur out...");
+    AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(bl), L"Blur out");
     add(N_BATCH, L"Batch: process a whole folder...");
     add(T_COMPRESS, L"Compress (make the file smaller)...");
     add(N_BW, L"Black and white / greyscale pictures...");
@@ -5100,6 +5120,64 @@ void measureDraw(const Viewer::Event& e) {
 
 
 // ---- picture tools (on the object picked with the Move tool) ----
+// Blur out: the areas made unreadable for good (shared/blur.cpp), one undo step.
+void blurOut(Document& d, const std::vector<blur::Area>& areas) {
+    HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const blur::Result r = blur::apply(d, areas);
+    SetCursor(old);
+    if (!r.areas) { MessageBoxW(app.wnd, r.error.c_str(), L"Blur out", MB_OK | MB_ICONINFORMATION); return; }
+    app.sel.page = -1; app.sel.objects.clear(); app.viewer.setObjectSelection(-1, nullptr);   // (the page's objects changed)
+    afterPagesChanged();
+    notice(L"Blurred out (" + std::to_wstring(r.areas) + L" place" + (r.areas == 1 ? L"" : L"s") +
+           L"): what was under the blur is gone from the file once it is saved. Undo (Ctrl+Z) brings it back until then.");
+}
+
+void blurAction(Document& d, int cmd) {
+    switch (cmd) {
+        case B_SEL: {
+            const auto sel = app.viewer.selectionRects();
+            if (sel.empty()) { notice(L"Select the text to blur first (drag over it), then choose Blur out."); break; }
+            std::vector<blur::Area> areas;
+            for (const auto& pr : sel)
+                for (const auto& r : pr.rects) {
+                    const double pad = std::max(1.0, (r.top - r.bottom) * 0.12);   // (the letters' tops and tails too)
+                    areas.push_back({pr.page, r.left - pad, r.bottom - pad, r.right + pad, r.top + pad});
+                }
+            app.viewer.clearSelection();
+            blurOut(d, areas);
+            break;
+        }
+        case B_AREA:
+            if (g_blurArea && app.tool == Viewer::Tool::Redact) { setTool(Viewer::Tool::Redact); break; }   // chosen again: off
+            if (app.tool != Viewer::Tool::Redact) setTool(Viewer::Tool::Redact);
+            g_blurArea = true;
+            notice(L"Blur out: drag a box over the text or picture to blur. It is blurred at once (Undo takes it back). Esc stops.");
+            break;
+        case B_PIC: {
+            double l, b, r, t;
+            if (!picksObjects() || app.sel.page < 0 || app.sel.objects.empty() || !pageobj::boundsOf(d, app.sel.page, app.sel.objects, l, b, r, t)) {
+                notice(L"Pick the picture first (Move or resize, or Edit PDF: click it), then choose Blur out.");
+                break;
+            }
+            blurOut(d, {{app.sel.page, l - 0.5, b - 0.5, r + 0.5, t + 0.5}});
+            break;
+        }
+        case B_FIND: {
+            std::vector<FormField> f(2);
+            f[0] = {FormField::Text, L"Text to blur out:", {}, L""};
+            f[1] = {FormField::Check, L"Match case"};
+            if (!showForm(app.wnd, app.inst, L"Find and blur out", f, L"Find", [](const std::vector<FormField>& v) -> std::wstring {
+                    return v[0].text.empty() ? L"Type the text to find. Every place it appears in the document is blurred out." : L""; })) break;
+            const auto areas = blur::findText(d, f[0].text, f[1].checked);
+            if (areas.empty()) { MessageBoxW(app.wnd, L"That text was not found in the document.", L"Find and blur out", MB_OK | MB_ICONINFORMATION); break; }
+            if (MessageBoxW(app.wnd, (L"\"" + f[0].text + L"\" was found in " + std::to_wstring(areas.size()) + L" place(s). Blur them all out?").c_str(),
+                            L"Find and blur out", MB_YESNO | MB_ICONQUESTION) != IDYES) break;
+            blurOut(d, areas);
+            break;
+        }
+    }
+}
+
 void addPictureItems(HMENU m) {
     Document* d = activeDoc();
     const bool any = d && picksObjects() && app.sel.page >= 0 && !app.sel.objects.empty();
@@ -5113,6 +5191,7 @@ void addPictureItems(HMENU m) {
     add(PX_CROP, L"Crop picture (drag a box)", pic);
     add(PX_ADJUST, L"Brightness and contrast...", pic);
     add(PX_GREY, L"Make the picture black and white", pic);
+    add(B_PIC, L"Blur out", any);
     add(PX_REPLACE, L"Replace picture...", pic);
     add(PX_SAVE, L"Save picture as PNG...", pic);
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -6657,6 +6736,10 @@ void commandPalette() {
         add(L"Notes summary", [] { toolsDispatch(T_NOTES); });
         add(L"Comments and review: reply to a comment, accept or reject it, review summary", [] { if (Document* d = activeDoc()) reviewDialog(*d); });
         add(L"Recognise text (OCR)", [] { toolsDispatch(T_OCR); });
+        add(L"Blur out the selected text", [] { toolsDispatch(B_SEL); });
+        add(L"Blur out an area (drag a box)", [] { toolsDispatch(B_AREA); });
+        add(L"Blur out the picked picture", [] { toolsDispatch(B_PIC); });
+        add(L"Find and blur out", [] { toolsDispatch(B_FIND); });
         add(L"Watermark", [] { toolsDispatch(T_WATERMARK); });
         add(L"Page numbers", [] { toolsDispatch(T_NUMBERS); });
         add(L"Compress", [] { toolsDispatch(T_COMPRESS); });

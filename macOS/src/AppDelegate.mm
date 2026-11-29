@@ -424,6 +424,7 @@ static NSMenu* submenu(NSMenu* bar, NSString* title) {
     add(pic.submenu, @"Bring to Front", @selector(objectToFront:), nil);
     add(pic.submenu, @"Send to Back", @selector(objectToBack:), nil);
     add(pic.submenu, @"Delete", @selector(objectDelete:), nil);
+    add(pic.submenu, @"Blur Out", @selector(blurPickedObject:), nil);
     [pic.submenu addItem:[NSMenuItem separatorItem]];
     add(pic.submenu, @"Crop the Picture", @selector(pictureCrop:), nil);
     add(pic.submenu, @"Brightness and Contrast\u2026", @selector(pictureAdjust:), nil);
@@ -497,6 +498,12 @@ static NSMenu* submenu(NSMenu* bar, NSString* title) {
     add(red.submenu, @"Apply Redactions\u2026", @selector(applyRedactions:), nil);
     add(red.submenu, @"Clear Marks", @selector(clearRedactionMarks:), nil);
     add(red.submenu, @"Check That the Text Is Gone\u2026", @selector(checkRedaction:), nil);
+    NSMenuItem* bl = add(m, @"Blur Out", nil, nil);
+    bl.submenu = [[NSMenu alloc] initWithTitle:@"Blur Out"];
+    add(bl.submenu, @"Blur Out the Selected Text", @selector(blurSelectedText:), nil);
+    add(bl.submenu, @"Blur Out an Area (drag a box)", @selector(blurArea:), nil);
+    add(bl.submenu, @"Blur Out the Selected Object", @selector(blurPickedObject:), nil);
+    add(bl.submenu, @"Find and Blur Out\u2026", @selector(findAndBlur:), nil);
     [m addItem:[NSMenuItem separatorItem]];
     NSMenuItem* sigs = add(m, @"Digital Signatures", nil, nil);
     sigs.submenu = [[NSMenu alloc] initWithTitle:@"Digital Signatures"];

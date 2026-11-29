@@ -17,6 +17,7 @@ set(ENGINE_SOURCES
   ${SHARED}/annot.cpp
   ${SHARED}/outline.cpp
   ${SHARED}/redact.cpp
+  ${SHARED}/blur.cpp
   ${SHARED}/sensitive.cpp
   ${SHARED}/search.cpp
   ${SHARED}/splitmerge.cpp

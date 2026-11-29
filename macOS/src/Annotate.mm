@@ -11,6 +11,7 @@
 #include "annot.hpp"
 #include "pageobjects.hpp"
 #include "platform.hpp"
+#include "blur.hpp"
 #include "redact.hpp"
 #include "sensitive.hpp"
 #import "Trace.h"
@@ -60,7 +61,9 @@ COLORREF g_stampColour = RGB(0xE5, 0x39, 0x35);
 @interface FPWindowController (Measure)
 - (void)measureDrawn:(const FPToolEvent&)e;     // Measure.mm
 @end
+extern bool g_blurArea;   // Editing.mm: the redaction box tool blurs instead of marking
 @interface FPWindowController (Editing)
+- (void)blurOut:(std::vector<blur::Area>)areas;
 - (void)editEvent:(const FPToolEvent&)e;        // Editing.mm
 - (BOOL)cropPictureWith:(const FPToolEvent&)e;
 @end
@@ -89,6 +92,8 @@ COLORREF g_stampColour = RGB(0xE5, 0x39, 0x35);
 
 - (IBAction)chooseTool:(NSMenuItem*)sender {
     const FPTool t = static_cast<FPTool>(sender.tag);
+    if (t == FPToolRedact && g_blurArea && self.pageView.tool == FPToolRedact) { g_blurArea = false; return; }   // (stays on, now marking)
+    g_blurArea = false;
     self.pageView.tool = self.pageView.tool == t ? FPToolNone : t;   // choosing it again ends it
     self.pageView.lineWidthPt = lineWidth();
     static const wchar_t* hints[] = {nullptr, L"Click where the note should go.", nullptr, nullptr, nullptr, nullptr, nullptr,
@@ -223,6 +228,7 @@ COLORREF g_stampColour = RGB(0xE5, 0x39, 0x35);
             else [self note:L"The stamp could not be added."];
             break;
         case FPToolRedact:
+            if (e.kind == FPToolEvent::Draw && g_blurArea) { [self blurOut:std::vector<blur::Area>{blur::Area{e.page, box.left, box.bottom, box.right, box.top}}]; break; }
             if (e.kind == FPToolEvent::Draw) {
                 d->redactions.push_back({e.page, box.left, box.bottom, box.right, box.top});
                 [self.pageView setNeedsDisplay:YES];
@@ -461,6 +467,7 @@ COLORREF g_stampColour = RGB(0xE5, 0x39, 0x35);
         add(@"Strikethrough", @selector(strikeSelection:));
         add(@"Comment on Selected Text…", @selector(commentOnSelection:));
         add(@"Mark for Redaction", @selector(markSelectionForRedaction:));
+        add(@"Blur Out", @selector(blurSelectedText:));
         [m addItem:[NSMenuItem separatorItem]];
     }
     if (a >= 0) {

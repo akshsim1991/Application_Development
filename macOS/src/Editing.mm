@@ -13,6 +13,7 @@
 #include <cmath>
 #include <memory>
 #include "fontlist.hpp"
+#include "blur.hpp"
 #include "pageobjects.hpp"
 #include "pdfium_api.hpp"
 #include "pagecolours.hpp"
@@ -768,6 +769,68 @@ NSTextAlignment textAlignment(pageobj::Align a) {
     g_sel = Selection{};
     [self.pageView setObjectBox:-1 rect:annot::RectD{}];
     [self afterChange];
+}
+
+// ---- Blur out (shared/blur.cpp): text, pictures or an area made unreadable for good, one undo step ----
+
+bool g_blurArea = false;   // the redaction box tool blurs out what is drawn over (Blur Out > An Area) instead of marking it
+
+- (void)blurOut:(std::vector<blur::Area>)areas {
+    Document* d = self.pdf;
+    if (!d) return;
+    const blur::Result r = blur::apply(*d, areas);
+    FPTrace(@"blur: %d areas, %d text removed, %d redrawn, %d removed", r.areas, r.textRemoved, r.redrawn, r.removed);
+    if (!r.areas) { form::message(self.window, r.error); return; }
+    [self afterObjectChange];
+}
+
+- (IBAction)blurSelectedText:(id)sender {
+    std::vector<annot::RectD> rects;
+    int page = 0;
+    if (!self.pdf || ![self.pageView selectionRects:rects page:&page]) { form::message(self.window, L"Select the text to blur first: drag over it on the page."); return; }
+    std::vector<blur::Area> areas;
+    for (const auto& r : rects) {
+        const double pad = std::max(1.0, (r.top - r.bottom) * 0.12);   // (the letters' tops and tails too)
+        areas.push_back({page, r.left - pad, r.bottom - pad, r.right + pad, r.top + pad});
+    }
+    [self.pageView clearTextSelection];
+    [self blurOut:areas];
+}
+
+- (IBAction)blurPickedObject:(id)sender {
+    Document* d = self.pdf;
+    double l, b, r, t;
+    if (!d || g_sel.page < 0 || !g_sel.group.found || g_sel.group.objects.empty() || !pageobj::boundsOf(*d, g_sel.page, g_sel.group.objects, l, b, r, t)) {
+        form::message(self.window, L"Select the picture first: Edit > Select an Object, then click it.");
+        return;
+    }
+    [self blurOut:std::vector<blur::Area>{blur::Area{g_sel.page, l - 0.5, b - 0.5, r + 0.5, t + 0.5}}];
+}
+
+- (IBAction)blurArea:(id)sender {
+    if (g_blurArea && self.pageView.tool == FPToolRedact) { g_blurArea = false; self.pageView.tool = FPToolNone; return; }   // chosen again: off
+    self.pageView.tool = FPToolRedact;
+    g_blurArea = true;
+    form::message(self.window, L"Blur out: drag a box over the text or picture to blur. It is blurred at once (Undo takes it back).");
+}
+
+- (IBAction)findAndBlur:(id)sender {
+    Document* d = self.pdf;
+    if (!d) return;
+    form::Fields f(2);
+    // (FEATHER_UI_BLUR_TEXT: the build check's words, typed in for it)
+    f[0] = {form::Field::Text, L"Text to blur out:", {}, getenv("FEATHER_UI_BLUR_TEXT") ? platform::wide(getenv("FEATHER_UI_BLUR_TEXT")) : L""};
+    f[1] = {form::Field::Check, L"Match case"};
+    form::show(self.window, L"Find and blur out", f, L"Find", [](const form::Fields& v) -> std::wstring {
+        return v[0].text.empty() ? L"Type the text to find. Every place it appears in the document is blurred out." : L"";
+    }, [self, d](const form::Fields& v) {
+        const std::vector<blur::Area> areas = blur::findText(*d, v[0].text, v[1].checked);
+        FPTrace(@"find and blur: %zu places", areas.size());
+        if (areas.empty()) { form::message(self.window, L"That text was not found in the document."); return; }
+        if (getenv("FEATHER_UI_CHECK")) { [self blurOut:areas]; return; }   // (the build check: no one to answer)
+        form::ask(self.window, L"\"" + v[0].text + L"\" was found in " + std::to_wstring(areas.size()) + L" place(s). Blur them all out?", L"Blur Out",
+                  [self, areas](bool yes) { if (yes) [self blurOut:areas]; });
+    });
 }
 
 /** The Move tool's selection: these objects of the page in one frame (none: nothing selected). */

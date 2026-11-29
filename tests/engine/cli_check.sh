@@ -35,6 +35,30 @@ run --export pptx "$W/slides.pdf" "$W/slides.pptx"
 for w in opens title paragraph picture background raised scan; do
   check "pptx $w (python-pptx)" "python3 '$here/pptx_check.py' '$W/slides.pptx' $w"
 done
+# Blur out: the card number blurred and gone from the file, the words beside it still text; the photo blurred
+run --blur "$W/blur.pdf" "$W/blur_text.pdf" text "4111 1111 1111 1111"
+run --blur "$W/blur.pdf" "$W/blur_pic.pdf" area 1 72 450 272 600
+check "blur: the card number is gone from the text, the rest of the line still found" "python3 -c \"
+from pdfminer.high_level import extract_text
+t = extract_text('$W/blur_text.pdf'); print(t.replace(chr(10), ' | ')[:300])
+assert '4111' not in t and 'Card number' in t and 'expires 09/29' in t and 'Asha Rao' in t and 'Balance carried forward' in t\""
+cat > "$W/blur_look.py" <<'PY'
+import sys, subprocess
+from PIL import Image, ImageFilter, ImageStat
+prog, before, after, x0, y0, x1, y1 = sys.argv[1], sys.argv[2], sys.argv[3], *map(int, sys.argv[4:8])
+subprocess.run([prog, "--export", "png", before, before + ".png", "72"]); subprocess.run([prog, "--export", "png", after, after + ".png", "72"])
+a = Image.open(before + "-1.png").convert("L").crop((x0, y0, x1, y1))
+b = Image.open(after + "-1.png").convert("L").crop((x0, y0, x1, y1))
+ea, eb = (ImageStat.Stat(i.filter(ImageFilter.FIND_EDGES)).mean[0] for i in (a, b))
+mb = ImageStat.Stat(b).mean[0]
+print(f"edges {ea:.1f} -> {eb:.1f}, mean {ImageStat.Stat(a).mean[0]:.0f} -> {mb:.0f}")
+assert eb < ea * 0.4 and mb > 60   # the sharp detail gone (letters, grain), not a black box
+PY
+check "blur: the number's place is blurred, not blacked out" "python3 '$W/blur_look.py' '$prog' '$W/blur.pdf' '$W/blur_text.pdf' 150 122 255 134"
+check "blur: the photo is blurred, the label beside it kept" "python3 '$W/blur_look.py' '$prog' '$W/blur.pdf' '$W/blur_pic.pdf' 80 250 260 380 && python3 -c \"
+from pdfminer.high_level import extract_text; assert 'Photo ID on file' in extract_text('$W/blur_pic.pdf')\""
+check "blur: text that is not there blurs nothing (exit 6)" "'$prog' --blur '$W/blur.pdf' '$W/blur_none.pdf' text 'no such words' </dev/null >/dev/null 2>&1; [ \$? -eq 6 ] && [ ! -f '$W/blur_none.pdf' ]"
+
 # Scanned pages at their real size: A4 scanned at 300 dpi, Letter at 150 dpi (a JPEG scan is kept as it is)
 python3 -c "
 from PIL import Image, ImageDraw

@@ -633,6 +633,24 @@ int choiceBox(HWND owner, const wchar_t* caption, const std::wstring& text, cons
     if (owner && IsWindowVisible(owner) && !IsIconic(owner)) GetWindowRect(owner, &orc);
     else SystemParametersInfoW(SPI_GETWORKAREA, 0, &orc, 0);
     const int W = wr.right - wr.left, H = wr.bottom - wr.top;
+    {   // FEATHER_UI_BOXLOG=file: each box's title and words written there (the Windows UI check reads them: the box draws
+        // its text itself, so no other program can read it from the screen)
+        wchar_t logPath[MAX_PATH * 2];
+        if (GetEnvironmentVariableW(L"FEATHER_UI_BOXLOG", logPath, MAX_PATH * 2)) {
+            HANDLE f = CreateFileW(logPath, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
+            if (f != INVALID_HANDLE_VALUE) {
+                std::wstring line = std::wstring(caption ? caption : L"") + L"|" + st.text + L"\n";
+                for (auto& c : line) if (c == L'\r') c = L' ';
+                for (size_t i = 0; i + 1 < line.size(); ++i) if (line[i] == L'\n') line[i] = L' ';
+                const int n = WideCharToMultiByte(CP_UTF8, 0, line.c_str(), static_cast<int>(line.size()), nullptr, 0, nullptr, nullptr);
+                std::string u(static_cast<size_t>(n), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, line.c_str(), static_cast<int>(line.size()), u.data(), n, nullptr, nullptr);
+                DWORD w;
+                WriteFile(f, u.data(), static_cast<DWORD>(u.size()), &w, nullptr);
+                CloseHandle(f);
+            }
+        }
+    }
     HWND h = CreateWindowExW(WS_EX_DLGMODALFRAME, kBoxClass, caption ? caption : L"", style, orc.left + (orc.right - orc.left - W) / 2,
                              orc.top + (orc.bottom - orc.top - H) / 2, W, H, owner, nullptr, inst, &st);
     if (!h) return cancelIndex;

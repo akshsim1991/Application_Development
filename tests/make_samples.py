@@ -261,6 +261,17 @@ c.drawImage(f"{out}/scan.png", 0, 0, width=595.27, height=841.89)
 t = c.beginText(); t.setTextRenderMode(3); t.setFont("Helvetica", 12); t.setTextOrigin(90, 735)
 t.textLine("This agreement is made between the parties on the first day of May."); c.drawText(t)
 c.save()
+
+# blur out (Blur out test): a statement with a card number on a line of other words, a photograph and a label beside it
+c = canvas.Canvas(f"{out}/blur.pdf", pagesize=A4)
+c.setFont("Helvetica-Bold", 18); c.drawString(72, 770, "Account statement")
+c.setFont("Helvetica", 12)
+c.drawString(72, 730, "Customer: Asha Rao")
+c.drawString(72, 710, "Card number 4111 1111 1111 1111 expires 09/29")
+c.drawString(72, 690, "Balance carried forward: 12,400")
+c.drawImage(f"{out}/photo-like.png", 72, 450, width=200, height=150)
+c.drawString(300, 520, "Photo ID on file")
+c.save()
 # paragraphs in an embedded font: ragged, justified and serif (paragraph editing test), and one at the foot of a page
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont

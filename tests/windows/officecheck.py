@@ -70,6 +70,7 @@ class Doc:
         self.calls.append(("SaveAs",) + tuple(a)); self._write(a[0])
 
 class App:
+    _public_methods_ = []
     _public_attrs_ = ["Name", "ActiveDocument", "ActiveWorkbook", "ActivePresentation"]
     _readonly_attrs_ = _public_attrs_
     def __init__(self, name, attr, doc):

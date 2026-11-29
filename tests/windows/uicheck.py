@@ -250,31 +250,25 @@ if len(btns) == 2 and box0:
 close_app(app)
 
 # ---- Scan to PDF: two pages from "the scanner" (FEATHER_SCAN_TEST: pictures in its place), then the real path ----
-def dialogs():
-    """The message boxes on the screen: (window, the words in it)."""
-    found = []
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def each(hh, _):
-        cls = ctypes.create_unicode_buffer(64); u.GetClassNameW(hh, cls, 64)
-        if u.IsWindowVisible(hh) and cls.value == "#32770":
-            texts = []
-            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-            def child(c, _):
-                n = u.GetWindowTextLengthW(c); b = ctypes.create_unicode_buffer(n + 1); u.GetWindowTextW(c, b, n + 1)
-                if b.value: texts.append(b.value)
-                return True
-            u.EnumChildWindows(hh, child, 0)
-            found.append((hh, " | ".join(texts)))
-        return True
-    u.EnumWindows(each, 0)
-    return found
+u.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]; u.FindWindowW.restype = wintypes.HWND
+u.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]; u.GetDlgItem.restype = wintypes.HWND
 
-def wait_dialog(words, seconds=20):
+def box(title="Scan to PDF"):
+    """The message box with this title, and its words (its text is the control 0xFFFF): (None, "") when there is none."""
+    hh = u.FindWindowW("#32770", title)
+    if not hh: return None, ""
+    s = u.GetDlgItem(hh, 0xFFFF)
+    n = u.GetWindowTextLengthW(s) if s else 0
+    b = ctypes.create_unicode_buffer(n + 1)
+    if s: u.GetWindowTextW(s, b, n + 1)
+    return hh, b.value
+
+def wait_dialog(words, seconds=20, title="Scan to PDF"):
     for _ in range(seconds * 2):
-        for hh, t in dialogs():
-            if words.lower() in t.lower(): return hh, t
+        hh, t = box(title)
+        if hh and words.lower() in t.lower(): return hh, t
         time.sleep(0.5)
-    return None, " / ".join(t for _, t in dialogs())
+    return None, box(title)[1]
 
 def start(env=None):
     p = subprocess.Popen([exe], env=env)
@@ -323,7 +317,8 @@ shot("42-no-scanner", log=True)
 print(f"  note the message: {t}", flush=True)
 check("scan with no scanner: a message says why", hh is not None and ("No scanner was found" in t or "Windows Image Acquisition" in t or "could not scan" in t))
 if hh: key(0x0D); time.sleep(1)
-for hh, _ in dialogs(): u.PostMessageW(hh, 0x0010, 0, 0)
+hh, _ = box()
+if hh: u.PostMessageW(hh, 0x0010, 0, 0)
 close_app(app)
 
 print("ALL PASSED" if fails == 0 else f"{fails} FAILED", flush=True)

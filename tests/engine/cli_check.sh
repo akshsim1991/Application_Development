@@ -222,6 +222,16 @@ check "look-alikes left alone (dates, amounts, ISBN, wrong check digit, bad PAN)
 run --sensitive "$W/sensitive.pdf" "$W/sens2.txt" "$W/sens-red.pdf"; rc=$?
 check "all redacted, none left in the file" "[ $rc -eq 0 ] && grep -q 'left=0' '$W/sens2.txt'"
 check "redacted text gone (pdfminer)" "! text '$W/sens-red.pdf' | grep -qE 'priya|ABCPE|98450'"
+run --sensitive "$W/sensitive2.pdf" "$W/sens3.txt"; rc=$?
+card="$(cat "$W/sensitive2-card.txt")"; gstin="$(cat "$W/sensitive2-gstin.txt")"
+for want in "s name|Priya Sharma" "s name|RAJESH KUMAR" "s name|Anand Rao" "s name|John Smith" "s name|A. K. Menon" \
+            "Date of birth|12/03/1990" "Date of birth|5th March 1985" "Postal address|No. 12, 4th Cross, Indiranagar" \
+            "Card number (credit or debit)|${card:0:4} ${card:4:4} ${card:8:4} ${card:12:4}" "|K1234567" "|ABC1234567" "|$gstin" \
+            "|MH12 20110012345" "|KA 01 AB 1234" "|GB82 WEST 1234 5698 7654 32" "|123-45-6789" "IP address|192.168.1.20"; do
+  check "finds $want" "grep -qF '$want' '$W/sens3.txt'"; done
+check "the address takes its second line" "grep -A1 -F 'Postal address|No. 12' '$W/sens3.txt' | grep -qF 'Karnataka 560038'"
+check "look-alikes left alone (title, wrong card check digit, dates, version, company and bank names, a city alone, codes)" \
+  "[ \$(grep -c '' '$W/sens3.txt') -eq 19 ] && ! grep -qE '[|](Mr|Northwind|State Bank|Grace|Monday)|2026-11|10[.]0[.]|560001|AB12345678|ABCDE1234F|1,234' '$W/sens3.txt'"
 check "the text is gone"            "! text '$W/red.pdf' | grep -q 'Quarterly'"
 
 echo "forms"

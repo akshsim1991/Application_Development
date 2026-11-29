@@ -39,6 +39,49 @@ c.drawString(60, 800, "Second page: write to accounts@example.org")
 c.save()
 open(f"{out}/sensitive-aadhaar.txt", "w").write(aad)
 
+# more sensitive information: names, addresses, dates of birth, card and ID numbers, IP addresses, and look-alikes
+def luhn_digit(num):
+    s = 0
+    for i, ch in enumerate(reversed(num)):
+        v = int(ch)
+        if i % 2 == 0:
+            v *= 2
+            if v > 9: v -= 9
+        s += v
+    return str((10 - s % 10) % 10)
+card = "453201511283036"; card += luhn_digit(card)
+bad_card = card[:-1] + str((int(card[-1]) + 1) % 10)       # wrong check digit: not a card number
+gcs = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+def gstin_of(body):
+    sm = 0
+    for i, ch in enumerate(body):
+        p = gcs.index(ch) * (2 if i % 2 else 1); sm += p // 36 + p % 36
+    return body + gcs[(36 - sm % 36) % 36]
+gstin = gstin_of("29ABCPE1234F1Z")
+c = canvas.Canvas(f"{out}/sensitive2.pdf", pagesize=A4)
+y = 800
+for line in ["Application form",
+             "Name: Priya Sharma",
+             "Father's name: RAJESH KUMAR",
+             "Date of Birth: 12/03/1990",
+             "Address: No. 12, 4th Cross, Indiranagar,",
+             "Bengaluru, Karnataka 560038",
+             f"Card: {card[:4]} {card[4:8]} {card[8:12]} {card[12:]}",
+             f"Passport no. K1234567   Voter ID ABC1234567   GSTIN {gstin}",
+             "Driving licence MH12 20110012345   Vehicle KA 01 AB 1234",
+             "IBAN GB82 WEST 1234 5698 7654 32",
+             "SSN 123-45-6789   Server 192.168.1.20",
+             "Dear Mr. Anand Rao, thank you. Met John Smith and Dr. A. K. Menon.",
+             "Born on 5th March 1985 in Pune.",
+             f"Not sensitive: invoice 2026-11-06, number {bad_card[:4]} {bad_card[4:8]} {bad_card[8:12]} {bad_card[12:]}, build 10.0.19045",
+             "Company name: Northwind Trading Ltd   Bank name: State Bank",
+             "Meeting in Bengaluru 560001 on Monday. Product code AB12345678. Total 1,234,567.",
+             "The Grace period ends in May. Order ABCDE1234F."]:
+    c.drawString(60, y, line); y -= 22
+c.save()
+open(f"{out}/sensitive2-card.txt", "w").write(card)
+open(f"{out}/sensitive2-gstin.txt", "w").write(gstin)
+
 # search options: whole words, wildcards, comments
 c = canvas.Canvas(f"{out}/search.pdf", pagesize=A4)
 y = 800

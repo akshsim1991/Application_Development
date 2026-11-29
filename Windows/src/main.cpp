@@ -3023,7 +3023,8 @@ void checkRedactionText(Document& d) {
     showRedactionReport(d, list);
 }
 
-// Finds e-mail addresses, phone numbers, Aadhaar numbers, PAN and bank details, lets the user choose which to hide,
+// Finds e-mail addresses, phone numbers, Aadhaar, PAN, bank, card and other ID numbers, names, addresses, dates of
+// birth and IP addresses (shared/sensitive.cpp, on the device), lets the user choose which to hide,
 // and marks those for redaction (Apply redactions then removes them for good, as for any other marks).
 void findSensitive(Document& d) {
     const auto& kinds = sensitive::kinds();

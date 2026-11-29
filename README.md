@@ -31,7 +31,11 @@ for everything (30 steps), safe saving (temp file, then replace), unsaved-change
 
 **Pages** · thumbnails with multi-select, drag and a right-click menu (delete, rotate, cut / copy / paste, insert, crop, extract); delete, insert blank, rotate, move, crop (also by drawing a box), insert pages from a file, merge, split, extract, reverse the order, remove blank pages, find duplicate pages, headers and
 footers (left / centre / right text with page number, page count, date, file name and title), background colour, new PDF
-from pictures, new PDF from a text or Markdown file.
+from pictures, new PDF from a text or Markdown file, scan to PDF (from the scanner, pages at their real size, then text
+recognition).
+
+**Office** · a Create PDF button in Microsoft Word, Excel and PowerPoint (Windows; 32-bit and 64-bit Office): the
+document as a PDF next to it, opened in Feather PDF. On the Mac: Open in Feather PDF in every Print window's PDF menu.
 
 **Safety net** · the open tabs and their unsaved changes are saved in the background and offered again after a crash; the page you were on is remembered for each file.
 
@@ -64,6 +68,8 @@ FeatherPDF.exe --formfill form.pdf data.csv outdir          one filled-in copy p
 FeatherPDF.exe --formexport form.pdf answers.csv|xlsx
 FeatherPDF.exe --visualdiff a.pdf b.pdf overlay.png [page]
 FeatherPDF.exe --topdf in.txt|in.md out.pdf                 plain text or Markdown to PDF
+FeatherPDF.exe --scans out.pdf dpi picture [picture ...]   scanned pictures as pages at their real size
+FeatherPDF.exe --office-addin on|off [report.txt]          the Create PDF button in Word, Excel and PowerPoint
 FeatherPDF.exe --sanitize in.pdf out.pdf [comments] [bookmarks]   remove hidden data (report in out.pdf.txt)
 FeatherPDF.exe --pages in.pdf out.pdf reverse|noblanks|nodupes|header|background
 FeatherPDF.exe --pdfa in.pdf|in.txt|in.md out.pdf [pictures]      PDF/A-2b copy (report in out.pdf.txt)

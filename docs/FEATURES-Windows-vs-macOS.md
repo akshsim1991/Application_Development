@@ -7,7 +7,7 @@ menu, with Settings > File Explorer (2.22.0). Android (from 2.21.0 "Puma") has t
 Version 2.20.0 "Aspire" on both. "Yes" for the Mac means the feature is in the Mac app's menus or windows (not only in the shared
 engine underneath). This list is updated with every Mac batch until every row says Yes.
 
-**macOS: 131 of 131 (100 %).** Rows marked "new, to be tried by hand" are built and pass the Mac build checks, but have not yet been tried by a person on a Mac.
+**macOS: 135 of 135 (100 %).** Rows marked "new, to be tried by hand" are built and pass the Mac build checks, but have not yet been tried by a person on a Mac.
 
 | Sl. No. | Area | Feature | Windows | macOS | Note |
 |---:|---|---|:---:|:---:|---|
@@ -142,3 +142,7 @@ engine underneath). This list is updated with every Mac batch until every row sa
 | 129 | Pages | Combine PDFs: the open documents (ticked, in tab order) into one new PDF, with bookmarks | Yes | Yes | new in 2.18.0: tried in the Windows app; checked in the Mac build check; to be tried by hand on a Mac |
 | 130 | Tools | Convert to PDF from the file manager (File Explorer's right-click menu; the Finder's Quick Actions / Services): pictures, text, Markdown; on Windows also PowerPoint, Word and Excel files through the office program on the PC (the Mac: through Microsoft Office, LibreOffice, or Pages / Numbers / Keynote, and Word files also without them; new in 2026.11) | Yes | Yes | new in 2.18.0: the installer's menu entry tried under Wine; the Mac service checked in the Mac build check, to be tried by hand in a real Finder |
 | 131 | Editing | Edit PDF in one click: every paragraph and picture outlined, a click in text edits it in place (caret at the click), a click on a picture moves or resizes it; a second toolbar row with the other editing tools and Done | Yes | Yes | new in 2.20.0: tried in the Windows app under Wine; checked in the Mac build check; to be tried by hand on a Mac |
+| 132 | Tools | PDF to PowerPoint: each page a slide with text boxes you can edit (fonts, sizes, colours, paragraphs), pictures of their own, the rest as the background; scans keep their recognised text | Yes | Yes | new in 2026.11.29: compared with LibreOffice's drawing of the slides; checked with python-pptx in the engine check, the Windows runner and the Mac build check |
+| 133 | Pages | Scan to PDF from a scanner (Windows: Windows' scanning window, then the next pages with the same settings; Mac: Apple's scanner window), pages at their real size, then text recognition | Yes | Yes | new in 2026.11.29: checked with pictures in place of a scanner on the Windows runner and in the Mac build check, and the no-scanner message on Windows; to be tried by hand with a scanner |
+| 134 | Tools | Office: a Create PDF button in Word, Excel and PowerPoint (Windows); Open in Feather PDF in every Print window's PDF menu (Mac) | Yes | Yes | new in 2026.11.29: the Windows add-in driven by a fake Word, Excel and PowerPoint on the Windows runner; to be tried by hand in Office |
+| 135 | Tools | Find sensitive information: names, addresses, dates of birth, card and ID numbers, IP addresses, besides e-mails, phones, Aadhaar, PAN and bank accounts | Yes | Yes | new in 2026.11.29: the engine check finds each in a sample and leaves look-alikes alone |

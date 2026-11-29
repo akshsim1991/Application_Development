@@ -2,9 +2,10 @@
 
 Free forever. Windows, macOS, Android, iPhone and iPad. Newest first.
 
-## Next version (being made)
+## 2026.11.29 "Capri" (29 November 2026)
 
-Windows and macOS. Everything happens on the device; nothing is sent anywhere.
+Windows and macOS (Android stays at 2026.11.27, the iPhone at 2.28.0). Everything happens on the device; nothing is
+sent anywhere.
 
 - New: PDF to PowerPoint (Export > PowerPoint slides (.pptx), and `--export pptx` on the command line). Each page
   becomes a slide: its text in text boxes you can edit, with the page's fonts, sizes, bold and italic, colours and

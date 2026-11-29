@@ -64,6 +64,7 @@ add_executable(FeatherPDF WIN32
   src/tableeditor.cpp
   src/updater.cpp
   src/officepdf.cpp
+  src/scan.cpp
   ${SHARED}/update.cpp
   resources/FeatherPDF.rc)
 

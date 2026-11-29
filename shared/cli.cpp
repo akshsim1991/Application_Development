@@ -667,6 +667,15 @@ int run(std::vector<std::wstring> files) {
         }
         return failed ? 4 : 0;
     }
+    if (!files.empty() && files[0] == L"--scans") {   // --scans out.pdf dpi picture [picture ...] : scanned pages at their real size
+        if (files.size() < 4) return 2;
+        const double dpi = std::wcstod(files[2].c_str(), nullptr);
+        const std::vector<std::wstring> pics(files.begin() + 3, files.end());
+        Document doc;
+        const topdf::Result r = topdf::fromScans(pics, std::vector<double>(pics.size(), dpi), doc);
+        if (!r.ok) { std::fputs((platform::utf8(r.error) + "\n").c_str(), stderr); return 4; }
+        return doc.saveAs(files[1]) == SaveResult::Ok ? (r.skipped ? 5 : 0) : 4;
+    }
     if (!files.empty() && files[0] == L"--topdf") {   // --topdf in.txt|in.md out.pdf
         if (files.size() < 3) return 2;
         std::wstring ext = files[1].substr(files[1].find_last_of(L'.') == std::wstring::npos ? files[1].size() : files[1].find_last_of(L'.'));

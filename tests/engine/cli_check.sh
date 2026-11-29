@@ -35,6 +35,18 @@ run --export pptx "$W/slides.pdf" "$W/slides.pptx"
 for w in opens title paragraph picture background raised scan; do
   check "pptx $w (python-pptx)" "python3 '$here/pptx_check.py' '$W/slides.pptx' $w"
 done
+# Scanned pages at their real size: A4 scanned at 300 dpi, Letter at 150 dpi (a JPEG scan is kept as it is)
+python3 -c "
+from PIL import Image, ImageDraw
+im = Image.new('L', (2480, 3508), 255); ImageDraw.Draw(im).rectangle([200, 200, 2280, 400], fill=0); im.save('$W/scan_a4.png')
+im = Image.new('RGB', (1275, 1650), (250, 250, 240)); ImageDraw.Draw(im).rectangle([100, 100, 1175, 200], fill=(200, 0, 0)); im.save('$W/scan_letter.png'); im.save('$W/scan_letter.jpg', quality=85)"
+run --scans "$W/scans.pdf" 300 "$W/scan_a4.png"; run --scans "$W/scans2.pdf" 150 "$W/scan_letter.png" "$W/scan_letter.png"
+check "scans: A4 at 300 dpi is an A4 page" "python3 -c \"import pikepdf;p=pikepdf.open('$W/scans.pdf');b=[float(x) for x in p.pages[0].MediaBox];assert abs(b[2]-595.2)<1 and abs(b[3]-841.9)<1\""
+check "scans: Letter at 150 dpi, two pages" "python3 -c \"import pikepdf;p=pikepdf.open('$W/scans2.pdf');b=[float(x) for x in p.pages[1].MediaBox];assert len(p.pages)==2 and abs(b[2]-612)<1 and abs(b[3]-792)<1\""
+if [ -n "$jpeg" ]; then
+  run --scans "$W/scans3.pdf" 150 "$W/scan_letter.jpg"
+  check "scans: a JPEG scan kept as it is" "python3 -c \"import pikepdf;p=pikepdf.open('$W/scans3.pdf');im=list(p.pages[0].images.values())[0];assert im.Filter=='/DCTDecode' and abs(float(p.pages[0].MediaBox[2])-612)<1\""
+fi
 if [ -n "$jpeg" ]; then
   run --export jpg "$W/rich.pdf" "$W/out.jpg" 100
   check "export jpg"                "python3 -c \"from PIL import Image;assert Image.open('$W/out-1.jpg').format=='JPEG'\""

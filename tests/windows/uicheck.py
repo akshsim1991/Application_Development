@@ -249,5 +249,82 @@ if len(btns) == 2 and box0:
     time.sleep(2)
 close_app(app)
 
+# ---- Scan to PDF: two pages from "the scanner" (FEATHER_SCAN_TEST: pictures in its place), then the real path ----
+def dialogs():
+    """The message boxes on the screen: (window, the words in it)."""
+    found = []
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hh, _):
+        cls = ctypes.create_unicode_buffer(64); u.GetClassNameW(hh, cls, 64)
+        if u.IsWindowVisible(hh) and cls.value == "#32770":
+            texts = []
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            def child(c, _):
+                n = u.GetWindowTextLengthW(c); b = ctypes.create_unicode_buffer(n + 1); u.GetWindowTextW(c, b, n + 1)
+                if b.value: texts.append(b.value)
+                return True
+            u.EnumChildWindows(hh, child, 0)
+            found.append((hh, " | ".join(texts)))
+        return True
+    u.EnumWindows(each, 0)
+    return found
+
+def wait_dialog(words, seconds=20):
+    for _ in range(seconds * 2):
+        for hh, t in dialogs():
+            if words.lower() in t.lower(): return hh, t
+        time.sleep(0.5)
+    return None, " / ".join(t for _, t in dialogs())
+
+def start(env=None):
+    p = subprocess.Popen([exe], env=env)
+    for _ in range(60):
+        time.sleep(1)
+        if window(): break
+    time.sleep(3)
+    hh = window()[0][0] if window() else None
+    if hh: u.ShowWindow(hh, 3); u.SetForegroundWindow(hh); time.sleep(2)
+    return p
+
+from PIL import Image as PImage, ImageDraw
+pics = []
+for i, col in enumerate([(200, 30, 30), (30, 30, 200)]):
+    im = PImage.new("RGB", (1275, 1650), (250, 250, 245)); ImageDraw.Draw(im).rectangle([100, 100, 1175, 250], fill=col)
+    pth = os.path.join(out, f"scan{i + 1}.jpg"); im.save(pth, quality=85); pics.append(pth)
+saved = os.path.join(out, "scanned.pdf")
+app = start(dict(os.environ, FEATHER_SCAN_TEST=";".join(pics), FEATHER_SCAN_TEST_DPI="150", FEATHER_SCAN_TEST_SAVE=saved))
+key(0x11, 0x4B); typed("Scan to PDF"); time.sleep(0.5); key(0x0D)
+hh, t = wait_dialog("Page 1 is scanned")
+shot("40-scan-page1", log=True)
+check(f"scan: page 1 is scanned and the next page is offered ({t[:120]})", hh is not None)
+key(0x0D)                                   # Yes: the next page
+hh, t = wait_dialog("Page 2 is scanned")
+check(f"scan: page 2 with the same settings ({t[:120]})", hh is not None)
+key(0x4E); time.sleep(4)                    # No: make the PDF
+hh, t = wait_dialog("Recognise the text", 4)
+if hh: key(0x4E); time.sleep(1)             # (when the build has text recognition: not now)
+shot("41-scanned", log=True)
+ok = False
+try:
+    with pikepdf.open(saved) as sp:
+        boxes = [[float(x) for x in pg.MediaBox] for pg in sp.pages]
+        jpeg = all(list(pg.images.values())[0].Filter == "/DCTDecode" for pg in sp.pages)
+        print(f"  note scanned PDF: {boxes} jpeg={jpeg}", flush=True)
+        ok = len(boxes) == 2 and all(abs(b[2] - 612) < 1 and abs(b[3] - 792) < 1 for b in boxes) and jpeg
+except Exception as e:
+    print(f"  note scanned PDF not readable: {e}", flush=True)
+check("scan: a new 2-page PDF, each page Letter size (1275 x 1650 at 150 dpi), the JPEGs kept", ok)
+close_app(app)
+
+app = start()                                # the real path: Windows Image Acquisition, and no scanner on this PC
+key(0x11, 0x4B); typed("Scan to PDF"); time.sleep(0.5); key(0x0D)
+hh, t = wait_dialog("scan", 25)
+shot("42-no-scanner", log=True)
+print(f"  note the message: {t}", flush=True)
+check("scan with no scanner: a message says why", hh is not None and ("No scanner was found" in t or "Windows Image Acquisition" in t or "could not scan" in t))
+if hh: key(0x0D); time.sleep(1)
+for hh, _ in dialogs(): u.PostMessageW(hh, 0x0010, 0, 0)
+close_app(app)
+
 print("ALL PASSED" if fails == 0 else f"{fails} FAILED", flush=True)
 sys.exit(1 if fails else 0)

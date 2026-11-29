@@ -64,6 +64,36 @@ Result fromPictures(const std::vector<std::wstring>& files, std::vector<unsigned
     return r;
 }
 
+Result fromScans(const std::vector<std::wstring>& files, const std::vector<double>& dpi, Document& doc) {
+    Result r;
+    std::vector<std::pair<double, double>> sizes;
+    std::vector<std::wstring> ok;
+    for (size_t i = 0; i < files.size(); ++i) {
+        int w, h;
+        if (!pageobj::imageSize(files[i], w, h) || w <= 0 || h <= 0) { ++r.skipped; continue; }
+        const double res = i < dpi.size() && dpi[i] >= 30 && dpi[i] <= 4800 ? dpi[i] : 300;
+        double pw = w * 72.0 / res, ph = h * 72.0 / res;
+        const double big = std::max(pw, ph);
+        if (big > 14400) { pw *= 14400 / big; ph *= 14400 / big; }   // the largest page a PDF has (200 inches)
+        sizes.push_back({std::max(pw, 3.0), std::max(ph, 3.0)});
+        ok.push_back(files[i]);
+    }
+    if (ok.empty()) { r.error = L"The scanned pages could not be read."; return r; }
+    std::vector<unsigned char> blank;
+    if (!Document::blankBytes(sizes, blank) || doc.load(std::move(blank), {}) != OpenResult::Ok) { r.error = L"The new document could not be made."; return r; }
+    std::vector<int> bad;
+    for (size_t i = 0; i < ok.size(); ++i) {
+        std::wstring err;
+        if (!pageobj::addPicture(doc, static_cast<int>(i), 0, sizes[i].second, ok[i], err, sizes[i].first)) bad.push_back(static_cast<int>(i));
+    }
+    if (bad.size() == ok.size()) { r.error = L"The scanned pages could not be placed."; return r; }
+    if (!bad.empty()) doc.deletePages(bad);
+    r.skipped += static_cast<int>(bad.size());
+    r.pages = doc.pageCount();
+    r.ok = true;
+    return r;
+}
+
 Result fromFile(const std::wstring& path, std::vector<unsigned char>& out) {
     Result r;
     const Kind k = kindOf(path);

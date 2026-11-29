@@ -249,7 +249,11 @@ Frame(72, 560, 451, 150, leftPadding=0, rightPadding=0, topPadding=0, bottomPadd
     "people. Costs stayed flat because the new warehouse replaced two older ones, and the delivery fleet now runs on "
     "electric vans. The board is asked to approve the plan for next year.",
     ParagraphStyle("j", fontName="Times-Roman", fontSize=11, leading=14, alignment=TA_JUSTIFY))], c)
-c.drawImage(f"{out}/big.png", 300, 300, width=225, height=150)
+photo = Image.new("RGB", (450, 300)); pp = photo.load()   # photograph-like: smooth colours and grain (written as JPEG)
+for y in range(300):
+    for x in range(450): pp[x, y] = ((x * 255) // 450, (y * 255) // 300, (x * y // 7 + random.randint(0, 40)) % 256)
+photo.save(f"{out}/photo-like.png")
+c.drawImage(f"{out}/photo-like.png", 300, 300, width=225, height=150)
 c.saveState(); c.translate(560, 300); c.rotate(90); c.setFont("Helvetica", 9); c.drawString(0, 0, "Turned label"); c.restoreState()
 c.setFont("Helvetica", 12); c.drawString(72, 250, "E = mc"); c.setFont("Helvetica", 8); c.drawString(72 + c.stringWidth("E = mc", "Helvetica", 12), 255, "2")
 c.showPage()

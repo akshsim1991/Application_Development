@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+class Document;
+
 namespace topdf {
 
 enum class Kind { None, Picture, Text, Markdown };
@@ -22,6 +24,10 @@ struct Result {
 };
 // Pictures, one page each in the order given, no larger than A4's long side (842 pt) at 96 dpi.
 Result fromPictures(const std::vector<std::wstring>& files, std::vector<unsigned char>& out);
+// Scanned pages, one picture a page at its real size: its pixels at the resolution it was scanned at (`dpi`, one for
+// each file; 0 or less when not known: 300). The new document is made in `doc` (an empty Document); it is not saved.
+// Pictures that cannot be read are left out (`skipped`).
+Result fromScans(const std::vector<std::wstring>& files, const std::vector<double>& dpi, Document& doc);
 // One file of any kind above.
 Result fromFile(const std::wstring& path, std::vector<unsigned char>& out);
 // Where the PDF of `path` goes: the same folder and name with .pdf ("Photo.jpg" -> "Photo.pdf"), or "Photo (2).pdf",

@@ -1866,3 +1866,19 @@ Mac build check (toolbar, Office conversion, header and footer window, strict co
 - **Fix:** a name without a folder has its extension cut too. The apps always give a full path, so only the command
   line was affected.
 
+### B-142 No Scan to PDF - Medium (Windows, macOS)
+- **Found:** the comparison with Nitro PDF: it scans paper into a PDF; we could only make a PDF from pictures already
+  scanned, at a size guessed from 96 dpi.
+- **Fix:** Windows (scan.cpp): Windows Image Acquisition through its automation objects (no install): ShowSelectDevice,
+  ShowSelectItems (Windows' scanning window with the settings and preview) once, then ShowTransfer for each page as
+  JPEG (a bitmap from a scanner that cannot give JPEG is made a JPEG); WIA's errors (no scanner, feeder empty, paper
+  jam, cover open, offline...) said in words. The COM helpers of the Office converter moved to automation.hpp for it.
+  Mac (Scanner.mm): ImageKit's IKDeviceBrowserView and IKScannerDeviceView in a window, JPEG pages into a folder of
+  the app's own, Remove Last Page, Make PDF. Shared: topdf::fromScans makes each page the picture's real size from the
+  resolution it was scanned at (a JPEG kept as it is), and `--scans out.pdf dpi pictures...` on the command line.
+- **Tests:** the command-line check: an A4 picture at 300 dpi gives an A4 page, Letter at 150 dpi two Letter pages, a
+  JPEG scan stays JPEG (where the build writes JPEG). The Windows UI check scans two pages with pictures in place of a
+  scanner (FEATHER_SCAN_TEST), answers "Scan another page?", and reads the new PDF (two Letter pages, JPEG); then the
+  real path on the runner, which has no scanner, must say so in a message. The Mac build check makes the PDF from
+  pictures the same way and opens the scanner window.
+

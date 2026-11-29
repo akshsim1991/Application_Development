@@ -14,6 +14,13 @@ Windows and macOS. Everything happens on the device; nothing is sent anywhere.
   slide's background, so the slide looks like the page. Scanned pages keep the scan as a picture with the recognised
   text over it (invisible, so it can be searched and copied). Fonts PDFs carry under other names (TeX's, URW's
   Nimbus, Liberation...) become the Office font that looks and measures like them.
+- New: Scan to PDF, straight from a scanner. Windows: main menu > New PDF > From the scanner (or "Scan" in the
+  command palette) opens Windows' own scanning window (choose colour or black and white, the resolution and the area,
+  with a preview); after each page, "Scan another page?" scans the next one with the same settings, from the feeder or
+  the glass. Mac: File > Scan to PDF opens Apple's scanner window (the scanners on this Mac and on the network on the
+  left, the settings and preview on the right); each Scan adds a page, Make PDF makes the document. The pages come out
+  at their real size, and you are offered text recognition so the scan can be searched and copied. Nothing leaves the
+  computer.
 - Find sensitive information finds more, on the device: people's names (after Mr/Mrs/Dr, a "Name:" label or "Dear",
   or a known first name and a surname), postal addresses, dates of birth, credit and debit card numbers (checked like
   a bank does), passport, voter ID, driving licence, GSTIN, vehicle numbers, IBAN, US social security numbers and IP

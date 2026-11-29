@@ -109,6 +109,12 @@ jobs:
           run env FEATHER_UI_CHECK="$PWD/ui-formcalc" FEATHER_UI_ACTION=formCalcDialog: FEATHER_UI_FORMCALC="total|6|price, tax" FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=7 "$app" "$PWD/ui-samples/fc-filled.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-find" FEATHER_UI_ACTION=uiFind: FEATHER_UI_FIND="cat*|word wild comments" "$app" "$PWD/ui-samples/search.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-sensitive" FEATHER_UI_ACTION=findSensitiveInformation: FEATHER_UI_PRESS=2 FEATHER_UI_WAIT=11 "$app" "$PWD/ui-samples/sensitive.pdf"
+          python3 -c "
+          from PIL import Image, ImageDraw
+          for i, c in enumerate([(200, 30, 30), (30, 30, 200)]):
+              im = Image.new('RGB', (1275, 1650), (250, 250, 245)); ImageDraw.Draw(im).rectangle([100, 100, 1175, 250], fill=c); im.save(f'ui-samples/scan{i + 1}.jpg', quality=85)"
+          run env FEATHER_UI_CHECK="$PWD/ui-scan" FEATHER_UI_ACTION=scanToPdf: FEATHER_SCAN_TEST="$PWD/ui-samples/scan1.jpg;$PWD/ui-samples/scan2.jpg" FEATHER_SCAN_TEST_DPI=150 FEATHER_SCAN_TEST_SAVE="$PWD/ui-samples/scanned.pdf" FEATHER_UI_WAIT=7 "$app"
+          run env FEATHER_UI_CHECK="$PWD/ui-scanner" FEATHER_UI_ACTION=scanToPdf: FEATHER_UI_WAIT=7 "$app"
           cat ui-start/report.txt; echo; cat ui/report.txt ui/trace.txt; echo; cat ui-dark/report.txt ui-dark/trace.txt
           grep -q 'window NSWindow "Feather PDF".*visible 1' ui-start/report.txt
           grep -q "^documents 2" ui/report.txt
@@ -116,7 +122,7 @@ jobs:
           grep -q "Page 1 of 1" ui-dark/report.txt
           grep -q "Page 1 of 1" ui-blackboard/report.txt
           [ -f ui-props/sheet.png ] && [ -f ui-fonts/sheet.png ]
-          for d in ui-hf ui-bar ui-box ui-rotate ui-start ui ui-dark ui-blackboard ui-props ui-fonts ui-marks ui-thumbs ui-rulers ui-ocr ui-ocrrun ui-sbs ui-edpara ui-edline ui-editmode ui-print ui-sensitive ui-find ui-interleave ui-merge ui-combine ui-convert ui-split ui-compare ui-layers ui-attach ui-repair ui-web ui-history ui-access ui-review ui-read ui-formcalc; do
+          for d in ui-scan ui-scanner ui-hf ui-bar ui-box ui-rotate ui-start ui ui-dark ui-blackboard ui-props ui-fonts ui-marks ui-thumbs ui-rulers ui-ocr ui-ocrrun ui-sbs ui-edpara ui-edline ui-editmode ui-print ui-sensitive ui-find ui-interleave ui-merge ui-combine ui-convert ui-split ui-compare ui-layers ui-attach ui-repair ui-web ui-history ui-access ui-review ui-read ui-formcalc; do
             for f in window sheet; do
               [ -f $d/$f.png ] || continue
               sips -s format jpeg -s formatOptions 50 $d/$f.png --out $d/$f.jpg >/dev/null
@@ -163,6 +169,11 @@ jobs:
           grep -q "split: 3 file(s)" ui-split/trace.txt && [ -f "ui-samples/part-2 Chapter Two.pdf" ] && python3 tests/outline_dump.py "ui-samples/part-2 Chapter Two.pdf" | grep -q "^3 Chapter Two->1;   Section 5.1->2$"   # at the chapters, bookmarks kept
           grep -q "find cat\*: 7" ui-find/trace.txt && grep -q "find: at 4 in a comment 1" ui-find/trace.txt   # whole words, wildcards, comments
           grep -q "sensitive: found 10" ui-sensitive/trace.txt && grep -q "sensitive: marked 10 items" ui-sensitive/trace.txt   # both forms, every item marked
+          grep -q "scan: 2 pages made, 0 left out" ui-scan/trace.txt && grep -q "^documents 1" ui-scan/report.txt && python3 -c "
+          import pikepdf
+          p = pikepdf.open('ui-samples/scanned.pdf'); b = [[float(x) for x in pg.MediaBox] for pg in p.pages]; print(b)
+          assert len(b) == 2 and all(abs(x[2] - 612) < 1 and abs(x[3] - 792) < 1 for x in b) and all(list(pg.images.values())[0].Filter == '/DCTDecode' for pg in p.pages)"   # scanned pages (pictures in place of a scanner): a new PDF, Letter at 150 dpi, the JPEGs kept
+          grep -q "scanner window: Scan to PDF visible 1" ui-scanner/trace.txt   # Apple's scanner views open (no scanner on the runner)
           grep -q "press: sheet 1 button Recognise" ui-ocrrun/trace.txt && grep -q "^documents 1" ui-ocrrun/report.txt && grep -q "ocr words [1-9]" ui-ocrrun/trace.txt   # OCR from its form: words found, no crash
 
       - name: Recent files and settings survive an update (the app replaced as the updater replaces it)

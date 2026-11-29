@@ -59,6 +59,8 @@
 #include "ocr.hpp"
 #include "sign.hpp"
 #include "picture.hpp"
+#include "scan.hpp"
+#include "topdf.hpp"
 #include "printing.hpp"
 #include "pdfa.hpp"
 #include "fontlist.hpp"
@@ -217,7 +219,7 @@ void applyDefaultZoom() {
     else app.viewer.setZoom(kDefaultZooms[std::clamp(app.defaultZoom, 2, 7)]);
 }
 std::wstring pickPdf(bool multi, std::vector<std::wstring>& out, const wchar_t* title); void accessibilityCheck(Document& d); void reviewDialog(Document& d); void formCalcDialog(Document& d); void formCommitted(Document* d); void formStarting(Document* d); void afterPagesChanged(); void repairPdf(); void saveForWeb(Document& d); void attachmentsDialog(); void layersDialog(); void navBack(); void navForward(); void reloadFromDisk(); void geometryAction(int cmd); void compareDocs(); void sideBySideAction(int cmd); void endSideBySide();
-void commandPalette(); void combineOpenPdfs(); void newPdfFromPictures(); void splitPdf(); void cropByBox(); void lookUpSelection(bool web); void readFromThisPage();
+void commandPalette(); void combineOpenPdfs(); void newPdfFromPictures(); void scanToPdf(); void splitPdf(); void cropByBox(); void lookUpSelection(bool web); void readFromThisPage();
 bool featureDraw(Document& d, const Viewer::Event& e);
 bool featureClick(Document& d, const Viewer::Event& e);
 void showObjectSelection(Document& d, int page, std::vector<int> objs);
@@ -4442,8 +4444,8 @@ void showMainMenu(const RECT& anchor) {
     Document* d = activeDoc();
     enum { MM_OPEN = 1, MM_SAVE, MM_SAVEAS, MM_EXPORT, MM_CLOSE, MM_UNDO, MM_REDO, MM_PRINT, MM_PROPS, MM_READ, MM_COPYPAGE, MM_SELALL,
            MM_FIRST, MM_LAST, MM_GOTO, MM_BM, MM_THUMBS, MM_FITW, MM_FITP, MM_ACTUAL, MM_FULL, MM_PRESENT, MM_COL, MM_THEME = MM_COL + 3,
-           MM_SETTINGS = MM_THEME + 3, MM_DEFAULT, MM_ABOUT, MM_EXIT, MM_NEWPDF, MM_RELOAD, MM_SIGN, MM_COPYAREA, MM_BACK, MM_FWD, MM_ROTL, MM_ROTR, MM_PALETTE, MM_COMPARE, MM_SEARCHDIR, MM_BATCH, MM_NEWTEXT, MM_SBSTAB, MM_SBSOPEN, MM_SBSOFF, MM_LAYOUT, MM_PREVIEW = MM_LAYOUT + 4 /* four layout items */, MM_GUIDE, MM_UPDATE, MM_NEWWINDOW, MM_WS_SAVE, MM_WS_DELETE, MM_ATTACH, MM_LAYERS, MM_REPAIR, MM_WEBVIEW, MM_HISTORY, MM_COMBINE, MM_RECENT = 100, MM_WORKSPACE = 400 };
-    static_assert(MM_GUIDE < MM_RECENT, "main menu ids run into the recent files");
+           MM_SETTINGS = MM_THEME + 3, MM_DEFAULT, MM_ABOUT, MM_EXIT, MM_NEWPDF, MM_SCAN, MM_RELOAD, MM_SIGN, MM_COPYAREA, MM_BACK, MM_FWD, MM_ROTL, MM_ROTR, MM_PALETTE, MM_COMPARE, MM_SEARCHDIR, MM_BATCH, MM_NEWTEXT, MM_SBSTAB, MM_SBSOPEN, MM_SBSOFF, MM_LAYOUT, MM_PREVIEW = MM_LAYOUT + 4 /* four layout items */, MM_GUIDE, MM_UPDATE, MM_NEWWINDOW, MM_WS_SAVE, MM_WS_DELETE, MM_ATTACH, MM_LAYERS, MM_REPAIR, MM_WEBVIEW, MM_HISTORY, MM_COMBINE, MM_RECENT = 100, MM_WORKSPACE = 400 };
+    static_assert(MM_COMBINE < MM_RECENT, "main menu ids run into the recent files");
     HMENU m = CreatePopupMenu();
     auto add = [&](UINT id, const wchar_t* t, bool on = true, bool check = false) {
         AppendMenuW(m, MF_STRING | (on ? 0 : MF_GRAYED) | (check ? MF_CHECKED : 0), id, t); };
@@ -4458,6 +4460,7 @@ void showMainMenu(const RECT& anchor) {
     AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(rec), L"Open recent");
     {
         HMENU np = CreatePopupMenu();
+        AppendMenuW(np, MF_STRING, MM_SCAN, L"From the scanner...");
         AppendMenuW(np, MF_STRING, MM_NEWPDF, L"From pictures...");
         AppendMenuW(np, MF_STRING, MM_NEWTEXT, L"From a text or Markdown file...");
         AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(np), L"New PDF");
@@ -4543,6 +4546,7 @@ void showMainMenu(const RECT& anchor) {
         case MM_FULL: setFullscreen(true, false); break;
         case MM_PRESENT: setFullscreen(true, true); break;
         case MM_NEWPDF: newPdfFromPictures(); break;
+        case MM_SCAN: scanToPdf(); break;
         case MM_COMBINE: combineOpenPdfs(); break;
         case MM_NEWWINDOW: launchWindow({}); break;
         case MM_WS_SAVE: saveWorkspace(); break;
@@ -5605,6 +5609,65 @@ void newPdfFromPictures() {
     if (bad) MessageBoxW(app.wnd, L"Some pictures could not be placed. Their pages are empty.", kAppName, MB_OK | MB_ICONWARNING);
 }
 
+// Scan to PDF: pages from the scanner (Windows' own scanning window for the first; the next ones with the same
+// settings, from the feeder or the glass), made into a new PDF at their real size, then the offer to recognise the
+// text. The scanned pictures stay on the PC only while the PDF is made.
+void scanToPdf() {
+    wchar_t tmp[MAX_PATH + 1] = L"";
+    GetTempPathW(MAX_PATH, tmp);
+    const std::wstring folder = std::wstring(tmp) + L"FeatherPDF-scan-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+    CreateDirectoryW(folder.c_str(), nullptr);
+    std::vector<std::wstring> files;
+    std::vector<double> dpis;
+    {
+        scan::Session session;
+        for (;;) {
+            std::wstring file, error;
+            double dpi = 0;
+            const scan::Got got = session.next(app.wnd, folder, file, dpi, error);
+            if (got == scan::Got::Page) {
+                files.push_back(file);
+                dpis.push_back(dpi);
+                const std::wstring ask = L"Page " + std::to_wstring(files.size()) + L" is scanned.\n\nScan another page? Put it in the scanner (on the glass, or in "
+                                         L"the feeder) and click Yes: it is scanned with the same settings.\nClick No to make the PDF now.";
+                if (MessageBoxW(app.wnd, ask.c_str(), L"Scan to PDF", MB_YESNO | MB_ICONQUESTION) == IDYES) continue;
+                break;
+            }
+            if (got == scan::Got::Cancelled) break;
+            if (got == scan::Got::Empty && !files.empty()) {
+                MessageBoxW(app.wnd, L"The scanner's feeder is empty: the pages scanned so far become the PDF.", L"Scan to PDF", MB_OK | MB_ICONINFORMATION);
+                break;
+            }
+            MessageBoxW(app.wnd, (error + (files.empty() ? L"" : L"\n\nThe pages scanned so far become the PDF.")).c_str(), L"Scan to PDF", MB_OK | MB_ICONWARNING);
+            break;
+        }
+    }
+    auto cleanup = [&] {
+        for (const auto& f : files) if (f.compare(0, folder.size(), folder) == 0) DeleteFileW(f.c_str());
+        RemoveDirectoryW(folder.c_str());
+    };
+    if (files.empty()) { cleanup(); return; }
+    auto doc = std::make_unique<Document>();
+    topdf::Result r;
+    {
+        HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+        r = topdf::fromScans(files, dpis, *doc);
+        SetCursor(old);
+    }
+    cleanup();
+    if (!r.ok) { MessageBoxW(app.wnd, r.error.c_str(), L"Scan to PDF", MB_OK | MB_ICONWARNING); return; }
+    doc->setName(L"Scan.pdf");
+    addDocumentTab(std::move(doc));
+    if (r.skipped) MessageBoxW(app.wnd, (std::to_wstring(r.skipped) + L" scanned page(s) could not be read and were left out.").c_str(), L"Scan to PDF", MB_OK | MB_ICONWARNING);
+    wchar_t save[MAX_PATH * 2];
+    if (GetEnvironmentVariableW(L"FEATHER_SCAN_TEST_SAVE", save, MAX_PATH * 2) && activeDoc()) activeDoc()->saveAs(save);   // (the UI check reads it)
+    std::wstring why;
+    if (activeDoc() && ocr::available(why) &&
+        MessageBoxW(app.wnd, L"Recognise the text on the scanned pages (OCR), so they can be searched, selected and copied? The pages look the same.",
+                    L"Scan to PDF", MB_YESNO | MB_ICONQUESTION) == IDYES)
+        doOcr(*activeDoc());
+}
+
 void splitPdf() {
     Document* d = activeDoc();
     if (!d || d->pageCount() < 2) return;
@@ -6497,6 +6560,7 @@ void commandPalette() {
         add(L"Delete header and footer (page numbers, running titles, logos)", [] { pagesMenuAction(P_HFDELETE, {}); });
         add(L"Background colour", [] { pagesMenuAction(P_BGCOLOR, {}); });
     }
+    add(L"Scan to PDF (from the scanner)", [] { scanToPdf(); });
     add(L"New PDF from pictures", [] { newPdfFromPictures(); });
     if (d) {
         add(L"Save", [] { saveActive(); });

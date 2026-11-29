@@ -7,6 +7,7 @@ void FPInstallTabMenu();   // TabMenu.mm
 void FPAddWorkspacesMenu(NSMenu* fileMenu);   // Workspaces.mm
 #import "PageView.h"
 #import "NewPdf.h"
+#import "Scanner.h"
 #import "Palette.h"
 #import "FolderSearch.h"
 #import "Settings.h"
@@ -221,6 +222,7 @@ static NSMutableDictionary<NSNumber*, NSTimer*>* g_timers;   // form field timer
 // ---- new documents ----
 
 - (IBAction)newPdfFromPictures:(id)sender { [FPNewPdf fromPictures]; }
+- (IBAction)scanToPdf:(id)sender { [FPScanner show]; }
 - (IBAction)newPdfFromText:(id)sender { [FPNewPdf fromTextFile]; }
 - (IBAction)convertFilesToPdf:(id)sender { [FPNewPdf chooseAndConvert]; }
 - (IBAction)combinePdfs:(id)sender { [FPNewPdf combineOpen]; }
@@ -326,6 +328,7 @@ static NSMenu* submenu(NSMenu* bar, NSString* title) {
     add(m, @"New Window\u2026", @selector(newWindow:), @"n", NSEventModifierFlagCommand | NSEventModifierFlagShift);
     add(m, @"Combine Open PDFs\u2026", @selector(combinePdfs:), nil);
     add(m, @"Convert to PDF\u2026", @selector(convertFilesToPdf:), nil);   // pictures, text, Word, Excel, PowerPoint
+    add(m, @"Scan to PDF\u2026", @selector(scanToPdf:), nil);             // from a scanner (ImageKit)
     FPAddWorkspacesMenu(m);
     add(m, @"Close", @selector(performClose:), @"w");
     add(m, @"Open Directory Having This File", @selector(showFileInFolder:), @"r", NSEventModifierFlagCommand | NSEventModifierFlagOption);

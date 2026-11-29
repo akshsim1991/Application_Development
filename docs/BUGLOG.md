@@ -1918,3 +1918,10 @@ Mac build check (toolbar, Office conversion, header and footer window, strict co
   beside it kept), and finds nothing to blur for words that are not there. The Windows UI check runs Find and blur out
   from the command palette and reads the saved file; the Mac build check runs Find and Blur Out.
 
+### B-145 The app's own message boxes (Windows) did not answer Y or N - Low (Windows)
+- **Found:** the Windows UI check of Scan to PDF (29 November): "Scan another page?" stayed open when N was pressed.
+  Windows' own message boxes take a button's first letter; the app's themed boxes took only Enter, Esc, the arrows and
+  Ctrl+C, so keyboard users had to move to the button first.
+- **Fix:** a letter that begins exactly one button's label presses it (Y Yes, N No, O OK, C Cancel...).
+- **Tests:** the Windows UI check answers "Scan another page?" with N and reads the PDF that is made.
+

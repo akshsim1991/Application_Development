@@ -5,6 +5,7 @@
 #include <uxtheme.h>
 #include <windowsx.h>
 #include <algorithm>
+#include <cwctype>
 #include <memory>
 
 namespace themeui {
@@ -692,6 +693,13 @@ int choiceBox(HWND owner, const wchar_t* caption, const std::wstring& text, cons
                         break;
                     }
                 continue;
+            }
+            // a button's first letter presses it (Y for Yes, N for No...), as in Windows' own boxes, when only one button has it
+            if (msg.wParam >= 'A' && msg.wParam <= 'Z' && !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
+                int found = -1, count = 0;
+                for (size_t i = 0; i < st.labels.size(); ++i)
+                    if (!st.labels[i].empty() && static_cast<WPARAM>(towupper(st.labels[i][0])) == msg.wParam) { found = static_cast<int>(i); ++count; }
+                if (count == 1) { st.chosen = found; st.done = true; continue; }
             }
             if (msg.wParam == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) && OpenClipboard(h)) {   // copy the message, like Windows' own boxes
                 EmptyClipboard();

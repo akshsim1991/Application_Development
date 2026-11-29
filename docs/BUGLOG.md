@@ -1925,3 +1925,10 @@ Mac build check (toolbar, Office conversion, header and footer window, strict co
 - **Fix:** a letter that begins exactly one button's label presses it (Y Yes, N No, O OK, C Cancel...).
 - **Tests:** the Windows UI check answers "Scan another page?" with N and reads the PDF that is made.
 
+**Published:** 2026.11.29 "Capri" for Windows and macOS (29 November), with B-139 to B-145: PDF to PowerPoint, Scan to
+PDF, the Office add-in (Windows) and Open in Feather PDF when printing (Mac), smarter sensitive data and Blur out. The
+Windows UI check (scanning with pictures in place of a scanner and the no-scanner message, Find and blur out, the add-in
+driven by a fake Word, Excel and PowerPoint, the 32-bit add-in, PowerPoint with JPEG pictures) and the Mac build check
+(the same features, the scanner window, the Print-menu entry) passed. Android stays at 2026.11.27 and the iPhone at
+2.28.0. Every download matches latest.json.
+

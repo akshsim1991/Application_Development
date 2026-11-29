@@ -5,6 +5,7 @@
 // Feather PDF itself: /waitfor=<process id> (wait until that Feather PDF has closed) and /relaunch (start it again after).
 #include "explorermenu.hpp"
 #include "explorerpackage.hpp"
+#include "officeaddin.hpp"
 #include <windows.h>
 #include <commctrl.h>
 #include <dwmapi.h>
@@ -543,6 +544,9 @@ bool installWork(const std::wstring& dirIn) {
         logLine(std::wstring(L"right-click menu: Convert to PDF ") + (convert ? L"on" : L"off") + L", Convert to PDF and combine " + (combine ? L"on" : L"off"));
         // Windows 11's first menu: the package's certificate trusted (the app registers the package for each user)
         if (explorerpackage::windows11()) logLine(std::wstring(L"Windows 11 menu certificate: ") + (explorerpackage::trust(dir) ? L"trusted" : L"NOT trusted"));
+        // Word, Excel and PowerPoint: the Create PDF button (for this user; the app keeps it right when it starts)
+        officeaddin::keep(dir);
+        logLine(std::wstring(L"Office add-in: ") + (officeaddin::turnedOff() ? L"turned off in Settings" : officeaddin::isOn() ? L"on (" + officeaddin::dllPath(dir) + L")" : L"NOT registered"));
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     }
     advance(1000);
@@ -597,6 +601,7 @@ bool uninstallWork(const std::wstring& dirIn) {
     regDeleteValue(M, L"SOFTWARE\\RegisteredApplications", kApp);
     regDeleteTree(M, L"SOFTWARE\\FeatherPDF");
     explorermenu::removeAll();
+    officeaddin::disable();   // out of Word, Excel and PowerPoint (an add-in Office has open goes when Windows restarts)
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     advance(1000);
     if (!busy.empty()) {

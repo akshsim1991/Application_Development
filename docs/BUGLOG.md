@@ -1882,3 +1882,21 @@ Mac build check (toolbar, Office conversion, header and footer window, strict co
   real path on the runner, which has no scanner, must say so in a message. The Mac build check makes the PDF from
   pictures the same way and opens the scanner window.
 
+### B-143 No Office add-in - Medium (Windows, macOS)
+- **Found:** the comparison with Nitro PDF: it has a "Create PDF" button inside Word, Excel and PowerPoint.
+- **Fix:** Windows: a COM add-in (Windows/officeaddin/addin.cpp, plain C++, built 64-bit and 32-bit): IDTExtensibility2
+  and IRibbonExtensibility, a Create PDF button in the Home tab whose click asks Office itself for the PDF (Word
+  ExportAsFixedFormat, Excel ExportAsFixedFormat of the workbook, PowerPoint SaveCopyAs, so the open file is not
+  changed) next to the document, or in Documents for one never saved; "already there" asks replace / keep both /
+  cancel; then FeatherPDF.exe opens it. Registered per user (officeaddin.hpp): the CLSID in both registry views pointing
+  at the add-in matching the bitness of the installed WINWORD/EXCEL/POWERPNT, and LoadBehavior 3 for each program; by
+  the installer, kept right by the app at each start, and switched in Settings (an "off" is remembered). Uninstalling
+  removes it. Mac: Office for Mac has no add-in that can open another app, so "Open in Feather PDF" is put in every
+  Print window's PDF menu (an alias in ~/Library/PDF Services), with a switch in Settings.
+- **Tests:** the Windows UI check registers it with --office-addin on and reads the registry back, then loads the
+  add-in through COM as Office does and drives it with Python objects playing Word, Excel and PowerPoint: the ribbon
+  XML, the export call and its arguments for each, "Report (2).pdf" when No is answered, Cancel making nothing, a new
+  document's PDF in Documents, the message when no workbook is open, the PDF handed to Feather PDF; the 32-bit add-in
+  loaded by a 32-bit PowerShell; off and on again. The Mac build check sees the PDF Services alias made and leading
+  to the app.
+

@@ -2,6 +2,7 @@
 // change applies at once and is kept. Themes: Light, Modern Light, Dark, AMOLED Dark, Midnight Blue, Graphite, Like
 // macOS — the Mac's light or dark look with the theme's colours around the pages and in the sidebar.
 #import "Settings.h"
+#import "PdfService.h"
 #import "FPDocument.h"
 #import <objc/runtime.h>
 #include <algorithm>
@@ -121,6 +122,16 @@ static NSButton* button(NSString* title, void (^act)(void)) {
     return t;
 }
 
+- (NSButton*)pdfServiceSwitch {
+    NSButton* b = [NSButton checkboxWithTitle:@"" target:nil action:nil];
+    b.state = FPPdfServiceOn() ? NSControlStateValueOn : NSControlStateValueOff;
+    __weak NSButton* weak = b;
+    objc_setAssociatedObject(b, "act", ^{ FPSetPdfService(weak.state == NSControlStateValueOn); }, OBJC_ASSOCIATION_COPY);
+    b.target = b;
+    b.action = @selector(featherRun:);
+    return b;
+}
+
 - (instancetype)init {
     NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 460) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                 backing:NSBackingStoreBuffered defer:NO];
@@ -162,6 +173,8 @@ static NSButton* button(NSString* title, void (^act)(void)) {
             toggle(FPCheckUpdatesKey, YES, nil)),
         row(@"Update", @"Checks now whether a new version of Feather PDF is out.", button(@"Update to New Version…", ^{ FPCheckForUpdates(YES); })),
         row(@"Default PDF application", @"Makes Feather PDF the app that opens PDF files.", button(@"Set as Default…", ^{ FPSetAsDefaultPdfApp(nil); })),
+        row(@"Open in Feather PDF when printing", @"In the PDF menu of every Print window (Word, Excel, PowerPoint, Pages, Safari...): the Mac makes the PDF and it opens here.",
+            [self pdfServiceSwitch]),
         row(@"Recent files", @"The list on the start page and in Open Recent.", button(@"Clear the List", ^{ [[NSDocumentController sharedDocumentController] clearRecentDocuments:nil]; })),
         row(@"Reset settings", @"Puts every setting back as it was when Feather PDF was installed.", button(@"Reset All…", ^{
             NSAlert* a = [[NSAlert alloc] init];

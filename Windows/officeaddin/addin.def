@@ -1,0 +1,4 @@
+LIBRARY FeatherPDFOffice
+EXPORTS
+    DllGetClassObject
+    DllCanUnloadNow

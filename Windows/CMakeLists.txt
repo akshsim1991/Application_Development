@@ -111,6 +111,28 @@ if(MINGW)
 endif()
 add_dependencies(FeatherPDF FeatherPDFShell)
 
+# ---- the Office add-in (officeaddin/addin.cpp): a Create PDF button in Word, Excel and PowerPoint; 64-bit here, and the
+# 32-bit one for 32-bit Office with the 32-bit compiler. Feather PDF registers the one that matches the Office installed.
+add_library(FeatherPDFOffice64 SHARED officeaddin/addin.cpp officeaddin/addin.def)
+set_target_properties(FeatherPDFOffice64 PROPERTIES PREFIX "" OUTPUT_NAME "FeatherPDFOffice64" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_compile_definitions(FeatherPDFOffice64 PRIVATE UNICODE _UNICODE)
+target_link_libraries(FeatherPDFOffice64 PRIVATE ole32 oleaut32 shell32 user32 uuid)
+if(MINGW)
+  target_link_options(FeatherPDFOffice64 PRIVATE -s -static -static-libgcc -static-libstdc++)
+  find_program(MINGW32_CXX NAMES i686-w64-mingw32-g++-posix i686-w64-mingw32-g++)
+  if(MINGW32_CXX)
+    add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/FeatherPDFOffice32.dll"
+      COMMAND "${MINGW32_CXX}" -std=c++17 -O2 -shared -DUNICODE -D_UNICODE -s -static -static-libgcc -static-libstdc++
+              -o "${CMAKE_BINARY_DIR}/FeatherPDFOffice32.dll" "${CMAKE_CURRENT_SOURCE_DIR}/officeaddin/addin.cpp"
+              "${CMAKE_CURRENT_SOURCE_DIR}/officeaddin/addin.def" -lole32 -loleaut32 -lshell32 -luser32 -luuid
+      DEPENDS officeaddin/addin.cpp officeaddin/addin.def
+      COMMENT "The 32-bit Office add-in")
+    add_custom_target(FeatherPDFOffice32 ALL DEPENDS "${CMAKE_BINARY_DIR}/FeatherPDFOffice32.dll")
+    add_dependencies(FeatherPDF FeatherPDFOffice32)
+  endif()
+endif()
+add_dependencies(FeatherPDF FeatherPDFOffice64)
+
 # ---- the installer: a setup program with the files packed into it (installer/README in installer/pack.py) ----
 add_executable(FeatherPDFSetup WIN32 installer/setup.cpp installer/inflate.cpp installer/setup.rc)
 target_include_directories(FeatherPDFSetup PRIVATE installer src "${CMAKE_BINARY_DIR}")
@@ -129,5 +151,5 @@ add_custom_target(installer
   COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/dist"
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/shellext/make-package.py" "${PROJECT_VERSION}" "$<TARGET_FILE_DIR:FeatherPDF>"
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/installer/pack.py" "$<TARGET_FILE_DIR:FeatherPDF>" "$<TARGET_FILE:FeatherPDFSetup>" "${SETUP_OUT}"
-  DEPENDS FeatherPDF FeatherPDFSetup FeatherPDFShell
+  DEPENDS FeatherPDF FeatherPDFSetup FeatherPDFShell FeatherPDFOffice64
   COMMENT "Packing the installer")

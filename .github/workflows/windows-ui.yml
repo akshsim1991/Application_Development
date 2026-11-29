@@ -4,7 +4,7 @@ name: Windows UI check
 
 on:
   push:
-    paths: ["Windows/src/**", "shared/slides.cpp", "tests/windows/uicheck.py", "tests/engine/pptx_check.py", ".github/workflows/windows-ui.yml"]
+    paths: ["Windows/src/**", "Windows/officeaddin/**", "shared/slides.cpp", "shared/topdf.cpp", "tests/windows/*.py", "tests/engine/pptx_check.py", ".github/workflows/windows-ui.yml"]
   workflow_dispatch:
 
 jobs:
@@ -21,7 +21,7 @@ jobs:
           bash scripts/fetch-pdfium.sh
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake
           cmake --build build --target FeatherPDF
-          mkdir -p out && cp build/FeatherPDF.exe build/pdfium.dll out/
+          mkdir -p out && cp build/FeatherPDF.exe build/pdfium.dll build/FeatherPDFOffice64.dll build/FeatherPDFOffice32.dll out/
           pip install reportlab && python3 tests/android/make_test_pdf.py out/in.pdf
           pip install pillow pikepdf && mkdir -p samples && python3 tests/make_samples.py samples && cp samples/slides.pdf out/
       - uses: actions/upload-artifact@v4
@@ -43,6 +43,12 @@ jobs:
         run: |
           pip install --quiet pillow pikepdf pdfminer.six
           python tests/windows/uicheck.py "$PWD\app\FeatherPDF.exe" "$PWD\app\in.pdf" "$PWD\ui"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: The Office add-in (a fake Word, Excel and PowerPoint; no Office on the runner)
+        shell: pwsh
+        run: |
+          pip install --quiet pywin32
+          python tests/windows/officecheck.py "$PWD\app"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: PDF to PowerPoint (pictures as Windows writes them)
         shell: pwsh

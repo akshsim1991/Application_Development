@@ -60,6 +60,7 @@
 #include "sign.hpp"
 #include "picture.hpp"
 #include "scan.hpp"
+#include "officeaddin.hpp"
 #include "topdf.hpp"
 #include "printing.hpp"
 #include "pdfa.hpp"
@@ -185,6 +186,13 @@ struct App {
 } app;
 
 Document* activeDoc() { return app.active >= 0 ? app.tabs[app.active].get() : nullptr; }
+// The folder FeatherPDF.exe is in (its DLLs and add-ins are beside it).
+std::wstring exeFolder() {
+    wchar_t p[MAX_PATH * 2] = L"";
+    GetModuleFileNameW(nullptr, p, MAX_PATH * 2);
+    const std::wstring s = p;
+    return s.substr(0, s.find_last_of(L'\\'));
+}
 // The tools that pick pictures and other page objects: the Move tool, and edit mode (a click on a picture picks it there).
 bool picksObjects() { return app.tool == Viewer::Tool::Select || app.tool == Viewer::Tool::EditAll; }
 
@@ -4227,13 +4235,20 @@ void showSettings(int first) {
         };
         return it;
     };
-    cats[SP_EXPLORER] = {L"File Explorer", {
+    Item office;
+    office.kind = Item::Toggle;
+    office.label = L"Create PDF button in Word, Excel and PowerPoint";
+    office.help = L"In the Home tab of Microsoft Word, Excel and PowerPoint: saves the document as a PDF next to it and opens it here. Takes effect when they next start.";
+    office.get = [] { return officeaddin::isOn() ? 1 : 0; };
+    office.set = [](int x) { if (x) officeaddin::enable(exeFolder(), true); else officeaddin::disable(true); };
+    cats[SP_EXPLORER] = {L"File Explorer and Office", {
         choice(L"After converting to PDF", L"What happens when Convert to PDF, or Convert to PDF and combine, in File Explorer's right-click menu has made the PDF.",
                {L"Ask each time", L"Open it in Feather PDF", L"Show it in its folder", L"Nothing"},
                [] { app.afterConvert = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"view", L"afterConvert", app.afterConvert, settingsPath().c_str())), 0, 3); return app.afterConvert; },
                [](int i) { app.afterConvert = std::clamp(i, 0, 3); }),
         menuToggle(L"Convert to PDF", L"For pictures, text, Markdown, Word, PowerPoint and Excel files: a PDF of each selected file, next to it. Windows asks for permission to change this.", false),
-        menuToggle(L"Convert to PDF and combine all the selected file(s)", L"For the same files and PDFs: the selected files as one PDF, in the order of their names, a bookmark for each, next to the first file. Windows asks for permission to change this.", true)}};
+        menuToggle(L"Convert to PDF and combine all the selected file(s)", L"For the same files and PDFs: the selected files as one PDF, in the order of their names, a bookmark for each, next to the first file. Windows asks for permission to change this.", true),
+        office}};
     cats[SP_ADVANCED] = {L"Advanced", {
         toggle(L"Look for new versions", L"When Feather PDF starts, it checks whether a new version is out and asks whether to update now or later.", app.checkUpdates),
         button(L"Update", L"Checks now whether a new version of Feather PDF is out.", L"Update to new version\x2026", [] {
@@ -8258,6 +8273,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         if (combined.empty()) return rc;
         files = {combined};
     }
+    // "--office-addin on|off|keep [report.txt]": the Office add-in for this user (on/off as Settings does), and how it
+    // stands now in the report (the Windows UI check)
+    if (files.size() >= 2 && files[0] == L"--office-addin") {
+        if (files[1] == L"on") officeaddin::enable(exeFolder(), true);
+        else if (files[1] == L"off") officeaddin::disable(true);
+        else if (files[1] == L"keep") officeaddin::keep(exeFolder());
+        if (files.size() > 2) {
+            const std::string rep = "on " + std::to_string(officeaddin::isOn()) + "\nup to date " + std::to_string(officeaddin::upToDate(exeFolder())) +
+                                    "\nturned off " + std::to_string(officeaddin::turnedOff()) + "\noffice bits " + std::to_string(officeaddin::officeBits()) +
+                                    "\ndll " + platform::utf8(officeaddin::dllPath(exeFolder())) + "\n";
+            Document::writeFile(files[2], std::vector<unsigned char>(rep.begin(), rep.end()));
+        }
+        return 0;
+    }
     // "--explorer-menu convert=0|1 combine=0|1": Settings > File Explorer, run with the right to change HKLM
     if (files.size() == 3 && files[0] == L"--explorer-menu") {
         wchar_t exe[MAX_PATH * 2];
@@ -8456,6 +8485,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 
     letGo();   // the window is ready, with its files open: the next launch hands its file to it
     syncExplorerPackage();   // Windows 11: "Combine into one PDF" in File Explorer's first menu, for this user
+    officeaddin::keep(exeFolder());   // Word, Excel and PowerPoint: the Create PDF button, for this PC's Office
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);

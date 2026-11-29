@@ -45,6 +45,7 @@ add_executable(FeatherPDFMac MACOSX_BUNDLE
   src/FolderSearch.mm
   src/Settings.mm
   src/Scanner.mm
+  src/PdfService.mm
   ${ENGINE_SOURCES}
   "${ICON}"
   "${GUIDE}")

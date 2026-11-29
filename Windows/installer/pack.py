@@ -29,6 +29,9 @@ def files_to_install(build):
              ("pdfium.dll", os.path.join(build, "pdfium.dll")),
              # Windows 11's first right-click menu (Windows/shellext): the command, its package and certificate
              ("FeatherPDFShell.dll", os.path.join(build, "FeatherPDFShell.dll")),
+             # Word, Excel and PowerPoint: the Create PDF button (Windows/officeaddin), for 64-bit and 32-bit Office
+             ("FeatherPDFOffice64.dll", os.path.join(build, "FeatherPDFOffice64.dll")),
+             ("FeatherPDFOffice32.dll", os.path.join(build, "FeatherPDFOffice32.dll")),
              ("FeatherPDF.msix", os.path.join(build, "FeatherPDF.msix")),
              ("FeatherPDF-package.cer", os.path.join(build, "FeatherPDF-package.cer")),
              ("Feather PDF User Guide.pdf", os.path.join(repo, "docs", "Feather PDF User Guide.pdf")),

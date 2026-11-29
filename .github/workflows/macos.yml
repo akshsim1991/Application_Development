@@ -174,6 +174,8 @@ jobs:
           p = pikepdf.open('ui-samples/scanned.pdf'); b = [[float(x) for x in pg.MediaBox] for pg in p.pages]; print(b)
           assert len(b) == 2 and all(abs(x[2] - 612) < 1 and abs(x[3] - 792) < 1 for x in b) and all(list(pg.images.values())[0].Filter == '/DCTDecode' for pg in p.pages)"   # scanned pages (pictures in place of a scanner): a new PDF, Letter at 150 dpi, the JPEGs kept
           grep -q "scanner window: Scan to PDF visible 1" ui-scanner/trace.txt   # Apple's scanner views open (no scanner on the runner)
+          cat ui*/trace.txt | grep "pdf service" | head -3
+          cat ui*/trace.txt | grep -Eq "pdf service: made, opens .*Feather PDF.app" && [ -e "$HOME/Library/PDF Services/Open in Feather PDF" ]   # "Open in Feather PDF" in every Print window's PDF menu
           grep -q "press: sheet 1 button Recognise" ui-ocrrun/trace.txt && grep -q "^documents 1" ui-ocrrun/report.txt && grep -q "ocr words [1-9]" ui-ocrrun/trace.txt   # OCR from its form: words found, no crash
 
       - name: Recent files and settings survive an update (the app replaced as the updater replaces it)

@@ -21,6 +21,11 @@ Windows and macOS. Everything happens on the device; nothing is sent anywhere.
   left, the settings and preview on the right); each Scan adds a page, Make PDF makes the document. The pages come out
   at their real size, and you are offered text recognition so the scan can be searched and copied. Nothing leaves the
   computer.
+- New: Create PDF in Microsoft Word, Excel and PowerPoint (Windows): a button in their Home tab saves the document as a
+  PDF next to it (with Office's own PDF export: the whole document, workbook or presentation) and opens it in Feather
+  PDF. It works with 32-bit and 64-bit Office, needs no administrator, and can be turned off in Settings > File Explorer
+  and Office. On the Mac: "Open in Feather PDF" in the PDF menu of every Print window (Word, Excel, PowerPoint, Pages,
+  Safari...), switched in Settings > Advanced.
 - Find sensitive information finds more, on the device: people's names (after Mr/Mrs/Dr, a "Name:" label or "Dear",
   or a known first name and a surname), postal addresses, dates of birth, credit and debit card numbers (checked like
   a bank does), passport, voter ID, driving licence, GSTIN, vehicle numbers, IBAN, US social security numbers and IP

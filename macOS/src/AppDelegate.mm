@@ -8,6 +8,7 @@ void FPAddWorkspacesMenu(NSMenu* fileMenu);   // Workspaces.mm
 #import "PageView.h"
 #import "NewPdf.h"
 #import "Scanner.h"
+#import "PdfService.h"
 #import "Palette.h"
 #import "FolderSearch.h"
 #import "Settings.h"
@@ -51,6 +52,7 @@ static NSMutableDictionary<NSNumber*, NSTimer*>* g_timers;   // form field timer
     FPInstallTabMenu();   // right-click on a tab (TabMenu.mm)
     NSApp.servicesProvider = self;   // Convert to PDF in the Finder (convertToPDF:userData:error:)
     NSUpdateDynamicServices();
+    FPKeepPdfService();   // "Open in Feather PDF" in every Print window's PDF menu (Word, Excel, PowerPoint...)
     [NSApp activateIgnoringOtherApps:YES];   // to the front, also when started from Terminal
     // AppKit itself opens the files named on the command line; open here only the ones it has not (so a file is never
     // opened twice, which would ask "already open" at start). After a turn of the run loop, when AppKit's opens are done.

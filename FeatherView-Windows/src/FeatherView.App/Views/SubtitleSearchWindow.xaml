@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Download subtitles" Width="680" Height="640" MinWidth="560" MinHeight="520" Background="{DynamicResource BgBrush}" FontFamily="Segoe UI Variable, Segoe UI" FontSize="13"
         UseLayoutRounding="True" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+    <Window.Resources><BooleanToVisibilityConverter x:Key="B2V" /></Window.Resources>
     <DockPanel Margin="22,18,22,16">
         <TextBlock DockPanel.Dock="Top" Text="Download subtitles" FontSize="17" FontWeight="SemiBold" />
         <TextBlock DockPanel.Dock="Top" Text="{Binding VideoName}" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,2,0,10" TextTrimming="CharacterEllipsis" />
@@ -13,16 +14,18 @@
                 <Button Content="Close" Style="{StaticResource TextButton}" IsCancel="True" Click="Close_Click" />
             </StackPanel>
         </StackPanel>
-        <Expander DockPanel.Dock="Top" Header="OpenSubtitles account (free; needed once)" IsExpanded="{Binding NeedsAccount, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8">
+        <Expander DockPanel.Dock="Top" Header="Optional: sign in for more downloads per day" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8">
             <StackPanel Margin="0,8,0,0">
                 <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,0,0,8"
-                           Text="Subtitles come from opensubtitles.com. Create a free account there, then create an API consumer in your account (opensubtitles.com/consumers) to get an API key. Only the file name, a file fingerprint and the language are sent; the video never leaves your PC. Your password is stored protected for your Windows user." />
+                           Text="Subtitles work without an account: a few downloads a day are free. A free account on opensubtitles.com raises that limit. Only the file name, a file fingerprint and the language are sent; the video never leaves your PC. A password is stored protected for your Windows user." />
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="110" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
-                    <TextBlock Text="API key" VerticalAlignment="Center" Margin="0,3" /><TextBox Grid.Column="1" Text="{Binding ApiKey, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,3" />
-                    <TextBlock Grid.Row="1" Text="User name" VerticalAlignment="Center" Margin="0,3" /><TextBox Grid.Row="1" Grid.Column="1" Text="{Binding User, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,3" />
-                    <TextBlock Grid.Row="2" Text="Password" VerticalAlignment="Center" Margin="0,3" /><PasswordBox x:Name="PasswordBox" Grid.Row="2" Grid.Column="1" Padding="6,4" Margin="0,3" PasswordChanged="Password_Changed" />
+                    <TextBlock Text="User name" VerticalAlignment="Center" Margin="0,3" /><TextBox Grid.Column="1" Text="{Binding User, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,3" />
+                    <TextBlock Grid.Row="1" Text="Password" VerticalAlignment="Center" Margin="0,3" /><PasswordBox x:Name="PasswordBox" Grid.Row="1" Grid.Column="1" Padding="6,4" Margin="0,3" PasswordChanged="Password_Changed" />
+                    <TextBlock Grid.Row="2" Text="API key" VerticalAlignment="Center" Margin="0,3" Visibility="{Binding NeedsOwnKey, Converter={StaticResource B2V}}" />
+                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ApiKey, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,3" Visibility="{Binding NeedsOwnKey, Converter={StaticResource B2V}}"
+                             ToolTip="Only needed when this build has no built-in key (advanced)" />
                 </Grid>
             </StackPanel>
         </Expander>

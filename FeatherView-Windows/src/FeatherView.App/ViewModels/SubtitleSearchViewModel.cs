@@ -29,12 +29,13 @@ public sealed class SubtitleSearchViewModel : ObservableObject
     {
         _video = video; _settings = settings; _saveSettings = saveSettings; _loadSubtitle = loadSubtitle; _appVersion = appVersion; _log = log;
         _fallbackDir = Path.Combine(localAppData, "FeatherView", "subtitles");
-        _apiKey = settings.OpenSubtitlesApiKey; _user = settings.OpenSubtitlesUser; _languages = settings.SubtitleDownloadLanguages;
+        _apiKey = settings.OpenSubtitlesApiKey; _user = settings.OpenSubtitlesUser; _languages = settings.SubtitleDownloadLanguages;   // a key typed by the user is optional: the app has its own
         _password = SecretStore.Unprotect(settings.OpenSubtitlesPasswordProtected);
         _query = OpenSubtitlesClient.QueryFromFileName(video.Name);
         SearchCommand = new AsyncRelayCommand(SearchAsync, ex => { Status = "Something went wrong: " + ex.Message; Busy = false; });
         DownloadCommand = new AsyncRelayCommand(DownloadAsync, ex => { Status = "Something went wrong: " + ex.Message; Busy = false; });
-        Status = HasAccount ? "Press Search. Subtitles that match this exact file are listed first." : "Enter your free OpenSubtitles API key, user name and password once, then press Search.";
+        Status = !HasAnyKey ? "Subtitle search is not set up in this build of Feather View. Ask the publisher, or add your own free OpenSubtitles API key under Advanced."
+                           : "Press Search. Subtitles that match this exact file are listed first.";
     }
 
     public ObservableCollection<SubtitleResult> Results { get; } = new();
@@ -48,7 +49,12 @@ public sealed class SubtitleSearchViewModel : ObservableObject
     public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) OnPropertyChanged(nameof(CanAct)); } }
     public bool CanAct => !Busy;
     public SubtitleResult? Selected { get => _selected; set => Set(ref _selected, value); }
-    public bool NeedsAccount => !HasAccount;
+    /// <summary>The key typed by the user, otherwise the key that ships with the app.</summary>
+    private string EffectiveKey => !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey.Trim() : EmbeddedKeys.OpenSubtitlesApiKey;
+    public bool HasBuiltInKey => !string.IsNullOrWhiteSpace(EmbeddedKeys.OpenSubtitlesApiKey);
+    public bool HasAnyKey => !string.IsNullOrWhiteSpace(EffectiveKey);
+    public bool NeedsOwnKey => !HasBuiltInKey;          // only then the key box is shown
+    public bool NeedsAccount => false;
     public bool HasAccount => !string.IsNullOrWhiteSpace(_apiKey) && !string.IsNullOrWhiteSpace(_user);
     public AsyncRelayCommand SearchCommand { get; }
     public AsyncRelayCommand DownloadCommand { get; }
@@ -62,7 +68,7 @@ public sealed class SubtitleSearchViewModel : ObservableObject
 
     private OpenSubtitlesClient Client()
     {
-        _client ??= new OpenSubtitlesClient(Http, ApiKey, _appVersion, _log);
+        _client ??= new OpenSubtitlesClient(Http, EffectiveKey, _appVersion, _log);
         return _client;
     }
 
@@ -70,7 +76,7 @@ public sealed class SubtitleSearchViewModel : ObservableObject
     {
         if (Busy) return;
         Busy = true; Results.Clear(); Status = "Searching...";
-        Remember(); _client = new OpenSubtitlesClient(Http, ApiKey, _appVersion, _log);
+        Remember(); _client = new OpenSubtitlesClient(Http, EffectiveKey, _appVersion, _log);
         try
         {
             var hash = await Task.Run(() => OpenSubtitlesClient.ComputeHash(_video.Path));
@@ -90,7 +96,7 @@ public sealed class SubtitleSearchViewModel : ObservableObject
         try
         {
             var c = Client();
-            await c.LoginAsync(User.Trim(), Password);
+            if (!string.IsNullOrWhiteSpace(User) && !string.IsNullOrWhiteSpace(Password)) await c.LoginAsync(User.Trim(), Password);   // optional: a free account gets more downloads per day
             var text = await c.DownloadAsync(r.FileId);
             var path = SavePath(r.Language);
             await File.WriteAllTextAsync(path, text, new System.Text.UTF8Encoding(false));

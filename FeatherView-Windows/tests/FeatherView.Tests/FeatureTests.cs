@@ -197,3 +197,129 @@ public class BlackBarTests
         Assert.Equal(100, BlackBars.Detect(noisy, 1920, 1080)!.Y);
     }
 }
+
+public class CropMathTests
+{
+    private static void Near(double a, double b) => Assert.InRange(a, b - 1e-6, b + 1e-6);
+
+    [Fact]
+    public void MoveAndClampStayInsideThePicture()
+    {
+        var b = FeatherView.Core.Imaging.CropMath.Move(new(0.2, 0.2, 0.5, 0.5), 0.9, -0.9);
+        Near(b.X, 0.5); Near(b.Y, 0); Near(b.W, 0.5);
+        var c = FeatherView.Core.Imaging.CropMath.Clamp(new(-1, 2, 5, 0));
+        Assert.True(c.X >= 0 && c.Right <= 1 && c.Bottom <= 1 && c.H >= FeatherView.Core.Imaging.CropMath.MinSize);
+    }
+
+    [Fact]
+    public void FixedShapesAreRespectedInPixels()
+    {
+        // a 3000x2000 picture: the full frame cropped to 1:1 is 2000x2000 in the middle
+        var sq = FeatherView.Core.Imaging.CropMath.WithAspect(FeatherView.Core.Imaging.CropMath.Full, 1, 3000, 2000);
+        var (x, y, w, h) = FeatherView.Core.Imaging.CropMath.ToPixels(sq, 3000, 2000);
+        Assert.Equal((500, 0, 2000, 2000), (x, y, w, h));
+        var wide = FeatherView.Core.Imaging.CropMath.WithAspect(FeatherView.Core.Imaging.CropMath.Full, 16.0 / 9, 3000, 2000);
+        var p = FeatherView.Core.Imaging.CropMath.ToPixels(wide, 3000, 2000);
+        Assert.Equal(3000, p.W); Assert.InRange((double)p.W / p.H, 1.77, 1.78);
+    }
+
+    [Fact]
+    public void ResizingByEdgesAndCornersWithAndWithoutAShape()
+    {
+        var b = new FeatherView.Core.Imaging.CropBox(0.25, 0.25, 0.5, 0.5);
+        var free = FeatherView.Core.Imaging.CropMath.Resize(b, "R", 0.1, 0);
+        Near(free.X, 0.25); Near(free.W, 0.6);
+        var tl = FeatherView.Core.Imaging.CropMath.Resize(b, "TL", -0.1, -0.05);
+        Near(tl.X, 0.15); Near(tl.Y, 0.2); Near(tl.Right, 0.75); Near(tl.Bottom, 0.75);
+        var locked = FeatherView.Core.Imaging.CropMath.Resize(b, "BR", 0.1, 0.0, aspect: 1, imageW: 1000, imageH: 1000);       // square stays square
+        Near(locked.W, locked.H); Near(locked.X, 0.25);
+        var tooFar = FeatherView.Core.Imaging.CropMath.Resize(b, "R", 5, 0);
+        Near(tooFar.Right, 1);
+        var tiny = FeatherView.Core.Imaging.CropMath.Resize(b, "L", 5, 0);
+        Assert.True(tiny.W >= FeatherView.Core.Imaging.CropMath.MinSize);
+    }
+}
+
+public class FramePreviewIntegrationTests
+{
+    [SkippableFact]
+    public async Task ExtractsAJpegFrameFromAVideo()
+    {
+        var ff = Environment.GetEnvironmentVariable("FV_FFMPEG") is { Length: > 0 } e && File.Exists(e) ? e : FeatherView.Core.Video.FfmpegLocator.Find(AppContext.BaseDirectory, Path.GetTempPath());
+        Skip.If(ff == null, "ffmpeg not installed");
+        var dir = Path.Combine(Path.GetTempPath(), "fv-prev-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        try
+        {
+            var src = Path.Combine(dir, "src.mp4");
+            var psi = new System.Diagnostics.ProcessStartInfo(ff!) { UseShellExecute = false, RedirectStandardError = true };
+            foreach (var a in new[] { "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25", "-t", "5", "-c:v", "libx264", "-pix_fmt", "yuv420p", src }) psi.ArgumentList.Add(a);
+            using (var p = System.Diagnostics.Process.Start(psi)!) { var err = p.StandardError.ReadToEnd(); p.WaitForExit(); Assert.True(p.ExitCode == 0, err); }
+            var jpg = await FeatherView.Core.Video.FramePreview.ExtractAsync(ff!, src, 2.5, 200);
+            Assert.NotNull(jpg); Assert.Equal(0xFF, jpg![0]); Assert.Equal(0xD8, jpg[1]);         // JPEG start marker
+            Assert.Null(await FeatherView.Core.Video.FramePreview.ExtractAsync(ff!, Path.Combine(dir, "missing.mp4"), 1, 200));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}
+
+public class YtDlpTests
+{
+    [Theory]
+    [InlineData("https://www.youtube.com/watch?v=abc", true)]
+    [InlineData("youtube.com/watch?v=abc", true)]
+    [InlineData("  \"https://vimeo.com/123\"  ", true)]
+    [InlineData("file:///C:/secret.txt", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("--exec calc", false)]
+    [InlineData("hello world", false)]
+    [InlineData("", false)]
+    public void OnlyWebAddressesAreAccepted(string text, bool ok) => Assert.Equal(ok, FeatherView.Core.Video.YtDlp.TryParseUrl(text, out _));
+
+    [Fact]
+    public void DirectMediaAddressesNeedNoHelper()
+    {
+        Assert.True(FeatherView.Core.Video.YtDlp.IsDirectMedia(new Uri("https://cdn.example.com/a/b/movie.MP4?token=1")));
+        Assert.True(FeatherView.Core.Video.YtDlp.IsDirectMedia(new Uri("https://live.example.com/stream.m3u8")));
+        Assert.False(FeatherView.Core.Video.YtDlp.IsDirectMedia(new Uri("https://www.youtube.com/watch?v=abc")));
+    }
+
+    [Fact]
+    public void ParsesSeparateVideoAndAudioStreamsWithHeaders()
+    {
+        const string json = """
+        {"title":"A talk","duration":125.5,"is_live":false,"requested_formats":[
+          {"url":"https://v.example/video.mp4","vcodec":"avc1","acodec":"none","http_headers":{"User-Agent":"UA/1","Referer":"https://site.example/"}},
+          {"url":"https://v.example/audio.m4a","vcodec":"none","acodec":"mp4a"}]}
+        """;
+        var s = FeatherView.Core.Video.YtDlp.ParseJson(json, "https://site.example/watch");
+        Assert.Equal("A talk", s.Title); Assert.Equal(125.5, s.Duration); Assert.Equal("https://v.example/video.mp4", s.VideoUrl); Assert.Equal("https://v.example/audio.m4a", s.AudioUrl);
+        Assert.Equal("UA/1", s.Headers["user-agent"]); Assert.False(s.IsLive);
+    }
+
+    [Fact]
+    public void ParsesASingleCombinedStreamAndRejectsEmptyAnswers()
+    {
+        var s = FeatherView.Core.Video.YtDlp.ParseJson("""{"title":"Clip","url":"https://v.example/c.mp4","http_headers":{"Referer":"r"}}""", "p");
+        Assert.Equal("https://v.example/c.mp4", s.VideoUrl); Assert.Null(s.AudioUrl); Assert.Equal("r", s.Headers["Referer"]);
+        Assert.Throws<FeatherView.Core.Video.YtDlpException>(() => FeatherView.Core.Video.YtDlp.ParseJson("""{"title":"x"}""", "p"));
+    }
+
+    [Fact]
+    public void ArgumentsEndWithTheAddressAfterDoubleDash_AndQualityIsAFormatSelector()
+    {
+        var a = FeatherView.Core.Video.YtDlp.Args("https://x.example/?a=1", 720);
+        Assert.Equal("--", a[^2]); Assert.Equal("https://x.example/?a=1", a[^1]);
+        Assert.Equal("bv*[height<=?720]+ba/b[height<=?720]/best", FeatherView.Core.Video.YtDlp.FormatSelector(720));
+        Assert.Equal("ba/b", FeatherView.Core.Video.YtDlp.FormatSelector(0));
+    }
+
+    [Fact]
+    public void ReadsTheShaListAndTranslatesErrors()
+    {
+        const string sums = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa *yt-dlp\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  yt-dlp.exe\n";
+        Assert.Equal(new string('b', 64), FeatherView.Core.Video.YtDlp.ExpectedHash(sums, "yt-dlp.exe"));
+        Assert.Null(FeatherView.Core.Video.YtDlp.ExpectedHash(sums, "other.exe"));
+        Assert.Contains("signed in", FeatherView.Core.Video.YtDlp.FriendlyError("ERROR: [youtube] x: Sign in to confirm your age"));
+        Assert.Contains("not a video page", FeatherView.Core.Video.YtDlp.FriendlyError("ERROR: Unsupported URL: https://x"));
+    }
+}

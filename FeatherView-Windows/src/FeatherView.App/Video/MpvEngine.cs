@@ -119,6 +119,12 @@ public sealed class MpvEngine : IVideoEngine
     private void ApplyAudioFilters() => _player?.SetString("af", FeatherView.Core.Video.AudioEqualizer.BuildAf(_boost, _eq));
     public void SetCrop(FeatherView.Core.Video.CropRect? crop) =>
         _player?.SetString("vf", crop == null ? "" : $"lavfi=[crop={crop.Width}:{crop.Height}:{crop.X}:{crop.Y}]");
+    public void SetNetworkOptions(string? userAgent, string? referer)
+    {
+        if (_player == null) return;
+        _player.SetString("user-agent", string.IsNullOrWhiteSpace(userAgent) ? "" : userAgent);
+        _player.SetString("referrer", referer ?? "");
+    }
     public void SetQuality(int level)
     {
         if (_player == null) return;

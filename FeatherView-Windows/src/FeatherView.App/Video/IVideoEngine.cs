@@ -72,6 +72,7 @@ public interface IVideoEngine : IDisposable
     void SetDeinterlace(bool on);                        // extended engine
     void SetEqualizer(string? preset);
     void SetCrop(FeatherView.Core.Video.CropRect? crop);   // keep only this part of the picture (removes black bars that are part of the video), null = whole picture
+    void SetNetworkOptions(string? userAgent, string? referer);   // headers a web site wants when streaming - extended engine
     void SetQuality(int level);                          // 0 fast, 1 balanced, 2 high - extended engine
     IReadOnlyList<(string Id, string Label)> AudioDevices { get; }   // sound outputs - extended engine
     void SetAudioDevice(string id);                   // audio equalizer preset name or null - extended engine

@@ -14,6 +14,7 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         Edited = settings; _checkNow = checkNow; _installEngine = installEngine; DataContext = settings;
         EngineStatus.Text = engineStatus;
+        foreach (var r in new[] { Web2160, Web1080, Web720, Web480, Web0 }) r.IsChecked = int.Parse((string)r.Tag) == settings.WebVideoMaxHeight;
     }
 
     private async void InstallEngine_Click(object sender, RoutedEventArgs e)
@@ -41,6 +42,11 @@ public partial class SettingsWindow : Window
             p.SetValue(Edited, p.GetValue(imported));
         DataContext = null; DataContext = Edited;           // show the imported values
         MessageBox.Show(this, "Settings imported. Press Save to keep them.", "Feather View");
+    }
+
+    private void WebQuality_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.RadioButton { Tag: string t }) Edited.WebVideoMaxHeight = int.Parse(t);
     }
 
     private void Save_Click(object sender, RoutedEventArgs e) => DialogResult = true;

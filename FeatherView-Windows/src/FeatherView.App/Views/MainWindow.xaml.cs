@@ -140,7 +140,7 @@ public partial class MainWindow : Window
         Closing += (_, _) => SaveBounds();
         Closed += (_, _) => vm.Shutdown();
         Drop += OnDrop;
-        DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
+        DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent(DataFormats.UnicodeText) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
     }
 
     // ---- tabs ----
@@ -212,6 +212,7 @@ public partial class MainWindow : Window
     private void OnDrop(object sender, DragEventArgs e)
     {
         if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length > 0) _vm.OpenPath(paths[0]);
+        else if (e.Data.GetDataPresent(DataFormats.UnicodeText) && e.Data.GetData(DataFormats.UnicodeText) is string text && FeatherView.Core.Video.YtDlp.TryParseUrl(text, out _)) _ = _vm.PlayUrlAsync(text);   // a link dropped from the browser
     }
 
     // ---- rubber-band (drag rectangle) selection in the gallery ----
@@ -506,6 +507,7 @@ public partial class MainWindow : Window
         menu.Items.Add(Item("Open file...", () => _vm.OpenFileCommand.Execute(null), gesture: "Ctrl+O"));
         menu.Items.Add(Item("Open folder...", () => _vm.OpenFolderCommand.Execute(null), gesture: "Ctrl+Shift+O"));
         menu.Items.Add(Item("Open folder in a new tab...", () => _vm.OpenFolderInNewTabCommand.Execute(null)));
+        menu.Items.Add(Item("Play from a web address (YouTube, Vimeo, Facebook, Instagram...)", () => _vm.PlayUrlCommand.Execute(null), gesture: "Ctrl+U"));
         var recent = new MenuItem { Header = "Recent files", IsEnabled = _vm.RecentFiles.Count > 0 };
         foreach (var p in _vm.RecentFiles) { var path = p; recent.Items.Add(Item(System.IO.Path.GetFileName(path), () => _vm.OpenRecentCommand.Execute(path))); }
         menu.Items.Add(recent);

@@ -23,6 +23,20 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Embed the subtitle service key (from the repository secret OPENSUBTITLES_API_KEY; skipped when the secret is not set)
+        shell: pwsh
+        env:
+          OS_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+        run: |
+          if ($env:OS_KEY) {
+            $k = $env:OS_KEY.Trim() -replace '[^A-Za-z0-9_\-]', ''
+            @"
+          namespace FeatherView.Core.Video;
+          public static class EmbeddedKeys { public static string OpenSubtitlesApiKey => "$k"; }
+          "@ | Set-Content src/FeatherView.Core/Video/EmbeddedKeys.cs -Encoding UTF8
+            Write-Host "Subtitle key embedded."
+          } else { Write-Host "No OPENSUBTITLES_API_KEY secret: subtitle search will ask for a key." }
+
       - name: Unit tests
         run: dotnet test tests/FeatherView.Tests -c Release --logger "trx;LogFileName=results.trx"
 

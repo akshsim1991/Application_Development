@@ -195,6 +195,7 @@ public sealed class MediaFoundationEngine : IVideoEngine
         if (_cropZoom > 1) _surface.ClipToBounds = true;
         ApplyTransform();
     }
+    public void SetNetworkOptions(string? userAgent, string? referer) { }
     public void SetQuality(int level) { }
     public IReadOnlyList<(string Id, string Label)> AudioDevices => Array.Empty<(string, string)>();
     public void SetAudioDevice(string id) { }

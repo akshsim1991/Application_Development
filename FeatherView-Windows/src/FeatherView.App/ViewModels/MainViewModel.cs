@@ -403,6 +403,63 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ToggleAlwaysOnTopCommand => _topCmd ??= new RelayCommand(() => { Settings.AlwaysOnTop = !Settings.AlwaysOnTop; SaveSettings(); OnPropertyChanged(nameof(AlwaysOnTop)); });
     private RelayCommand? _topCmd;
 
+    // ---- play from a web address (YouTube, Vimeo, Facebook, Instagram ... through yt-dlp) ----
+    public RelayCommand PlayUrlCommand => _urlCmd ??= new RelayCommand(() => _ = PlayUrlAsync());
+    private RelayCommand? _urlCmd;
+
+    public async Task PlayUrlAsync(string? address = null)
+    {
+        var text = address;
+        if (text == null)
+        {
+            string prefill = "";
+            try { if (Clipboard.ContainsText() && Clipboard.GetText() is { } c && c.Contains("://") && YtDlp.TryParseUrl(c, out _)) prefill = c.Trim(); } catch { }    // a copied link is offered
+            text = _dialogs.Prompt("Play from a web address", "Paste the link of a video (YouTube, Vimeo, Facebook, Instagram, TikTok, X, Dailymotion, Twitch ... or a direct video link). The video is streamed, not saved.", prefill);
+            if (text == null) return;
+        }
+        if (!YtDlp.TryParseUrl(text, out var url)) { _dialogs.Error("Play from a web address", "That does not look like a web address (it should start with http:// or https://)."); return; }
+        if (!Video.EngineInstalled)
+        {
+            if (_dialogs.Confirm("Extended video support needed", "Playing web videos needs the extended video engine (a free download, about 44 MB). Install it now? Then paste the link again.", "Install"))
+                Video.InstallEngineCommand.Execute(null);
+            return;
+        }
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        StreamInfo info;
+        if (YtDlp.IsDirectMedia(url))
+            info = new StreamInfo(Path.GetFileName(Uri.UnescapeDataString(url.AbsolutePath)) is { Length: > 0 } n ? n : url.Host, 0, url.AbsoluteUri, null, new Dictionary<string, string>(), false, url.AbsoluteUri);
+        else
+        {
+            var exe = YtDlp.Find(AppContext.BaseDirectory, local) ?? await EnsureYtDlpAsync(false);
+            if (exe == null) return;
+            try { StatusText = "Looking up the video..."; info = await YtDlp.ResolveAsync(exe, url, Settings.WebVideoMaxHeight); }
+            catch (YtDlpException ex)
+            {
+                if (!_dialogs.Confirm("This video could not be played", ex.Message + "\n\nWeb sites change often. Update the web video helper and try again?", "Update and retry")) { StatusText = ""; return; }
+                exe = await EnsureYtDlpAsync(true);
+                if (exe == null) return;
+                try { StatusText = "Looking up the video..."; info = await YtDlp.ResolveAsync(exe, url, Settings.WebVideoMaxHeight); }
+                catch (YtDlpException ex2) { StatusText = ""; _dialogs.Error("Play from a web address", ex2.Message); return; }
+            }
+        }
+        _videoOwner = Tabs.ActiveId;
+        Video.OpenStream(info);
+        StatusText = info.Title;
+    }
+
+    private async Task<string?> EnsureYtDlpAsync(bool update)
+    {
+        if (!update && !_dialogs.Confirm("Web video helper needed",
+                "Playing videos from web pages uses yt-dlp, a free open-source program (about 18 MB). It is downloaded once from its official release page on GitHub, checked against the fingerprint published there, and kept in your user profile. Nothing is sent anywhere until you paste a link. Download it now?", "Download"))
+            return null;
+        var cts = new CancellationTokenSource();
+        var progress = _dialogs.ShowDownloadProgress("Downloading the web video helper", () => cts.Cancel());
+        try { return await YtDlp.InstallAsync(ToolsHttp, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), progress, cts.Token, _log); }
+        catch (OperationCanceledException) { return null; }
+        catch (YtDlpException ex) { _dialogs.CloseDownloadProgress(); _dialogs.Error("Web video helper", ex.Message + " Check your internet connection and try again."); return null; }
+        finally { _dialogs.CloseDownloadProgress(); }
+    }
+
     // ---- merge videos into one file (needs ffmpeg, downloaded once on request) ----
     private static readonly System.Net.Http.HttpClient ToolsHttp = new() { Timeout = TimeSpan.FromMinutes(15) };
     public RelayCommand MergeVideosCommand => _mergeCmd ??= new RelayCommand(() => _ = MergeVideosAsync());

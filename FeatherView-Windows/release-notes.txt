@@ -1,3 +1,7 @@
+Feather View 2026.12.05
+- Play from a web address (Ctrl+U, the ... menu, or drop a link on the window): YouTube, Vimeo, Facebook, Instagram, TikTok, X, Dailymotion, Twitch and thousands of other sites, plus direct video links. The video is streamed, not saved. Uses the free open-source yt-dlp, downloaded once on request and checked against its published fingerprint; needs the extended video engine. Quality in Settings > Video. DRM-protected and private videos cannot be played
+- Subtitle download no longer asks users for an API key: the key ships with the app (set by the publisher). Signing in to a free OpenSubtitles account is optional and only raises the daily download limit
+
 Feather View 2026.12.04
 - Black bars: "Fill" can only remove bars created by a different window shape. Many films carry black bars INSIDE the picture (a wide film stored in a 16:9 frame), and those need cropping. New "Remove black bars built into the video (auto)" in the picture-fit menus: it measures the current frame, crops the bars away and fills the window; run it again to undo. Pick a bright scene if it says it found no bars
 

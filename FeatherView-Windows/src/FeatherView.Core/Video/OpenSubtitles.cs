@@ -152,11 +152,13 @@ public sealed class OpenSubtitlesClient
     /// <summary>Downloads one subtitle and returns its text (UTF-8).</summary>
     public async Task<string> DownloadAsync(long fileId, CancellationToken ct = default)
     {
-        if (_token == null) throw new SubtitleServiceException("Sign in with your OpenSubtitles account to download.");
         try
         {
             using var resp = await _http.SendAsync(Req(HttpMethod.Post, ApiBase + "download", JsonSerializer.Serialize(new { file_id = fileId, sub_format = "srt" })), ct).ConfigureAwait(false);
-            if ((int)resp.StatusCode == 406) throw new SubtitleServiceException("Your daily download limit on OpenSubtitles is used up.");
+            if ((int)resp.StatusCode == 406) throw new SubtitleServiceException(_token == null
+                ? "The free daily download limit is used up. Sign in with a free OpenSubtitles account (optional, under the search box) for more downloads, or try again tomorrow."
+                : "Your daily download limit on OpenSubtitles is used up.");
+            if ((int)resp.StatusCode is 401 or 403 && _token == null) throw new SubtitleServiceException("Downloads need a free OpenSubtitles account. Sign in under the search box (optional account section) and try again.");
             resp.EnsureSuccessStatusCode();
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
             var link = doc.RootElement.TryGetProperty("link", out var l) ? l.GetString() : null;

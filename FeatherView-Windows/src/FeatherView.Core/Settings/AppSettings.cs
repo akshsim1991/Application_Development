@@ -76,6 +76,7 @@ public sealed class AppSettings
     public bool VideoLoop { get; set; }
     public FeatherView.Core.Video.RepeatMode VideoRepeat { get; set; } = FeatherView.Core.Video.RepeatMode.Off;   // play once / repeat all / repeat one
     public bool VideoShuffle { get; set; }
+    public int WebVideoMaxHeight { get; set; } = 1080;      // quality for videos played from web addresses (0 = sound only)
     public int VideoQuality { get; set; } = 1;              // 0 fast, 1 balanced, 2 high quality scaling (extended engine)
     public string AudioEqPreset { get; set; } = "flat";     // equalizer preset (extended engine)
     public bool AlwaysOnTop { get; set; }                   // keep the window above other windows
@@ -135,6 +136,7 @@ public sealed class AppSettings
         if (!Enum.IsDefined(Sort)) Sort = SortMode.Name;
         if (!Enum.IsDefined(GroupBy)) GroupBy = GroupMode.None;
         FilmstripHeight = Math.Clamp(FilmstripHeight, 70, 240);
+        if (WebVideoMaxHeight is not (0 or 480 or 720 or 1080 or 2160)) WebVideoMaxHeight = 1080;
         OpenSubtitlesApiKey ??= ""; OpenSubtitlesUser ??= ""; OpenSubtitlesPasswordProtected ??= ""; AudioEqPreset ??= "flat";
         if (string.IsNullOrWhiteSpace(SubtitleDownloadLanguages)) SubtitleDownloadLanguages = "en";
         DetailsWidth = Math.Clamp(DetailsWidth, 240, 640);

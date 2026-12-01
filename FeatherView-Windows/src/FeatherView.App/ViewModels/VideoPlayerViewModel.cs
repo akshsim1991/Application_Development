@@ -337,6 +337,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     public string EqPreset { get => _settings().AudioEqPreset; set { _settings().AudioEqPreset = value; _engine?.SetEqualizer(value == "flat" ? null : value); OnPropertyChanged(nameof(EqPreset)); Toast("Equalizer: " + (AudioEqualizer.Presets.FirstOrDefault(p => p.Name == value).Label ?? value)); } }
     private void ApplyLookToEngine(IVideoEngine e)
     {
+        e.SetNetworkOptions(_stream?.Headers.GetValueOrDefault("User-Agent"), _stream?.Headers.GetValueOrDefault("Referer"));
         e.SetCrop(null); e.SetZoom(_zoom); e.SetDeinterlace(_deint); e.SetQuality(_settings().VideoQuality); if (AudioDeviceId != "auto") e.SetAudioDevice(AudioDeviceId);
         for (int i = 0; i < 5; i++) e.SetAdjust(AdjNames[i], _adj[i]);
         e.SetEqualizer(_settings().AudioEqPreset == "flat" ? null : _settings().AudioEqPreset);
@@ -460,17 +461,30 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void Open(MediaFile file)
+    private StreamInfo? _stream;
+    public bool IsStream => _stream != null;
+
+    /// <summary>Plays a web video: <paramref name="info"/> holds the direct stream address(es) found by the web video helper. Needs the extended engine.</summary>
+    public void OpenStream(StreamInfo info)
     {
+        var file = new MediaFile(info.VideoUrl, info.Title, 0, DateTime.UtcNow, MediaKind.Video);
+        _stream = info;
+        Open(file, forceExtended: true);
+        PlaylistItemStarted?.Invoke(new MediaFile(info.PageUrl, info.Title, 0, DateTime.UtcNow, MediaKind.Video));   // lets the window show the title
+    }
+
+    public void Open(MediaFile file, bool forceExtended = false)
+    {
+        if (!forceExtended) _stream = null;
         Stop();
         // a video opened by hand: keep the queue when it belongs to it, otherwise a new queue starts
         if (Playlist.Count > 0) { if (_plFiles.ContainsKey(file.Path)) Playlist.SyncTo(file.Path); else { Playlist.Clear(); _plFiles.Clear(); } }
         PlaylistChanged();
-        _file = file; _key = PlaybackHistory.MakeKey(file.Path, file.Length, file.LastWriteUtc);
+        _file = file; _key = _stream != null ? null : PlaybackHistory.MakeKey(file.Path, file.Length, file.LastWriteUtc);      // web videos are not remembered
         _triedFallback = false; _aspect = null; _zoom = 1; CropActive = false; _abA = _abB = null; _rotation = 0; _speedIndex = NormalSpeed;
         OnPropertyChanged(nameof(HasMedia)); OnPropertyChanged(nameof(AbText)); OnPropertyChanged(nameof(SpeedText)); RaiseCommands();
         Position = 0; Duration = 0; IsPlaying = false; Notice = null; NoticeCanInstall = false;
-        StartWith(ChooseEngine(preferMpv: null));
+        StartWith(ChooseEngine(preferMpv: forceExtended ? true : null));
     }
 
     private IVideoEngine ChooseEngine(bool? preferMpv)
@@ -554,6 +568,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         Duration = _engine.Duration;
         if (_resumed) Toast("Resumed at " + TimeCode.Format(_engine.Position));
         RaiseCaps();
+        if (_stream?.AudioUrl is { } audioUrl) _engine.AddExternalAudio(audioUrl);       // streams with separate sound (YouTube and others)
         InfoReady?.Invoke(_engine.GetInfo());
         IsPlaying = _engine.IsPlaying;
     }

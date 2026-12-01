@@ -116,6 +116,14 @@
                 <CheckBox Content="Resume where I stopped" IsChecked="{Binding VideoResume}" />
                 <CheckBox Content="Loop videos" IsChecked="{Binding VideoLoop}" />
                 <CheckBox Content="Keep a video playing when I switch to another tab" IsChecked="{Binding KeepVideoPlayingAcrossTabs}" />
+                <TextBlock Text="Web videos (Ctrl+U): quality" Margin="0,8,0,2" Foreground="{DynamicResource SubtleTextBrush}" />
+                <WrapPanel>
+                    <RadioButton x:Name="Web2160" Content="4K" Click="WebQuality_Click" Tag="2160" />
+                    <RadioButton x:Name="Web1080" Content="1080p" Click="WebQuality_Click" Tag="1080" />
+                    <RadioButton x:Name="Web720" Content="720p" Click="WebQuality_Click" Tag="720" />
+                    <RadioButton x:Name="Web480" Content="480p" Click="WebQuality_Click" Tag="480" />
+                    <RadioButton x:Name="Web0" Content="Sound only" Click="WebQuality_Click" Tag="0" />
+                </WrapPanel>
                 <CheckBox Content="Pause the video when the window is minimized" IsChecked="{Binding PauseVideoWhenMinimized}" />
                 <CheckBox Content="Continue playing when the window is restored (only if it was paused by minimizing)" IsChecked="{Binding ResumeVideoWhenRestored}" Margin="22,4,0,4" />
                 <CheckBox Content="Use hardware decoding when available" IsChecked="{Binding HardwareDecoding}" />

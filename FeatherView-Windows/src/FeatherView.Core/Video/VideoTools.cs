@@ -57,3 +57,32 @@ public sealed class VideoTools
         return r.Cancelled ? new MergeResult(false, output, null, reencoded, true) : new MergeResult(false, output, r.Error ?? "ffmpeg did not produce a file.", reencoded);
     }
 }
+
+/// <summary>One preview picture from a video (for the thumbnails that follow the mouse on the seek bar). Needs ffmpeg.</summary>
+public static class FramePreview
+{
+    public static string[] Args(string input, double seconds, int width) => new[]
+    {
+        "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", seconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), "-i", input,
+        "-frames:v", "1", "-an", "-sn", "-vf", $"scale={Math.Clamp(width, 64, 640)}:-2", "-q:v", "5", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+    };
+
+    /// <summary>JPEG bytes of the frame at <paramref name="seconds"/>, or null when it could not be made. At most a few seconds are spent.</summary>
+    public static async Task<byte[]?> ExtractAsync(string ffmpeg, string input, double seconds, int width, CancellationToken ct = default)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(ffmpeg) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in Args(input, Math.Max(0, seconds), width)) psi.ArgumentList.Add(a);
+        using var p = new System.Diagnostics.Process { StartInfo = psi };
+        try { p.Start(); } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
+        _ = p.StandardError.ReadToEndAsync();                                 // drain so ffmpeg never blocks
+        using var reg = ct.Register(() => { try { if (!p.HasExited) p.Kill(); } catch { } });
+        using var ms = new MemoryStream();
+        try
+        {
+            await p.StandardOutput.BaseStream.CopyToAsync(ms, ct).ConfigureAwait(false);
+            await p.WaitForExitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { return null; }
+        return p.ExitCode == 0 && ms.Length > 100 ? ms.ToArray() : null;
+    }
+}

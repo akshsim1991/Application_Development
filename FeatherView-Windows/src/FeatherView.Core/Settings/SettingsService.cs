@@ -37,6 +37,7 @@ public sealed class SettingsService
     internal static void Migrate(AppSettings s)
     {
         if (s.SchemaVersion < 2) s.IncludeSubfolders = true;
+        if (s.SchemaVersion < 3) s.ResumeVideoWhenRestored = true;     // schema 3: a video paused by minimizing now continues when the window is restored
         s.SchemaVersion = AppSettings.CurrentSchema;
     }
 

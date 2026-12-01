@@ -18,7 +18,7 @@ public enum SortMode { Name, Date, Size, Type }
 public sealed class AppSettings
 {
     public int SchemaVersion { get; set; } = CurrentSchema;
-    public const int CurrentSchema = 2;
+    public const int CurrentSchema = 3;
 
     // Appearance
     public AppTheme Theme { get; set; } = AppTheme.System;
@@ -49,7 +49,7 @@ public sealed class AppSettings
     public bool ShowTabCloseButton { get; set; } = true;    // off: the close button shows only on the active or hovered tab
     public bool ShowTabPlayingIcon { get; set; } = true;    // speaker icon on the tab that is playing a video
     public bool PauseVideoWhenMinimized { get; set; } = true;     // minimizing the window pauses the playing video
-    public bool ResumeVideoWhenRestored { get; set; }              // ...and optionally continues when the window comes back
+    public bool ResumeVideoWhenRestored { get; set; } = true;      // ...and continues when the window comes back (only if minimizing paused it)
     public bool SingleInstance { get; set; } = true;       // opening a file while Feather View runs adds a tab to the running window
     public bool RegisterOpenWith { get; set; } = true;
     public string OpenWithRegisteredFor { get; set; } = "";      // program path + version that was registered (so start-up does not rewrite the registry every time)     // list Feather View in Windows "Open with" for pictures and videos

@@ -164,11 +164,19 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private void TabMute_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.Video.IsMuted = !_vm.Video.IsMuted;
+        e.Handled = true;
+    }
+
     private void Tab_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (TabOf(sender) is not { } tab) return;
         var menu = new ContextMenu();
         menu.Items.Add(Item("Rename tab...", () => _vm.Tabs.RenameTabCommand.Execute(tab)));
+        if (_vm.Tabs.ActiveId != tab.Id || tab.HasVideo)
+            menu.Items.Add(Item(_vm.Video.IsMuted ? "Unmute" : "Mute", () => _vm.Video.IsMuted = !_vm.Video.IsMuted, enabled: tab.HasVideo, gesture: "M"));
         menu.Items.Add(Item("Duplicate tab", () => _vm.Tabs.DuplicateTabCommand.Execute(tab)));
         menu.Items.Add(Item("Close tab", () => _vm.Tabs.CloseTabCommand.Execute(tab), gesture: "Ctrl+W"));
         menu.Items.Add(Item("Close other tabs", () => _vm.Tabs.CloseOtherTabsCommand.Execute(tab), enabled: _vm.Tabs.Count > 1));

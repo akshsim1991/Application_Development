@@ -273,7 +273,7 @@ public class SettingsMigrationTests
         File.WriteAllText(p, "{ \"SchemaVersion\": 1, \"IncludeSubfolders\": false, \"Theme\": \"Light\" }");   // what an early build saved
         var svc = new SettingsService(p);
         var s = svc.Load();
-        Assert.True(s.IncludeSubfolders); Assert.Equal(2, s.SchemaVersion); Assert.Equal(AppTheme.Light, s.Theme);
+        Assert.True(s.IncludeSubfolders); Assert.True(s.ResumeVideoWhenRestored); Assert.Equal(AppSettings.CurrentSchema, s.SchemaVersion); Assert.Equal(AppTheme.Light, s.Theme);
         s.IncludeSubfolders = false; svc.Save(s);                         // the user turns it off again: that choice must stay
         Assert.False(svc.Load().IncludeSubfolders);
         Directory.Delete(dir, true);

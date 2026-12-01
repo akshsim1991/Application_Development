@@ -99,6 +99,8 @@ public sealed class MainViewModel : ObservableObject
         {
             if (e.PropertyName is nameof(VideoPlayerViewModel.IsPlaying) or nameof(VideoPlayerViewModel.HasMedia))
                 Tabs.SetPlayingTab(Video.HasMedia && Video.IsPlaying ? _videoOwner : null);
+            if (e.PropertyName is nameof(VideoPlayerViewModel.IsPlaying) or nameof(VideoPlayerViewModel.HasMedia) or nameof(VideoPlayerViewModel.IsMuted))
+                Tabs.SetVideoTab(Video.HasMedia ? _videoOwner : null, Video.IsMuted);
         };
         _showInfo = settings.ShowInfoPanelOnOpen;
         _slideTimer.Tick += (_, _) => SlideTick();

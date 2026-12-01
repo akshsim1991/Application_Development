@@ -15,13 +15,18 @@ public sealed class TabItemViewModel : ObservableObject
     private bool _playing;
     /// <summary>True while a video that belongs to this tab is playing (shown as a small speaker on the tab).</summary>
     public bool IsPlaying { get => _playing; set { if (Set(ref _playing, value)) OnPropertyChanged(nameof(ShowPlayIcon)); } }
+    private bool _hasVideo, _muted;
+    /// <summary>True while this tab owns the video player (playing or paused): the speaker button shows on it.</summary>
+    public bool HasVideo { get => _hasVideo; set { if (Set(ref _hasVideo, value)) OnPropertyChanged(nameof(ShowMuteButton)); } }
+    public bool IsMuted { get => _muted; set => Set(ref _muted, value); }
+    public bool ShowMuteButton => _hasVideo && _showPlayIcon;
     private int _number; private bool _showNumber = true, _showColor = true, _showClose = true, _showPlayIcon = true;
     private System.Windows.Media.Brush _color = System.Windows.Media.Brushes.Transparent;
     public int Number { get => _number; set { if (Set(ref _number, value)) OnPropertyChanged(nameof(DisplayTitle)); } }
     public bool ShowNumber { get => _showNumber; set { if (Set(ref _showNumber, value)) OnPropertyChanged(nameof(DisplayTitle)); } }
     public bool ShowColor { get => _showColor; set => Set(ref _showColor, value); }
     public bool ShowClose { get => _showClose; set => Set(ref _showClose, value); }
-    public bool ShowPlayIconSetting { get => _showPlayIcon; set { if (Set(ref _showPlayIcon, value)) OnPropertyChanged(nameof(ShowPlayIcon)); } }
+    public bool ShowPlayIconSetting { get => _showPlayIcon; set { if (Set(ref _showPlayIcon, value)) { OnPropertyChanged(nameof(ShowPlayIcon)); OnPropertyChanged(nameof(ShowMuteButton)); } } }
     public bool ShowPlayIcon => _playing && _showPlayIcon;
     public System.Windows.Media.Brush ColorBrush { get => _color; set => Set(ref _color, value); }
     public string DisplayTitle => _showNumber ? $"{_number}  {_title}" : _title;
@@ -67,7 +72,14 @@ public sealed class TabsViewModel : ObservableObject
     public Guid ActiveId => _m.Active.Id;
     public bool CanReopen => _m.CanReopen;
 
+    private Guid? _videoTab; private bool _videoMuted;
     public void SetPlayingTab(Guid? id) { _playingTab = id; foreach (var i in Items) i.IsPlaying = id != null && i.Id == id; }
+    /// <summary>Tells the strip which tab owns the player and whether it is muted (the mute button shows on that tab).</summary>
+    public void SetVideoTab(Guid? id, bool muted)
+    {
+        _videoTab = id; _videoMuted = muted;
+        foreach (var i in Items) { bool own = id != null && i.Id == id; i.HasVideo = own; i.IsMuted = own && muted; }
+    }
     public int Count => _m.Tabs.Count;
 
     /// <summary>Width of each tab chip: they share the space in the title bar.</summary>
@@ -101,7 +113,7 @@ public sealed class TabsViewModel : ObservableObject
         RefreshAppearance();
         OnPropertyChanged(nameof(TabWidth)); OnPropertyChanged(nameof(CanReopen)); OnPropertyChanged(nameof(Count));
         ReopenTabCommand.RaiseCanExecuteChanged();
-        SetPlayingTab(_playingTab);
+        SetPlayingTab(_playingTab); SetVideoTab(_videoTab, _videoMuted);
         _host.ValidateVideoOwner(_m.Tabs.Select(t => t.Id).ToList());
     }
 

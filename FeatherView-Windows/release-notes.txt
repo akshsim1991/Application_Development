@@ -1,3 +1,7 @@
+Feather View 2026.12.07
+- A video that minimizing paused now continues automatically when the window is restored (a video you paused yourself stays paused)
+- Tabs have a mute button: the speaker on the tab that holds the video mutes or unmutes it; also in the tab right-click menu
+
 Feather View 2026.12.06
 - Seek-bar preview pictures: hover the seek bar of a video to see the scene at that time (needs ffmpeg, downloaded once on request; switch on or off in the video bar more menu). Without ffmpeg you still see the time
 - Crop editor (key C, right-click > Crop): drag the frame, fixed shapes (1:1, 4:3, 3:2, 16:9...), turn the picture, save a cropped COPY (the original is never changed)

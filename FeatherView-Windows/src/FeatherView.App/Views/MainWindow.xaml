@@ -147,9 +147,24 @@
                                             </Style>
                                         </Button.Style>
                                     </Button>
-                                    <Viewbox DockPanel.Dock="Left" Width="13" Height="13" Margin="0,0,6,0" Visibility="{Binding ShowPlayIcon, Converter={StaticResource B2V}}" ToolTip="A video is playing in this tab">
-                                        <Canvas Width="24" Height="24"><Path Data="{StaticResource IconVolume}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" /></Canvas>
-                                    </Viewbox>
+                                    <Button DockPanel.Dock="Left" Click="TabMute_Click" Padding="2" Margin="0,0,4,0" Background="Transparent" BorderThickness="0" Cursor="Hand" Focusable="False"
+                                            Visibility="{Binding ShowMuteButton, Converter={StaticResource B2V}}" AutomationProperties.Name="Mute or unmute this tab" ToolTip="Mute / unmute (M)">
+                                        <Viewbox Width="13" Height="13">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                                                    <Path.Style>
+                                                        <Style TargetType="Path">
+                                                            <Setter Property="Data" Value="{StaticResource IconVolume}" />
+                                                            <Style.Triggers><DataTrigger Binding="{Binding IsMuted}" Value="True"><Setter Property="Data" Value="{StaticResource IconVolumeMute}" /></DataTrigger></Style.Triggers>
+                                                        </Style>
+                                                    </Path.Style>
+                                                </Path>
+                                            </Canvas>
+                                        </Viewbox>
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button"><ContentPresenter /></ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
                                     <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}" x:Name="ChipText" />
                                 </DockPanel>
                                 <Border Height="3" CornerRadius="2" VerticalAlignment="Bottom" Margin="6,0,6,-1" IsHitTestVisible="False" Background="{Binding ColorBrush}"

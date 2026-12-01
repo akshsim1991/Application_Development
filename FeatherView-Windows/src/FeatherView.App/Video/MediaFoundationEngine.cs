@@ -182,6 +182,12 @@ public sealed class MediaFoundationEngine : IVideoEngine
     // ---- display transforms ----
     public void SetRotation(int degrees) { _rotation = ((degrees % 360) + 360) % 360; ApplyTransform(); }
 
+    public void SetFit(FeatherView.Core.Video.VideoFit fit)
+    {
+        _me.Stretch = fit switch { FeatherView.Core.Video.VideoFit.Fill => Stretch.UniformToFill, FeatherView.Core.Video.VideoFit.Stretch => Stretch.Fill, _ => Stretch.Uniform };
+        _surface.ClipToBounds = fit == FeatherView.Core.Video.VideoFit.Fill;     // the cropped parts must not spill over the controls
+    }
+
     /// <summary>Forces a display aspect ratio ("16:9", "4:3"...) by stretching the picture; null restores the original.</summary>
     public void SetAspect(string? ratio)
     {

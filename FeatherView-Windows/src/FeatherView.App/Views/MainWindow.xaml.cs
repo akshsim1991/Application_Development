@@ -408,6 +408,7 @@ public partial class MainWindow : Window
             menu.Items.Add(Item(_vm.Video.IsPlaying ? "Pause" : "Play", () => _vm.Video.TogglePlay(), gesture: "Space"));
             menu.Items.Add(Item("Full screen", () => _vm.ToggleFullscreenCommand.Execute(null), gesture: "F11"));
             menu.Items.Add(Item("Save screenshot of this frame", () => _vm.Video.ScreenshotCommand.Execute(null), gesture: "Ctrl+S", enabled: _vm.Video.CanScreenshot));
+            foreach (var m in AspectMenuItems(true)) menu.Items.Add(m);
             menu.Items.Add(new Separator());
         }
         int vids = _vm.TargetVideoCount;
@@ -440,6 +441,21 @@ public partial class MainWindow : Window
         menu.PlacementTarget = this; menu.Placement = PlacementMode.MousePoint; menu.IsOpen = true;
     }
 
+    /// <summary>"Picture fit" and "Aspect ratio" submenus for videos (used by the right-click menu and the ... menu).</summary>
+    private IEnumerable<MenuItem> AspectMenuItems(bool enabled)
+    {
+        var v = _vm.Video;
+        var fit = new MenuItem { Header = "Picture fit (remove black bars)", IsEnabled = enabled };
+        fit.Items.Add(Item("Fit - whole picture (black bars when the shapes differ)", () => v.FitMode = FeatherView.Core.Video.VideoFit.Fit, check: v.FitMode == FeatherView.Core.Video.VideoFit.Fit));
+        fit.Items.Add(Item("Fill - crop the edges so there are no black bars", () => v.FitMode = FeatherView.Core.Video.VideoFit.Fill, check: v.FitMode == FeatherView.Core.Video.VideoFit.Fill));
+        fit.Items.Add(Item("Stretch - fill the whole window (picture is distorted)", () => v.FitMode = FeatherView.Core.Video.VideoFit.Stretch, check: v.FitMode == FeatherView.Core.Video.VideoFit.Stretch));
+        yield return fit;
+        var ar = new MenuItem { Header = "Aspect ratio", IsEnabled = enabled };
+        foreach (var (label, value) in new (string, string?)[] { ("Original", null), ("16:9 (widescreen)", "16:9"), ("16:10", "16:10"), ("4:3", "4:3"), ("21:9 (ultrawide)", "21:9"), ("3:2", "3:2"), ("5:4", "5:4"), ("1:1 (square)", "1:1") })
+        { var val = value; ar.Items.Add(Item(label, () => v.SetAspect(val), check: v.AspectRatio == val)); }
+        yield return ar;
+    }
+
     private void MoreButton_Click(object sender, RoutedEventArgs e)
     {
         _vm.RefreshRecent();
@@ -457,6 +473,7 @@ public partial class MainWindow : Window
         menu.Items.Add(Item("Copy image", () => _vm.CopyCommand.Execute(null), gesture: "Ctrl+C"));
         menu.Items.Add(Item("Delete (Recycle Bin)...", () => _vm.DeleteCommand.Execute(null), gesture: "Del"));
         menu.Items.Add(Item("Reload folder", () => _vm.ReloadCommand.Execute(null), gesture: "F5"));
+        foreach (var m in AspectMenuItems(_vm.IsVideo)) menu.Items.Add(m);
         menu.Items.Add(Item("Merge selected videos into one file...", () => _vm.MergeVideosCommand.Execute(null), enabled: _vm.TargetVideoCount > 1));
         menu.Items.Add(new Separator());
         var sort = new MenuItem { Header = "Sort by" };

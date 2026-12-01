@@ -305,7 +305,20 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
 
     public void SelectAudio(int id) { _engine?.SelectAudio(id); }
     public void SelectSubtitle(int? id) { _engine?.SelectSubtitle(id); }
-    public void SetAspect(string? ratio) { _engine?.SetAspect(ratio); }
+    private string? _aspect;
+    public string? AspectRatio => _aspect;
+    public void SetAspect(string? ratio) { _aspect = ratio; _engine?.SetAspect(ratio); OnPropertyChanged(nameof(AspectRatio)); Toast(ratio == null ? "Aspect ratio: original" : "Aspect ratio " + ratio); }
+
+    public VideoFit FitMode
+    {
+        get => _settings().VideoFit;
+        set
+        {
+            _settings().VideoFit = value; _engine?.SetFit(value);
+            OnPropertyChanged(nameof(FitMode));
+            Toast(value switch { VideoFit.Fill => "Fill: edges cropped, no black bars", VideoFit.Stretch => "Stretch: picture fills the window", _ => "Fit: whole picture" });
+        }
+    }
 
     // ---- opening and engine choice ----
     private string? FindEngineLibrary() => EngineLocator.Find(AppContext.BaseDirectory, _localAppData);
@@ -327,7 +340,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         if (Playlist.Count > 0) { if (_plFiles.ContainsKey(file.Path)) Playlist.SyncTo(file.Path); else { Playlist.Clear(); _plFiles.Clear(); } }
         PlaylistChanged();
         _file = file; _key = PlaybackHistory.MakeKey(file.Path, file.Length, file.LastWriteUtc);
-        _triedFallback = false; _abA = _abB = null; _rotation = 0; _speedIndex = 3;
+        _triedFallback = false; _aspect = null; _abA = _abB = null; _rotation = 0; _speedIndex = 3;
         OnPropertyChanged(nameof(HasMedia)); OnPropertyChanged(nameof(AbText)); OnPropertyChanged(nameof(SpeedText)); RaiseCommands();
         Position = 0; Duration = 0; IsPlaying = false; Notice = null; NoticeCanInstall = false;
         StartWith(ChooseEngine(preferMpv: null));
@@ -374,6 +387,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         _boost = s.VideoLoudnessBoost && engine.Capabilities.HasFlag(VideoCaps.Loudness); engine.LoudnessBoost = _boost;
         OnPropertyChanged(nameof(LoudnessEnabled)); OnPropertyChanged(nameof(LoudnessText)); engine.Loop = _loop; engine.Speed = 1;
         engine.ApplySettings(s);
+        engine.SetFit(s.VideoFit); engine.SetAspect(_aspect);
         OnPropertyChanged(nameof(Volume)); OnPropertyChanged(nameof(VolumeMax)); OnPropertyChanged(nameof(IsMuted)); OnPropertyChanged(nameof(LoopEnabled)); OnPropertyChanged(nameof(EngineName));
         RaiseCaps();
         double start = s.VideoResume && _key != null ? _history.ResumePosition(_key) ?? 0 : 0;

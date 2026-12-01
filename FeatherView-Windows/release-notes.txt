@@ -1,3 +1,7 @@
+Feather View 2.1.24
+- FIXED: the tabs in Settings could not be clicked (the tab headers refused to take focus); they switch pages again
+- Picture fit for videos, to get rid of the black bars: Fit (whole picture), Fill (crop the edges so the window is full) and Stretch (fill the window). Plus more aspect ratios (16:9, 16:10, 4:3, 21:9, 3:2, 5:4, 1:1). In the right-click menu of a video, the ... menu and the video bar menu. Your fit choice is remembered
+
 Feather View 2.1.23
 - Build fix for the Merge videos window (same features as 2.1.22)
 

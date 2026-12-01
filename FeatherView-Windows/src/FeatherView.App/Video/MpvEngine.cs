@@ -162,6 +162,12 @@ public sealed class MpvEngine : IVideoEngine
     public void ChapterStep(int delta) => _player?.TryCommand("add", "chapter", delta.ToString(CultureInfo.InvariantCulture));
 
     public void SetRotation(int degrees) => _player?.SetString("video-rotate", (((degrees % 360) + 360) % 360).ToString(CultureInfo.InvariantCulture));
+    public void SetFit(FeatherView.Core.Video.VideoFit fit)
+    {
+        if (_player == null) return;
+        _player.SetString("keepaspect", fit == FeatherView.Core.Video.VideoFit.Stretch ? "no" : "yes");     // no = fill the window, distorting
+        _player.SetString("panscan", fit == FeatherView.Core.Video.VideoFit.Fill ? "1.0" : "0.0");          // 1 = zoom until there are no black bars (edges are cropped)
+    }
     public void SetAspect(string? ratio) => _player?.SetString("video-aspect-override", ratio ?? "-1");
 
     public string? SaveScreenshot(string path)

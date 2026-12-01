@@ -148,9 +148,14 @@ public partial class VideoPlayerView : UserControl
         var menu = new ContextMenu();
         menu.Items.Add(Item("Go to time... (Ctrl+J)", () => vm.GoToTimeCommand.Execute(null)));
         menu.Items.Add(Item("Rotate video 90°", () => vm.RotateCommand.Execute(null), enabled: vm.CanRotate));
+        var fit = new MenuItem { Header = "Picture fit (remove black bars)" };
+        fit.Items.Add(Item("Fit - whole picture", () => vm.FitMode = FeatherView.Core.Video.VideoFit.Fit, check: vm.FitMode == FeatherView.Core.Video.VideoFit.Fit));
+        fit.Items.Add(Item("Fill - crop the edges, no black bars", () => vm.FitMode = FeatherView.Core.Video.VideoFit.Fill, check: vm.FitMode == FeatherView.Core.Video.VideoFit.Fill));
+        fit.Items.Add(Item("Stretch - fill the window", () => vm.FitMode = FeatherView.Core.Video.VideoFit.Stretch, check: vm.FitMode == FeatherView.Core.Video.VideoFit.Stretch));
+        menu.Items.Add(fit);
         var aspect = new MenuItem { Header = "Aspect ratio", IsEnabled = vm.CanAspect };
-        foreach (var (label, value) in new (string, string?)[] { ("Original", null), ("16:9", "16:9"), ("4:3", "4:3"), ("21:9", "21:9"), ("1:1", "1:1") })
-            { var v = value; aspect.Items.Add(Item(label, () => vm.SetAspect(v))); }
+        foreach (var (label, value) in new (string, string?)[] { ("Original", null), ("16:9 (widescreen)", "16:9"), ("16:10", "16:10"), ("4:3", "4:3"), ("21:9 (ultrawide)", "21:9"), ("3:2", "3:2"), ("5:4", "5:4"), ("1:1 (square)", "1:1") })
+            { var v = value; aspect.Items.Add(Item(label, () => vm.SetAspect(v), check: vm.AspectRatio == v)); }
         menu.Items.Add(aspect);
         if (vm.CanChapters)
         {

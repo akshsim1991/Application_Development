@@ -66,6 +66,7 @@ public interface IVideoEngine : IDisposable
     void ChapterStep(int delta);
 
     void SetRotation(int degrees);     // 0/90/180/270, display only
+    void SetFit(FeatherView.Core.Video.VideoFit fit);   // fit (black bars), fill (crop), stretch
     void SetAspect(string? ratio);     // "16:9", "4:3" or null for the original
     string? SaveScreenshot(string path);
     IReadOnlyList<(string Label, string Value)> GetInfo();

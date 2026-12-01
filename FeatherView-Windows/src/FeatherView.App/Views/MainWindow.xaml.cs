@@ -492,6 +492,7 @@ public partial class MainWindow : Window
         fit.Items.Add(Item("Fill - crop the edges so there are no black bars", () => v.FitMode = FeatherView.Core.Video.VideoFit.Fill, check: v.FitMode == FeatherView.Core.Video.VideoFit.Fill));
         fit.Items.Add(Item("Stretch - fill the whole window (picture is distorted)", () => v.FitMode = FeatherView.Core.Video.VideoFit.Stretch, check: v.FitMode == FeatherView.Core.Video.VideoFit.Stretch));
         yield return fit;
+        yield return Item(v.CropActive ? "Black bars removed - click to restore" : "Remove black bars built into the video (auto)", () => v.RemoveBlackBars(), check: v.CropActive, enabled: enabled);
         var ar = new MenuItem { Header = "Aspect ratio", IsEnabled = enabled };
         foreach (var (label, value) in new (string, string?)[] { ("Original", null), ("16:9 (widescreen)", "16:9"), ("16:10", "16:10"), ("4:3", "4:3"), ("21:9 (ultrawide)", "21:9"), ("3:2", "3:2"), ("5:4", "5:4"), ("1:1 (square)", "1:1") })
         { var val = value; ar.Items.Add(Item(label, () => v.SetAspect(val), check: v.AspectRatio == val)); }

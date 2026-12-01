@@ -337,7 +337,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     public string EqPreset { get => _settings().AudioEqPreset; set { _settings().AudioEqPreset = value; _engine?.SetEqualizer(value == "flat" ? null : value); OnPropertyChanged(nameof(EqPreset)); Toast("Equalizer: " + (AudioEqualizer.Presets.FirstOrDefault(p => p.Name == value).Label ?? value)); } }
     private void ApplyLookToEngine(IVideoEngine e)
     {
-        e.SetZoom(_zoom); e.SetDeinterlace(_deint); e.SetQuality(_settings().VideoQuality); if (AudioDeviceId != "auto") e.SetAudioDevice(AudioDeviceId);
+        e.SetCrop(null); e.SetZoom(_zoom); e.SetDeinterlace(_deint); e.SetQuality(_settings().VideoQuality); if (AudioDeviceId != "auto") e.SetAudioDevice(AudioDeviceId);
         for (int i = 0; i < 5; i++) e.SetAdjust(AdjNames[i], _adj[i]);
         e.SetEqualizer(_settings().AudioEqPreset == "flat" ? null : _settings().AudioEqPreset);
     }
@@ -412,6 +412,30 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     public string? AspectRatio => _aspect;
     public void SetAspect(string? ratio) { _aspect = ratio; _engine?.SetAspect(ratio); OnPropertyChanged(nameof(AspectRatio)); Toast(ratio == null ? "Aspect ratio: original" : "Aspect ratio " + ratio); }
 
+    public bool CropActive { get; private set; }
+    private VideoFit _fitBeforeCrop = VideoFit.Fit;
+
+    /// <summary>Removes black bars that are part of the video itself (a wide film stored in a 16:9 frame): measures the current frame, crops them away and fills the window. Run again to undo.</summary>
+    public void RemoveBlackBars()
+    {
+        if (_engine == null || _file == null) return;
+        if (CropActive)
+        {
+            _engine.SetCrop(null); CropActive = false; OnPropertyChanged(nameof(CropActive));
+            FitMode = _fitBeforeCrop; Toast("Black bars restored");
+            return;
+        }
+        var tmp = Path.Combine(Path.GetTempPath(), "fv-bars-" + Guid.NewGuid().ToString("N") + ".png");
+        CropRect? crop = null;
+        try { if (_engine.SaveScreenshot(tmp) != null) crop = BarScanner.FromFile(tmp); }
+        finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+        if (crop == null) { Toast("No black bars found in this frame (or the scene is too dark). Seek to a bright scene and try again."); return; }
+        _engine.SetCrop(crop); CropActive = true; OnPropertyChanged(nameof(CropActive));
+        _fitBeforeCrop = FitMode;
+        if (IsExtendedEngine) FitMode = VideoFit.Fill;        // the cropped picture then also fills the window
+        Toast($"Black bars removed ({crop.Width}x{crop.Height}, {crop.Aspect:0.00}:1). Run it again to undo.");
+    }
+
     public VideoFit FitMode
     {
         get => _settings().VideoFit;
@@ -443,7 +467,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         if (Playlist.Count > 0) { if (_plFiles.ContainsKey(file.Path)) Playlist.SyncTo(file.Path); else { Playlist.Clear(); _plFiles.Clear(); } }
         PlaylistChanged();
         _file = file; _key = PlaybackHistory.MakeKey(file.Path, file.Length, file.LastWriteUtc);
-        _triedFallback = false; _aspect = null; _zoom = 1; _abA = _abB = null; _rotation = 0; _speedIndex = NormalSpeed;
+        _triedFallback = false; _aspect = null; _zoom = 1; CropActive = false; _abA = _abB = null; _rotation = 0; _speedIndex = NormalSpeed;
         OnPropertyChanged(nameof(HasMedia)); OnPropertyChanged(nameof(AbText)); OnPropertyChanged(nameof(SpeedText)); RaiseCommands();
         Position = 0; Duration = 0; IsPlaying = false; Notice = null; NoticeCanInstall = false;
         StartWith(ChooseEngine(preferMpv: null));

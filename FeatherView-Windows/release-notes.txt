@@ -1,3 +1,6 @@
+Feather View 2026.12.04
+- Black bars: "Fill" can only remove bars created by a different window shape. Many films carry black bars INSIDE the picture (a wide film stored in a 16:9 frame), and those need cropping. New "Remove black bars built into the video (auto)" in the picture-fit menus: it measures the current frame, crops the bars away and fills the window; run it again to undo. Pick a bright scene if it says it found no bars
+
 Feather View 2026.12.03
 - Find duplicates: identical files (same content) or similar pictures (resized or re-saved), tick what to remove, it goes to the Recycle Bin
 - Ratings (stars), colour labels and keywords for pictures and videos; badges on the thumbnails; search with rating:3, label:red or a keyword word

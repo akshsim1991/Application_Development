@@ -161,3 +161,39 @@ public class VideoToolsIntegrationTests
         finally { Directory.Delete(dir, true); }
     }
 }
+
+public class BlackBarTests
+{
+    private static byte[] Frame(int w, int h, int top, int bottom, int left = 0, int right = 0, byte content = 120, byte black = 6)
+    {
+        var f = new byte[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) f[y * w + x] = (y < top || y >= h - bottom || x < left || x >= w - right) ? black : content;
+        return f;
+    }
+
+    [Fact]
+    public void DetectsLetterboxBarsTopAndBottom()
+    {
+        var c = BlackBars.Detect(Frame(1920, 1080, 138, 138), 1920, 1080)!;
+        Assert.Equal(0, c.X); Assert.Equal(138, c.Y); Assert.Equal(1920, c.Width); Assert.InRange(c.Height, 802, 806);
+        Assert.InRange(c.Aspect, 2.3, 2.45);
+    }
+
+    [Fact]
+    public void DetectsPillarBoxAndFourSidedBars()
+    {
+        var p = BlackBars.Detect(Frame(1920, 1080, 0, 0, 240, 240), 1920, 1080)!; Assert.Equal(240, p.X); Assert.Equal(1440, p.Width);
+        var all = BlackBars.Detect(Frame(1280, 720, 40, 40, 60, 60), 1280, 720)!; Assert.Equal(60, all.X); Assert.Equal(40, all.Y); Assert.Equal(1160, all.Width); Assert.Equal(640, all.Height);
+    }
+
+    [Fact]
+    public void IgnoresFramesWithoutBarsAndTooDarkFrames()
+    {
+        Assert.Null(BlackBars.Detect(Frame(640, 360, 0, 0), 640, 360));                 // no bars
+        Assert.Null(BlackBars.Detect(Frame(640, 360, 2, 2), 640, 360));                 // under 2 percent
+        Assert.Null(BlackBars.Detect(new byte[640 * 360], 640, 360));                   // completely black
+        Assert.Null(BlackBars.Detect(Frame(640, 360, 150, 150), 640, 360));             // a dark scene: content would shrink below half
+        var noisy = Frame(1920, 1080, 100, 100); for (int i = 0; i < 5; i++) noisy[50 * 1920 + i * 7] = 200;    // a few bright specks inside a bar
+        Assert.Equal(100, BlackBars.Detect(noisy, 1920, 1080)!.Y);
+    }
+}

@@ -178,6 +178,7 @@ public partial class VideoPlayerView : UserControl
         fit.Items.Add(Item("Fill - crop the edges, no black bars", () => vm.FitMode = FeatherView.Core.Video.VideoFit.Fill, check: vm.FitMode == FeatherView.Core.Video.VideoFit.Fill));
         fit.Items.Add(Item("Stretch - fill the window", () => vm.FitMode = FeatherView.Core.Video.VideoFit.Stretch, check: vm.FitMode == FeatherView.Core.Video.VideoFit.Stretch));
         menu.Items.Add(fit);
+        menu.Items.Add(Item(vm.CropActive ? "Black bars removed - click to restore" : "Remove black bars built into the video (auto)", () => vm.RemoveBlackBars(), check: vm.CropActive));
         var aspect = new MenuItem { Header = "Aspect ratio", IsEnabled = vm.CanAspect };
         foreach (var (label, value) in new (string, string?)[] { ("Original", null), ("16:9 (widescreen)", "16:9"), ("16:10", "16:10"), ("4:3", "4:3"), ("21:9 (ultrawide)", "21:9"), ("3:2", "3:2"), ("5:4", "5:4"), ("1:1 (square)", "1:1") })
             { var v = value; aspect.Items.Add(Item(label, () => vm.SetAspect(v), check: vm.AspectRatio == v)); }

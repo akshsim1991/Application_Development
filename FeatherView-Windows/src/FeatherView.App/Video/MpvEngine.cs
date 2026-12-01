@@ -117,6 +117,8 @@ public sealed class MpvEngine : IVideoEngine
     }
     private string? _eq;
     private void ApplyAudioFilters() => _player?.SetString("af", FeatherView.Core.Video.AudioEqualizer.BuildAf(_boost, _eq));
+    public void SetCrop(FeatherView.Core.Video.CropRect? crop) =>
+        _player?.SetString("vf", crop == null ? "" : $"lavfi=[crop={crop.Width}:{crop.Height}:{crop.X}:{crop.Y}]");
     public void SetQuality(int level)
     {
         if (_player == null) return;

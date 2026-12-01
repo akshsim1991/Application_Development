@@ -187,6 +187,14 @@ public sealed class MediaFoundationEngine : IVideoEngine
     public void SetAdjust(string name, int value) { }          // not available in the built-in player
     public void SetDeinterlace(bool on) { }
     public void SetEqualizer(string? preset) { }
+    private double _cropZoom = 1;
+    /// <summary>The crop was measured on a picture of the element's own size, so removing the bars is a centred zoom.</summary>
+    public void SetCrop(FeatherView.Core.Video.CropRect? crop)
+    {
+        _cropZoom = crop == null ? 1 : Math.Clamp(Math.Max(crop.SourceWidth / (double)crop.Width, crop.SourceHeight / (double)crop.Height), 1, 4);
+        if (_cropZoom > 1) _surface.ClipToBounds = true;
+        ApplyTransform();
+    }
     public void SetQuality(int level) { }
     public IReadOnlyList<(string Id, string Label)> AudioDevices => Array.Empty<(string, string)>();
     public void SetAudioDevice(string id) { }
@@ -217,7 +225,7 @@ public sealed class MediaFoundationEngine : IVideoEngine
             double natural = (double)_me.NaturalVideoWidth / _me.NaturalVideoHeight;
             group.Children.Add(new ScaleTransform(target / natural, 1));
         }
-        if (_zoom > 1) group.Children.Add(new ScaleTransform(_zoom, _zoom));
+        if (_zoom * _cropZoom > 1) group.Children.Add(new ScaleTransform(_zoom * _cropZoom, _zoom * _cropZoom));
         if (_rotation != 0) group.Children.Add(new RotateTransform(_rotation));
         _me.LayoutTransform = group.Children.Count == 0 ? Transform.Identity : group;
     }

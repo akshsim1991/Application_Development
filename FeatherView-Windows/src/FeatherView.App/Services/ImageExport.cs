@@ -26,6 +26,34 @@ public static class ImageExport
         return (Math.Max(1, (int)Math.Round(w * s)), Math.Max(1, (int)Math.Round(h * s)));
     }
 
+    /// <summary>Saves the chosen part of a picture (after the chosen quarter turns) as a NEW file next to the original. Camera data and GPS are not copied.</summary>
+    public static string ExportCrop(string source, FeatherView.Core.Imaging.CropBox box, int quarterTurns, ExportFormat format, int quality, string destFolder)
+    {
+        BitmapSource bmp;
+        using (var fs = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            var decoder = BitmapDecoder.Create(fs, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var frame = decoder.Frames[0];
+            bmp = ImageLoader.ApplyOrientation(frame, ExifReader.ReadOrientation(frame));
+            if (quarterTurns != 0) bmp = ImageLoader.Transform(bmp, quarterTurns, false);
+            bmp.Freeze();
+        }
+        var (x, y, w, h) = FeatherView.Core.Imaging.CropMath.ToPixels(box, bmp.PixelWidth, bmp.PixelHeight);
+        BitmapSource part = new CroppedBitmap(bmp, new Int32Rect(x, y, w, h)); part.Freeze();
+        if (format == ExportFormat.Jpeg && part.Format != PixelFormats.Bgr24 && part.Format != PixelFormats.Bgr32)
+        {
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen()) { dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, w, h)); dc.DrawImage(part, new Rect(0, 0, w, h)); }
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32); rtb.Render(dv);
+            part = new FormatConvertedBitmap(rtb, PixelFormats.Bgr24, null, 0); part.Freeze();
+        }
+        BitmapEncoder enc = format == ExportFormat.Png ? new PngBitmapEncoder() : new JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 40, 100) };
+        enc.Frames.Add(BitmapFrame.Create(part));
+        var dest = UniquePath(destFolder, Path.GetFileNameWithoutExtension(source) + " (cropped)", format == ExportFormat.Png ? ".png" : ".jpg");
+        using (var o = File.Create(dest)) enc.Save(o);
+        return dest;
+    }
+
     public static string Export(string source, string destFolder, ExportFormat format, int maxEdge, int quality, int quarterTurns = 0, bool flip = false, string suffix = "")
     {
         BitmapSource bmp;

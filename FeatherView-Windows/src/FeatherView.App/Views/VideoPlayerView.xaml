@@ -39,6 +39,15 @@
                     <Slider x:Name="Seek" Grid.Column="1" Minimum="0" Maximum="{Binding Duration}" Value="{Binding Position, Mode=OneWay}"
                             IsMoveToPointEnabled="True" Focusable="False" VerticalAlignment="Center" AutomationProperties.Name="Seek" />
                     <TextBlock Grid.Column="2" Text="{Binding DurationText}" Width="56" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}" />
+                    <!-- preview picture that follows the mouse over the seek bar (a Popup is its own window, so it also shows over the video) -->
+                    <Popup x:Name="PreviewPopup" PlacementTarget="{Binding ElementName=Seek}" Placement="Relative" AllowsTransparency="True" StaysOpen="True" IsHitTestVisible="False" IsOpen="False">
+                        <Border Background="#E6101216" BorderBrush="#55FFFFFF" BorderThickness="1" CornerRadius="8" Padding="6">
+                            <StackPanel Width="256">
+                                <Image x:Name="PreviewImage" Stretch="Uniform" MaxHeight="150" />
+                                <TextBlock x:Name="PreviewTime" Foreground="White" HorizontalAlignment="Center" Margin="0,4,0,0" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Border>
+                    </Popup>
                 </Grid>
                 <Grid Margin="0,2,0,0">
                     <Grid.ColumnDefinitions>

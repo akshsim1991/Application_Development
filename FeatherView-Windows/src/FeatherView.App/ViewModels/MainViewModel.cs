@@ -91,6 +91,7 @@ public sealed class MainViewModel : ObservableObject
         Video.InfoReady += lines => { Info.Clear(); foreach (var (l, v) in lines) Info.Add(new InfoLine(l, v)); };
         Video.ToggleFullscreenRequested += () => IsFullscreen = !IsFullscreen;
         Video.SettingsChanged += () => SaveSettings();
+        Video.PreviewToolRequested += async () => { var f = await EnsureFfmpegAsync(); if (f != null) Video.FfmpegPath = f; else Video.SetSeekPreviews(false); };
         Video.VideoToolsRequested += () => _ = OpenVideoToolsAsync();
         Video.FolderVideosProvider = () => _files.Where(f => f.Kind == MediaKind.Video).ToList();
         Video.PlaylistItemStarted += OnPlaylistItemStarted;
@@ -403,6 +404,28 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ToggleAlwaysOnTopCommand => _topCmd ??= new RelayCommand(() => { Settings.AlwaysOnTop = !Settings.AlwaysOnTop; SaveSettings(); OnPropertyChanged(nameof(AlwaysOnTop)); });
     private RelayCommand? _topCmd;
 
+    // ---- crop editor and the easy keyboard shortcuts ----
+    public void CropPicture()
+    {
+        var f = Current;
+        if (Mode != ViewMode.Photo || f == null || f.Kind != MediaKind.Image) { _dialogs.Info("Crop", "Open a picture first, then press C."); return; }
+        var saved = _dialogs.ShowCrop(f);
+        if (saved != null) { StatusText = "Saved " + Path.GetFileName(saved) + " (the original was not changed)"; Reload(); }
+    }
+
+    public RelayCommand CropCommand => _cropCmd ??= new RelayCommand(CropPicture);
+    public RelayCommand CopyPathCommand => _cpCmd ??= new RelayCommand(CopyPathToClipboard);
+    public RelayCommand PropertiesCommand => _propCmd ??= new RelayCommand(() => ShellVerb("properties"));
+    public RelayCommand KeywordsCommand => _kwCmd ??= new RelayCommand(EditKeywordsForTargets);
+    public RelayCommand BatchRenameCommand => _brCmd ??= new RelayCommand(BatchRenameSelection);
+    public RelayCommand DuplicatesCommand => _dupCmd ??= new RelayCommand(FindDuplicates);
+    public RelayCommand SaveRotatedCopyCommand => _srcCmd ??= new RelayCommand(SaveRotatedCopy);
+    public RelayCommand RateCommand => _rateCmd ??= new RelayCommand(p => { if (p is string s && int.TryParse(s, out var n)) SetRatingForTargets(n); });
+    public RelayCommand BookmarkCommand => _bmCmd ??= new RelayCommand(() => { if (Mode == ViewMode.Video) Video.AddBookmark(); });
+    public RelayCommand CycleFitCommand => _fitCmd ??= new RelayCommand(() => { if (Mode == ViewMode.Video) Video.FitMode = Video.FitMode switch { VideoFit.Fit => VideoFit.Fill, VideoFit.Fill => VideoFit.Stretch, _ => VideoFit.Fit }; });
+    public RelayCommand RemoveBarsCommand => _barCmd ??= new RelayCommand(() => { if (Mode == ViewMode.Video) Video.RemoveBlackBars(); });
+    private RelayCommand? _cropCmd, _cpCmd, _propCmd, _kwCmd, _brCmd, _dupCmd, _srcCmd, _rateCmd, _bmCmd, _fitCmd, _barCmd;
+
     // ---- play from a web address (YouTube, Vimeo, Facebook, Instagram ... through yt-dlp) ----
     public RelayCommand PlayUrlCommand => _urlCmd ??= new RelayCommand(() => _ = PlayUrlAsync());
     private RelayCommand? _urlCmd;
@@ -475,6 +498,7 @@ public sealed class MainViewModel : ObservableObject
         }
         var ffmpeg = await EnsureFfmpegAsync();
         if (ffmpeg == null) return;
+        Video.FfmpegPath ??= ffmpeg;
         var vm = new MergeViewModel(ffmpeg, videos, _log);
         _dialogs.ShowMerge(vm);
         if (vm.Done) Reload();   // the new file appears in the folder
@@ -486,6 +510,7 @@ public sealed class MainViewModel : ObservableObject
         if (file == null) return;
         var ffmpeg = await EnsureFfmpegAsync();
         if (ffmpeg == null) return;
+        Video.FfmpegPath ??= ffmpeg;
         _dialogs.ShowVideoTools(new VideoToolsViewModel(ffmpeg, file, Video.CurrentPosition, Video.CurrentDuration, _log));
         Reload();
     }

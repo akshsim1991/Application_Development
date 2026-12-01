@@ -65,6 +65,27 @@
         <KeyBinding Key="Delete" Command="{Binding DeleteCommand}" />
         <KeyBinding Key="A" Modifiers="Ctrl" Command="{Binding SelectAllCommand}" />
         <KeyBinding Key="F5" Command="{Binding ReloadCommand}" />
+        <KeyBinding Key="C" Command="{Binding CropCommand}" />
+        <KeyBinding Key="E" Command="{Binding ShowInExplorerCommand}" />
+        <KeyBinding Key="C" Modifiers="Ctrl+Shift" Command="{Binding CopyPathCommand}" />
+        <KeyBinding Key="Return" Modifiers="Alt" Command="{Binding PropertiesCommand}" />
+        <KeyBinding Key="F3" Command="{Binding ShowSectionCommand}" CommandParameter="Search" />
+        <KeyBinding Key="K" Modifiers="Ctrl" Command="{Binding KeywordsCommand}" />
+        <KeyBinding Key="F2" Modifiers="Shift" Command="{Binding BatchRenameCommand}" />
+        <KeyBinding Key="D" Modifiers="Ctrl+Shift" Command="{Binding DuplicatesCommand}" />
+        <KeyBinding Key="M" Modifiers="Ctrl" Command="{Binding MergeVideosCommand}" />
+        <KeyBinding Key="S" Modifiers="Ctrl+Shift" Command="{Binding SaveRotatedCopyCommand}" />
+        <KeyBinding Key="N" Command="{Binding NextFileCommand}" />
+        <KeyBinding Key="P" Command="{Binding PrevFileCommand}" />
+        <KeyBinding Key="B" Command="{Binding BookmarkCommand}" />
+        <KeyBinding Key="Z" Command="{Binding CycleFitCommand}" />
+        <KeyBinding Key="Z" Modifiers="Shift" Command="{Binding RemoveBarsCommand}" />
+        <KeyBinding Key="D0" Modifiers="Alt" Command="{Binding RateCommand}" CommandParameter="0" />
+        <KeyBinding Key="D1" Modifiers="Alt" Command="{Binding RateCommand}" CommandParameter="1" />
+        <KeyBinding Key="D2" Modifiers="Alt" Command="{Binding RateCommand}" CommandParameter="2" />
+        <KeyBinding Key="D3" Modifiers="Alt" Command="{Binding RateCommand}" CommandParameter="3" />
+        <KeyBinding Key="D4" Modifiers="Alt" Command="{Binding RateCommand}" CommandParameter="4" />
+        <KeyBinding Key="D5" Modifiers="Alt" Command="{Binding RateCommand}" CommandParameter="5" />
         <KeyBinding Key="F2" Command="{Binding RenameCommand}" />
         <KeyBinding Key="U" Modifiers="Ctrl" Command="{Binding PlayUrlCommand}" />
         <KeyBinding Key="F1" Command="{Binding ShortcutsCommand}" />

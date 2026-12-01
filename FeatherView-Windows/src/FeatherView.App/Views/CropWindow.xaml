@@ -1,0 +1,58 @@
+<Window x:Class="FeatherView.Views.CropWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Crop picture" Width="1100" Height="760" MinWidth="760" MinHeight="520" Background="{DynamicResource BgBrush}" FontFamily="Segoe UI Variable, Segoe UI" FontSize="13"
+        UseLayoutRounding="True" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+    <Window.Resources>
+        <Style TargetType="RadioButton"><Setter Property="Foreground" Value="{DynamicResource TextBrush}" /><Setter Property="Margin" Value="0,3,0,3" /></Style>
+    </Window.Resources>
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Right" Width="230" Margin="16,0,0,0">
+            <TextBlock Text="Crop picture" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock x:Name="FileText" Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,12" />
+            <TextBlock Text="Shape" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,0,0,4" />
+            <StackPanel x:Name="ShapePanel" />
+            <Button Content="Turn the shape (wide / tall)" Style="{StaticResource TextButton}" Click="Swap_Click" HorizontalAlignment="Left" Margin="0,6,0,0" />
+            <TextBlock Text="Turn the picture" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,12,0,4" />
+            <StackPanel Orientation="Horizontal">
+                <Button Content="Left" Style="{StaticResource TextButton}" Click="RotL_Click" Margin="0,0,6,0" />
+                <Button Content="Right" Style="{StaticResource TextButton}" Click="RotR_Click" Margin="0,0,6,0" />
+                <Button Content="Reset crop" Style="{StaticResource TextButton}" Click="Reset_Click" />
+            </StackPanel>
+            <TextBlock x:Name="SizeText" Margin="0,14,0,0" FontWeight="SemiBold" />
+            <TextBlock Text="Drag inside the frame to move it, drag the edges or corners to resize." Foreground="{DynamicResource SubtleTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,12" />
+            <RadioButton x:Name="FmtJpeg" Content="Save as JPEG" IsChecked="True" />
+            <RadioButton x:Name="FmtPng" Content="Save as PNG" />
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,12,0,0" />
+            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                <Button Content="Save a copy" Style="{StaticResource PrimaryButton}" Click="Save_Click" IsDefault="True" Margin="0,0,8,0" />
+                <Button Content="Close" Style="{StaticResource TextButton}" IsCancel="True" Click="Close_Click" />
+            </StackPanel>
+            <TextBlock Text="The original picture is never changed." Foreground="{DynamicResource SubtleTextBrush}" FontSize="12" Margin="0,10,0,0" />
+        </StackPanel>
+        <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="10" ClipToBounds="True">
+            <Grid x:Name="Host" SizeChanged="Host_SizeChanged">
+                <Image x:Name="Pic" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False" />
+                <Canvas x:Name="Overlay" Background="Transparent" MouseLeftButtonDown="Overlay_Down" MouseMove="Overlay_Move" MouseLeftButtonUp="Overlay_Up">
+                    <Rectangle x:Name="DimTop" Fill="#B0000000" IsHitTestVisible="False" />
+                    <Rectangle x:Name="DimBottom" Fill="#B0000000" IsHitTestVisible="False" />
+                    <Rectangle x:Name="DimLeft" Fill="#B0000000" IsHitTestVisible="False" />
+                    <Rectangle x:Name="DimRight" Fill="#B0000000" IsHitTestVisible="False" />
+                    <Rectangle x:Name="Frame" Stroke="White" StrokeThickness="1.5" Fill="Transparent" IsHitTestVisible="False" />
+                    <Line x:Name="V1" Stroke="#99FFFFFF" StrokeThickness="0.7" IsHitTestVisible="False" />
+                    <Line x:Name="V2" Stroke="#99FFFFFF" StrokeThickness="0.7" IsHitTestVisible="False" />
+                    <Line x:Name="H1" Stroke="#99FFFFFF" StrokeThickness="0.7" IsHitTestVisible="False" />
+                    <Line x:Name="H2" Stroke="#99FFFFFF" StrokeThickness="0.7" IsHitTestVisible="False" />
+                    <Rectangle x:Name="HTL" Width="12" Height="12" Fill="White" Stroke="#FF1F6FEB" StrokeThickness="1.5" IsHitTestVisible="False" />
+                    <Rectangle x:Name="HT" Width="12" Height="12" Fill="White" Stroke="#FF1F6FEB" StrokeThickness="1.5" IsHitTestVisible="False" />
+                    <Rectangle x:Name="HTR" Width="12" Height="12" Fill="White" Stroke="#FF1F6FEB" StrokeThickness="1.5" IsHitTestVisible="False" />
+                    <Rectangle x:Name="HL" Width="12" Height="12" Fill="White" Stroke="#FF1F6FEB" StrokeThickness="1.5" IsHitTestVisible="False" />
+                    <Rectangle x:Name="HR" Width="12" Height="12" Fill="White" Stroke="#FF1F6FEB" StrokeThickness="1.5" IsHitTestVisible="False" />
+                    <Rectangle x:Name="HBL" Width="12" Height="12" Fill="White" Stroke="#FF1F6FEB" StrokeThickness="1.5" IsHitTestVisible="False" />
+                    <Rectangle x:Name="HB" Width="12" Height="12" Fill="White" Stroke="#FF1F6FEB" StrokeThickness="1.5" IsHitTestVisible="False" />
+                    <Rectangle x:Name="HBR" Width="12" Height="12" Fill="White" Stroke="#FF1F6FEB" StrokeThickness="1.5" IsHitTestVisible="False" />
+                </Canvas>
+            </Grid>
+        </Border>
+    </DockPanel>
+</Window>

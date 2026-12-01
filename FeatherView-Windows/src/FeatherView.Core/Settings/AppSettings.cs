@@ -76,6 +76,7 @@ public sealed class AppSettings
     public bool VideoLoop { get; set; }
     public FeatherView.Core.Video.RepeatMode VideoRepeat { get; set; } = FeatherView.Core.Video.RepeatMode.Off;   // play once / repeat all / repeat one
     public bool VideoShuffle { get; set; }
+    public bool SeekPreviews { get; set; } = true;          // a picture of the scene follows the mouse on the seek bar (needs ffmpeg)
     public int WebVideoMaxHeight { get; set; } = 1080;      // quality for videos played from web addresses (0 = sound only)
     public int VideoQuality { get; set; } = 1;              // 0 fast, 1 balanced, 2 high quality scaling (extended engine)
     public string AudioEqPreset { get; set; } = "flat";     // equalizer preset (extended engine)

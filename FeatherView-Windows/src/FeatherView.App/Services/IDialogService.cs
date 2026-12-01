@@ -20,6 +20,7 @@ public interface IDialogService
     void ShowMerge(FeatherView.ViewModels.MergeViewModel vm);
     void ShowConvert(FeatherView.ViewModels.ConvertViewModel vm);
     void ShowShortcuts();
+    string? ShowCrop(FeatherView.Core.Media.MediaFile file);
     void ShowVideoTools(FeatherView.ViewModels.VideoToolsViewModel vm);
     void ShowDuplicates(FeatherView.ViewModels.DuplicatesViewModel vm);
     void ShowBatchRename(FeatherView.ViewModels.BatchRenameViewModel vm);

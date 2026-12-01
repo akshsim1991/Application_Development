@@ -54,6 +54,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     public VideoPlayerViewModel(Func<AppSettings> settings, IDialogService dialogs, PlaybackHistory history, string localAppData, ILog log)
     {
         _settings = settings; _dialogs = dialogs; _history = history; _localAppData = localAppData; _log = log;
+        FfmpegPath = FfmpegLocator.Find(AppContext.BaseDirectory, localAppData);
         _timer.Tick += (_, _) => Tick();
         _toast.Tick += (_, _) => { _toast.Stop(); StatusMessage = null; };
         _scrubTimer.Tick += (_, _) =>
@@ -321,6 +322,42 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     public int AdjGamma { get => _adj[3]; set => SetAdj(3, value); }
     public int AdjHue { get => _adj[4]; set => SetAdj(4, value); }
     public void ResetAdjustments() { for (int i = 0; i < 5; i++) SetAdj(i, 0); Deinterlace = false; }
+    // ---- preview pictures on the seek bar ----
+    public string? FfmpegPath { get; set; }
+    public bool SeekPreviewsEnabled => _settings().SeekPreviews;
+    public bool CanPreview => !IsStream && _file != null && FfmpegPath != null && _settings().SeekPreviews;
+    private readonly Dictionary<int, System.Windows.Media.Imaging.BitmapSource> _previewCache = new();
+    private CancellationTokenSource? _previewCts;
+    public event Action? PreviewToolRequested;
+    public void SetSeekPreviews(bool on)
+    {
+        _settings().SeekPreviews = on; OnPropertyChanged(nameof(SeekPreviewsEnabled));
+        if (on && FfmpegPath == null) PreviewToolRequested?.Invoke();        // the main window offers the one-time ffmpeg download
+        Toast(on ? "Seek-bar preview pictures on" : "Seek-bar preview pictures off");
+    }
+
+    /// <summary>The picture of the scene at <paramref name="seconds"/> (a nearby one is reused), or null. Older requests are cancelled when a new one comes.</summary>
+    public async Task<System.Windows.Media.Imaging.BitmapSource?> GetPreviewAsync(double seconds)
+    {
+        if (!CanPreview || _file == null) return null;
+        double step = Math.Max(2, _duration / 150);
+        int bucket = (int)Math.Round(seconds / step);
+        if (_previewCache.TryGetValue(bucket, out var hit)) return hit;
+        _previewCts?.Cancel(); var cts = _previewCts = new CancellationTokenSource();
+        var path = _file.Path; var ff = FfmpegPath!;
+        var bytes = await FramePreview.ExtractAsync(ff, path, bucket * step, 256, cts.Token);
+        if (bytes == null || cts.IsCancellationRequested || _file?.Path != path) return null;
+        try
+        {
+            var bi = new System.Windows.Media.Imaging.BitmapImage();
+            bi.BeginInit(); bi.StreamSource = new MemoryStream(bytes); bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.EndInit(); bi.Freeze();
+            if (_previewCache.Count > 120) _previewCache.Clear();
+            _previewCache[bucket] = bi; return bi;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or IOException) { return null; }
+    }
+    public void CancelPreview() => _previewCts?.Cancel();
+
     public int Quality => _settings().VideoQuality;
     public void SetQuality(int level) { _settings().VideoQuality = level; _engine?.SetQuality(level); OnPropertyChanged(nameof(Quality)); Toast(level == 0 ? "Picture quality: fast" : level == 2 ? "Picture quality: high" : "Picture quality: balanced"); }
     public IReadOnlyList<(string Id, string Label)> AudioDevices => _engine?.AudioDevices ?? Array.Empty<(string, string)>();
@@ -476,7 +513,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     public void Open(MediaFile file, bool forceExtended = false)
     {
         if (!forceExtended) _stream = null;
-        Stop();
+        Stop(); _previewCache.Clear(); _previewCts?.Cancel();
         // a video opened by hand: keep the queue when it belongs to it, otherwise a new queue starts
         if (Playlist.Count > 0) { if (_plFiles.ContainsKey(file.Path)) Playlist.SyncTo(file.Path); else { Playlist.Clear(); _plFiles.Clear(); } }
         PlaylistChanged();

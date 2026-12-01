@@ -1,3 +1,8 @@
+Feather View 2026.12.06
+- Seek-bar preview pictures: hover the seek bar of a video to see the scene at that time (needs ffmpeg, downloaded once on request; switch on or off in the video bar more menu). Without ffmpeg you still see the time
+- Crop editor (key C, right-click > Crop): drag the frame, fixed shapes (1:1, 4:3, 3:2, 16:9...), turn the picture, save a cropped COPY (the original is never changed)
+- Easy keyboard shortcuts: C crop, E show in Explorer, N and P next and previous, B bookmark, Z cycle picture fit, Shift+Z remove black bars, Alt+1 to Alt+5 star rating, Ctrl+K keywords, Shift+F2 batch rename, Ctrl+Shift+D duplicates, Ctrl+M merge videos, Ctrl+U web video, Ctrl+Shift+C copy path, Alt+Enter properties, F3 search. Press F1 for the full list
+
 Feather View 2026.12.05
 - Play from a web address (Ctrl+U, the ... menu, or drop a link on the window): YouTube, Vimeo, Facebook, Instagram, TikTok, X, Dailymotion, Twitch and thousands of other sites, plus direct video links. The video is streamed, not saved. Uses the free open-source yt-dlp, downloaded once on request and checked against its published fingerprint; needs the extended video engine. Quality in Settings > Video. DRM-protected and private videos cannot be played
 - Subtitle download no longer asks users for an API key: the key ships with the app (set by the publisher). Signing in to a free OpenSubtitles account is optional and only raises the daily download limit

@@ -417,7 +417,8 @@ public partial class MainWindow : Window
             menu.Items.Add(Item("Rotate left", () => _vm.RotateLeftCommand.Execute(null), gesture: "L"));
             menu.Items.Add(Item("Rotate right", () => _vm.RotateRightCommand.Execute(null), gesture: "R"));
             menu.Items.Add(Item("Flip horizontally", () => _vm.FlipCommand.Execute(null)));
-            menu.Items.Add(Item("Save a copy with this rotation / flip", () => _vm.SaveRotatedCopy()));
+            menu.Items.Add(Item("Crop...", () => _vm.CropPicture(), gesture: "C"));
+            menu.Items.Add(Item("Save a copy with this rotation / flip", () => _vm.SaveRotatedCopy(), gesture: "Ctrl+Shift+S"));
             menu.Items.Add(Item("Fit to window", () => _vm.FitCommand.Execute(null), gesture: "0"));
             menu.Items.Add(Item("Actual size (100%)", () => _vm.ActualSizeCommand.Execute(null), gesture: "1"));
             menu.Items.Add(new Separator());

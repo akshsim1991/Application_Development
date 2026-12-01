@@ -15,7 +15,7 @@ public partial class VideoPlayerView : UserControl
     public VideoPlayerView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => HookWindowEvents();
+        DataContextChanged += (_, _) => { HookWindowEvents(); HookPreview(); };
         // WPF's Slider marks a click on the TRACK as handled (move-to-point), so a normal "+=" handler never saw it: the thumb jumped
         // and the next timer tick moved it straight back. handledEventsToo makes sure every press is seen.
         Seek.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler((_, e) =>
@@ -57,6 +57,45 @@ public partial class VideoPlayerView : UserControl
             new SubtitleSearchWindow(svm) { Owner = Window.GetWindow(this) }.ShowDialog();
         };
         vm.AdjustRequested += () => new VideoAdjustWindow(vm) { Owner = Window.GetWindow(this) }.Show();
+    }
+
+    // ---- preview picture on the seek bar ----
+    private readonly System.Windows.Threading.DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMilliseconds(130) };
+    private double _previewSeconds, _previewX;
+    private bool _previewHooked;
+
+    private void HookPreview()
+    {
+        if (_previewHooked) return;
+        _previewHooked = true;
+        _previewTimer.Tick += async (_, _) =>
+        {
+            _previewTimer.Stop();
+            if (Vm is not { } vm || !PreviewPopup.IsOpen) return;
+            var img = await vm.GetPreviewAsync(_previewSeconds);
+            if (img != null && PreviewPopup.IsOpen)
+            {
+                PreviewImage.Source = img;
+                PreviewPopup.VerticalOffset = -(Math.Min(150, 256.0 * img.PixelHeight / Math.Max(1, img.PixelWidth)) + 52);     // sits right above the seek bar whatever the picture shape
+            }
+        };
+        Seek.MouseMove += (_, e) =>
+        {
+            if (Vm is not { } vm || vm.Duration <= 0 || Seek.Template.FindName("PART_Track", Seek) is not Track track) return;
+            var p = e.GetPosition(track);
+            var v = track.ValueFromPoint(p);
+            if (double.IsNaN(v) || double.IsInfinity(v)) return;
+            _previewSeconds = Math.Clamp(v, 0, vm.Duration);
+            _previewX = e.GetPosition(Seek).X;
+            PreviewTime.Text = FeatherView.Core.Video.TimeCode.Format(_previewSeconds);
+            PreviewPopup.HorizontalOffset = Math.Clamp(_previewX - 134, -40, Math.Max(0, Seek.ActualWidth - 220));
+            if (!PreviewPopup.IsOpen) { PreviewImage.Source = null; PreviewPopup.IsOpen = true; }
+            if (!vm.CanPreview) { PreviewImage.Source = null; PreviewImage.Visibility = Visibility.Collapsed; PreviewPopup.VerticalOffset = -44; return; }   // only the time (no ffmpeg yet, or previews off)
+            PreviewImage.Visibility = Visibility.Visible;
+            PreviewPopup.VerticalOffset = -(PreviewImage.Source == null ? 60 : 190);
+            _previewTimer.Stop(); _previewTimer.Start();
+        };
+        Seek.MouseLeave += (_, _) => { PreviewPopup.IsOpen = false; _previewTimer.Stop(); Vm?.CancelPreview(); };
     }
 
     private VideoPlayerViewModel? Vm => DataContext as VideoPlayerViewModel;
@@ -195,6 +234,7 @@ public partial class VideoPlayerView : UserControl
             { var l = lvl; quality.Items.Add(Item(label, () => vm.SetQuality(l), check: vm.Quality == l)); }
         menu.Items.Add(quality);
         menu.Items.Add(Item("Video tools: cut a part, extract the sound, make a GIF...", () => vm.RequestVideoTools()));
+        menu.Items.Add(Item("Preview pictures on the seek bar", () => vm.SetSeekPreviews(!vm.SeekPreviewsEnabled), check: vm.SeekPreviewsEnabled));
         var marks = new MenuItem { Header = "Bookmarks" };
         marks.Items.Add(Item("Add bookmark here", () => vm.AddBookmark()));
         var existing = vm.CurrentBookmarks;

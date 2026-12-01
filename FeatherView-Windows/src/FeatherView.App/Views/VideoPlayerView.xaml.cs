@@ -15,6 +15,7 @@ public partial class VideoPlayerView : UserControl
     public VideoPlayerView()
     {
         InitializeComponent();
+        DataContextChanged += (_, _) => HookWindowEvents();
         // WPF's Slider marks a click on the TRACK as handled (move-to-point), so a normal "+=" handler never saw it: the thumb jumped
         // and the next timer tick moved it straight back. handledEventsToo makes sure every press is seen.
         Seek.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler((_, e) =>
@@ -41,6 +42,21 @@ public partial class VideoPlayerView : UserControl
         Seek.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler((_, _) => EndDrag()), true);
         Seek.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => EndDrag()), true);
         Seek.LostMouseCapture += (_, _) => EndDrag();
+    }
+
+    private bool _eventsHooked;
+    private void HookWindowEvents()
+    {
+        if (_eventsHooked || Vm is not { } vm) return;
+        _eventsHooked = true;
+        vm.SubtitleDownloadRequested += () =>
+        {
+            if (vm.CurrentFile is not { } f) return;
+            var svm = new SubtitleSearchViewModel(f, vm.CurrentSettings, vm.SaveSettingsNow, vm.LoadSubtitleFromPath,
+                typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0", Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), vm.Log);
+            new SubtitleSearchWindow(svm) { Owner = Window.GetWindow(this) }.ShowDialog();
+        };
+        vm.AdjustRequested += () => new VideoAdjustWindow(vm) { Owner = Window.GetWindow(this) }.Show();
     }
 
     private VideoPlayerViewModel? Vm => DataContext as VideoPlayerViewModel;
@@ -102,6 +118,8 @@ public partial class VideoPlayerView : UserControl
     {
         if (Vm is not { } vm) return;
         var menu = new ContextMenu();
+        menu.Items.Add(Item("Download subtitles...", () => vm.RequestSubtitleDownload()));
+        menu.Items.Add(new Separator());
         if (!vm.CanSubtitleTracks)
         {
             menu.Items.Add(Item("Subtitles need the extended video engine", () => { }, enabled: false));
@@ -157,6 +175,32 @@ public partial class VideoPlayerView : UserControl
         foreach (var (label, value) in new (string, string?)[] { ("Original", null), ("16:9 (widescreen)", "16:9"), ("16:10", "16:10"), ("4:3", "4:3"), ("21:9 (ultrawide)", "21:9"), ("3:2", "3:2"), ("5:4", "5:4"), ("1:1 (square)", "1:1") })
             { var v = value; aspect.Items.Add(Item(label, () => vm.SetAspect(v), check: vm.AspectRatio == v)); }
         menu.Items.Add(aspect);
+        var zoom = new MenuItem { Header = "Zoom picture" };
+        foreach (var z in new[] { 1.0, 1.25, 1.5, 2.0, 3.0 }) { var f = z; zoom.Items.Add(Item(z == 1 ? "100% (no zoom)" : $"{z * 100:0}%", () => vm.SetZoom(f), check: Math.Abs(vm.Zoom - f) < 0.01)); }
+        menu.Items.Add(zoom);
+        menu.Items.Add(Item("Video adjustments (brightness, contrast, colour, deinterlace)...", () => vm.RequestAdjust(), enabled: vm.CanAdjust));
+        var eq = new MenuItem { Header = "Audio equalizer", IsEnabled = vm.CanEqualize };
+        foreach (var (name, label) in FeatherView.Core.Video.AudioEqualizer.Presets) { var n = name; eq.Items.Add(Item(label, () => vm.EqPreset = n, check: vm.EqPreset == n)); }
+        menu.Items.Add(eq);
+        var marks = new MenuItem { Header = "Bookmarks" };
+        marks.Items.Add(Item("Add bookmark here", () => vm.AddBookmark()));
+        var existing = vm.CurrentBookmarks;
+        if (existing.Count > 0) marks.Items.Add(new Separator());
+        foreach (var b in existing.Take(30)) { var bm = b; marks.Items.Add(Item($"{FeatherView.Core.Video.TimeCode.Format(bm.Time)}  {bm.Name}", () => vm.GoToBookmark(bm))); }
+        if (existing.Count > 0)
+        {
+            var del = new MenuItem { Header = "Remove a bookmark" };
+            foreach (var b in existing.Take(30)) { var bm = b; del.Items.Add(Item(FeatherView.Core.Video.TimeCode.Format(bm.Time), () => vm.RemoveBookmark(bm))); }
+            marks.Items.Add(new Separator()); marks.Items.Add(del); marks.Items.Add(Item("Clear all bookmarks of this video", () => vm.ClearBookmarks()));
+        }
+        menu.Items.Add(marks);
+        var sleep = new MenuItem { Header = vm.SleepMinutes > 0 ? $"Sleep timer ({vm.SleepMinutes} min running)" : "Sleep timer" };
+        foreach (var m in new[] { 0, 15, 30, 45, 60, 90, 120 }) { var min = m; sleep.Items.Add(Item(m == 0 ? "Off" : $"Stop playback in {m} minutes", () => vm.SetSleepTimer(min), check: vm.SleepMinutes == m)); }
+        menu.Items.Add(sleep);
+        var after = new MenuItem { Header = "When playback finishes" };
+        foreach (var (a, label) in new[] { (FeatherView.Core.Video.AfterPlayback.Nothing, "Do nothing"), (FeatherView.Core.Video.AfterPlayback.CloseApp, "Close Feather View"), (FeatherView.Core.Video.AfterPlayback.Sleep, "Put the PC to sleep"), (FeatherView.Core.Video.AfterPlayback.Shutdown, "Shut down the PC (60 s warning)") })
+            { var act = a; after.Items.Add(Item(label, () => vm.SetAfterAction(act), check: vm.AfterAction == act)); }
+        menu.Items.Add(after);
         if (vm.CanChapters)
         {
             var ch = vm.Chapters;

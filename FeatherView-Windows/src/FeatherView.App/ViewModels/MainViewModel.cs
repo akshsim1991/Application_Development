@@ -80,6 +80,7 @@ public sealed class MainViewModel : ObservableObject
         Tabs = new TabsViewModel(this, dialogs);
         Video.InfoReady += lines => { Info.Clear(); foreach (var (l, v) in lines) Info.Add(new InfoLine(l, v)); };
         Video.ToggleFullscreenRequested += () => IsFullscreen = !IsFullscreen;
+        Video.SettingsChanged += () => SaveSettings();
         Video.FolderVideosProvider = () => _files.Where(f => f.Kind == MediaKind.Video).ToList();
         Video.PlaylistItemStarted += OnPlaylistItemStarted;
         Video.PropertyChanged += (_, e) =>
@@ -204,6 +205,11 @@ public sealed class MainViewModel : ObservableObject
     public string SelectedCountText => CheckedCount > 0 ? $"{CheckedCount} selected" : Gallery.SelectedIndex >= 0 && _files.Count > 0 ? "1 selected" : "0 selected";
     public int CheckedCount => Gallery.Items.Count(i => i.IsChecked);
     public bool HasChecked => CheckedCount > 0;
+
+    // ---- always on top (like MPC-HC) ----
+    public bool AlwaysOnTop => Settings.AlwaysOnTop;
+    public RelayCommand ToggleAlwaysOnTopCommand => _topCmd ??= new RelayCommand(() => { Settings.AlwaysOnTop = !Settings.AlwaysOnTop; SaveSettings(); OnPropertyChanged(nameof(AlwaysOnTop)); });
+    private RelayCommand? _topCmd;
 
     // ---- merge videos into one file (needs ffmpeg, downloaded once on request) ----
     private static readonly System.Net.Http.HttpClient ToolsHttp = new() { Timeout = TimeSpan.FromMinutes(15) };

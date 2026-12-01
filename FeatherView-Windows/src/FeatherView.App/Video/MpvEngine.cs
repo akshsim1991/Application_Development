@@ -30,7 +30,7 @@ public sealed class MpvEngine : IVideoEngine
     public string Name => "libmpv (extended engine)";
     public VideoCaps Capabilities => VideoCaps.ExactSeek | VideoCaps.FrameStep | VideoCaps.AbLoop | VideoCaps.SubtitleTracks | VideoCaps.AudioTracks | VideoCaps.Chapters |
         VideoCaps.Screenshot | VideoCaps.ExternalSubtitles | VideoCaps.ExternalAudio | VideoCaps.Delays | VideoCaps.DetailedInfo | VideoCaps.SubtitleStyle |
-        VideoCaps.Rotation | VideoCaps.Aspect | VideoCaps.Amplify | VideoCaps.Loudness;
+        VideoCaps.Rotation | VideoCaps.Aspect | VideoCaps.Amplify | VideoCaps.Loudness | VideoCaps.VideoAdjust | VideoCaps.Equalizer;
     public FrameworkElement Surface => _host;
 
     public event Action? Opened, Ended, SurfaceClicked, SurfaceDoubleClicked, SurfaceContextRequested;
@@ -112,10 +112,15 @@ public sealed class MpvEngine : IVideoEngine
         set
         {
             _boost = value;
-            // dynaudnorm lifts quiet passages and evens out loud ones; acompressor + makeup adds extra headroom for very quiet films
-            _player?.SetString("af", value ? "lavfi=[dynaudnorm=f=200:g=21:p=0.95:m=30:s=12,acompressor=threshold=0.06:ratio=6:attack=10:release=200:makeup=4]" : "");
+            ApplyAudioFilters();    // dynaudnorm lifts quiet passages and evens out loud ones; acompressor + makeup adds headroom for very quiet films
         }
     }
+    private string? _eq;
+    private void ApplyAudioFilters() => _player?.SetString("af", FeatherView.Core.Video.AudioEqualizer.BuildAf(_boost, _eq));
+    public void SetEqualizer(string? preset) { _eq = preset; ApplyAudioFilters(); }
+    public void SetAdjust(string name, int value) => _player?.SetString(name, Math.Clamp(value, -100, 100).ToString(CultureInfo.InvariantCulture));
+    public void SetDeinterlace(bool on) => _player?.SetBool("deinterlace", on);
+    public void SetZoom(double factor) => _player?.SetString("video-zoom", Math.Log2(Math.Clamp(factor, 1, 4)).ToString("0.####", CultureInfo.InvariantCulture));
     public bool Muted { get => _player?.GetBool("mute") ?? false; set => _player?.SetBool("mute", value); }
     public double Speed { get => _player?.GetDouble("speed") ?? 1; set => _player?.SetDouble("speed", Math.Clamp(value, 0.25, 4)); }
     public bool Loop { get => _loop; set { _loop = value; _player?.SetString("loop-file", value ? "inf" : "no"); } }

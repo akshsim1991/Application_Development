@@ -7,7 +7,7 @@ namespace FeatherView.Video;
 public enum VideoCaps
 {
     None = 0, ExactSeek = 1, FrameStep = 2, AbLoop = 4, SubtitleTracks = 8, AudioTracks = 16, Chapters = 32, Screenshot = 64,
-    ExternalSubtitles = 128, ExternalAudio = 256, Delays = 512, DetailedInfo = 1024, SubtitleStyle = 2048, Rotation = 4096, Aspect = 8192, Amplify = 16384, Loudness = 32768,
+    ExternalSubtitles = 128, ExternalAudio = 256, Delays = 512, DetailedInfo = 1024, SubtitleStyle = 2048, Rotation = 4096, Aspect = 8192, Amplify = 16384, Loudness = 32768, VideoAdjust = 65536, Equalizer = 131072,
 }
 
 public sealed record TrackInfo(int Id, string Label, bool Selected);
@@ -67,6 +67,11 @@ public interface IVideoEngine : IDisposable
 
     void SetRotation(int degrees);     // 0/90/180/270, display only
     void SetFit(FeatherView.Core.Video.VideoFit fit);   // fit (black bars), fill (crop), stretch
+    void SetZoom(double factor);                         // 1 = none; picture zoom
+    void SetAdjust(string name, int value);              // brightness, contrast, saturation, gamma, hue (-100..100) - extended engine
+    void SetDeinterlace(bool on);                        // extended engine
+    void SetEqualizer(string? preset);                   // audio equalizer preset name or null - extended engine
+    void _unused_();   // fit (black bars), fill (crop), stretch
     void SetAspect(string? ratio);     // "16:9", "4:3" or null for the original
     string? SaveScreenshot(string path);
     IReadOnlyList<(string Label, string Value)> GetInfo();

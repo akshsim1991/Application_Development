@@ -1,0 +1,57 @@
+<Window x:Class="FeatherView.Views.SubtitleSearchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Download subtitles" Width="680" Height="640" MinWidth="560" MinHeight="520" Background="{DynamicResource BgBrush}" FontFamily="Segoe UI Variable, Segoe UI" FontSize="13"
+        UseLayoutRounding="True" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="22,18,22,16">
+        <TextBlock DockPanel.Dock="Top" Text="Download subtitles" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock DockPanel.Dock="Top" Text="{Binding VideoName}" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,2,0,10" TextTrimming="CharacterEllipsis" />
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,0,0,10" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Download and use" Style="{StaticResource PrimaryButton}" Command="{Binding DownloadCommand}" IsEnabled="{Binding CanAct}" Margin="0,0,8,0" />
+                <Button Content="Close" Style="{StaticResource TextButton}" IsCancel="True" Click="Close_Click" />
+            </StackPanel>
+        </StackPanel>
+        <Expander DockPanel.Dock="Top" Header="OpenSubtitles account (free; needed once)" IsExpanded="{Binding NeedsAccount, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8">
+            <StackPanel Margin="0,8,0,0">
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,0,0,8"
+                           Text="Subtitles come from opensubtitles.com. Create a free account there, then create an API consumer in your account (opensubtitles.com/consumers) to get an API key. Only the file name, a file fingerprint and the language are sent; the video never leaves your PC. Your password is stored protected for your Windows user." />
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="110" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                    <TextBlock Text="API key" VerticalAlignment="Center" Margin="0,3" /><TextBox Grid.Column="1" Text="{Binding ApiKey, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,3" />
+                    <TextBlock Grid.Row="1" Text="User name" VerticalAlignment="Center" Margin="0,3" /><TextBox Grid.Row="1" Grid.Column="1" Text="{Binding User, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" Margin="0,3" />
+                    <TextBlock Grid.Row="2" Text="Password" VerticalAlignment="Center" Margin="0,3" /><PasswordBox x:Name="PasswordBox" Grid.Row="2" Grid.Column="1" Padding="6,4" Margin="0,3" PasswordChanged="Password_Changed" />
+                </Grid>
+            </StackPanel>
+        </Expander>
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="110" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Padding="8,6" ToolTip="Search text (the movie or show name)" />
+            <TextBox Grid.Column="1" Text="{Binding Languages, UpdateSourceTrigger=PropertyChanged}" Padding="8,6" Margin="8,0,0,0" ToolTip="Language codes, for example en or en,fr" />
+            <Button Grid.Column="2" Content="Search" Style="{StaticResource PrimaryButton}" Command="{Binding SearchCommand}" IsEnabled="{Binding CanAct}" IsDefault="True" Margin="8,0,0,0" />
+        </Grid>
+        <ListBox ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="{DynamicResource SurfaceBrush}" BorderThickness="0" Foreground="{DynamicResource TextBrush}" MouseDoubleClick="List_DoubleClick">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="4,4">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource SubtleTextBrush}"><Run Text="{Binding Language, Mode=OneWay}" /> · <Run Text="{Binding Downloads, Mode=OneWay}" /> downloads</TextBlock>
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding Release}" Foreground="{DynamicResource SubtleTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        <TextBlock FontSize="12" Foreground="{DynamicResource AccentBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Setter Property="Visibility" Value="Collapsed" /><Setter Property="Text" Value="Matches this exact video file" />
+                                    <Style.Triggers><DataTrigger Binding="{Binding HashMatch}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</Window>

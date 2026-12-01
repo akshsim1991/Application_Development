@@ -182,6 +182,12 @@ public sealed class MediaFoundationEngine : IVideoEngine
     // ---- display transforms ----
     public void SetRotation(int degrees) { _rotation = ((degrees % 360) + 360) % 360; ApplyTransform(); }
 
+    private double _zoom = 1;
+    public void SetZoom(double factor) { _zoom = Math.Clamp(factor, 1, 4); if (_zoom > 1) _surface.ClipToBounds = true; ApplyTransform(); }
+    public void SetAdjust(string name, int value) { }          // not available in the built-in player
+    public void SetDeinterlace(bool on) { }
+    public void SetEqualizer(string? preset) { }
+
     public void SetFit(FeatherView.Core.Video.VideoFit fit)
     {
         _me.Stretch = fit switch { FeatherView.Core.Video.VideoFit.Fill => Stretch.UniformToFill, FeatherView.Core.Video.VideoFit.Stretch => Stretch.Fill, _ => Stretch.Uniform };
@@ -208,6 +214,7 @@ public sealed class MediaFoundationEngine : IVideoEngine
             double natural = (double)_me.NaturalVideoWidth / _me.NaturalVideoHeight;
             group.Children.Add(new ScaleTransform(target / natural, 1));
         }
+        if (_zoom > 1) group.Children.Add(new ScaleTransform(_zoom, _zoom));
         if (_rotation != 0) group.Children.Add(new RotateTransform(_rotation));
         _me.LayoutTransform = group.Children.Count == 0 ? Transform.Identity : group;
     }

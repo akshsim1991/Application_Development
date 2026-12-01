@@ -305,6 +305,98 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
 
     public void SelectAudio(int id) { _engine?.SelectAudio(id); }
     public void SelectSubtitle(int? id) { _engine?.SelectSubtitle(id); }
+    // ---- picture zoom, adjustments, deinterlace, audio equalizer ----
+    private double _zoom = 1;
+    public double Zoom => _zoom;
+    public void SetZoom(double factor) { _zoom = Math.Clamp(factor, 1, 4); _engine?.SetZoom(_zoom); OnPropertyChanged(nameof(Zoom)); Toast(_zoom <= 1 ? "Zoom: 100%" : $"Zoom: {_zoom * 100:0}%"); }
+
+    private readonly int[] _adj = new int[5];     // brightness, contrast, saturation, gamma, hue
+    private static readonly string[] AdjNames = { "brightness", "contrast", "saturation", "gamma", "hue" };
+    private void SetAdj(int i, int v) { v = Math.Clamp(v, -100, 100); if (_adj[i] == v) return; _adj[i] = v; _engine?.SetAdjust(AdjNames[i], v); OnPropertyChanged("Adj" + char.ToUpper(AdjNames[i][0]) + AdjNames[i][1..]); }
+    public int AdjBrightness { get => _adj[0]; set => SetAdj(0, value); }
+    public int AdjContrast { get => _adj[1]; set => SetAdj(1, value); }
+    public int AdjSaturation { get => _adj[2]; set => SetAdj(2, value); }
+    public int AdjGamma { get => _adj[3]; set => SetAdj(3, value); }
+    public int AdjHue { get => _adj[4]; set => SetAdj(4, value); }
+    public void ResetAdjustments() { for (int i = 0; i < 5; i++) SetAdj(i, 0); Deinterlace = false; }
+    private bool _deint;
+    public bool Deinterlace { get => _deint; set { if (Set(ref _deint, value)) _engine?.SetDeinterlace(value); } }
+    public bool CanAdjust => Has(VideoCaps.VideoAdjust);
+    public bool CanEqualize => Has(VideoCaps.Equalizer);
+    public string EqPreset { get => _settings().AudioEqPreset; set { _settings().AudioEqPreset = value; _engine?.SetEqualizer(value == "flat" ? null : value); OnPropertyChanged(nameof(EqPreset)); Toast("Equalizer: " + (AudioEqualizer.Presets.FirstOrDefault(p => p.Name == value).Label ?? value)); } }
+    private void ApplyLookToEngine(IVideoEngine e)
+    {
+        e.SetZoom(_zoom); e.SetDeinterlace(_deint);
+        for (int i = 0; i < 5; i++) e.SetAdjust(AdjNames[i], _adj[i]);
+        e.SetEqualizer(_settings().AudioEqPreset == "flat" ? null : _settings().AudioEqPreset);
+    }
+
+    // ---- sleep timer and "after playback" actions (like MPC-HC / VLC) ----
+    private readonly DispatcherTimer _sleepTimer = new();
+    private DateTime _sleepAt;
+    public int SleepMinutes { get; private set; }
+    public AfterPlayback AfterAction { get; private set; } = AfterPlayback.Nothing;
+    public void SetSleepTimer(int minutes)
+    {
+        _sleepTimer.Stop(); SleepMinutes = minutes; OnPropertyChanged(nameof(SleepMinutes));
+        if (minutes <= 0) { Toast("Sleep timer off"); return; }
+        _sleepAt = DateTime.UtcNow.AddMinutes(minutes);
+        _sleepTimer.Interval = TimeSpan.FromSeconds(5);
+        _sleepTimer.Tick -= SleepTick; _sleepTimer.Tick += SleepTick; _sleepTimer.Start();
+        Toast($"Sleep timer: playback stops in {minutes} minutes");
+    }
+    private void SleepTick(object? s, EventArgs e)
+    {
+        if (DateTime.UtcNow < _sleepAt) return;
+        _sleepTimer.Stop(); SleepMinutes = 0; OnPropertyChanged(nameof(SleepMinutes));
+        Pause(); RunAfterAction();
+    }
+    public void SetAfterAction(AfterPlayback a) { AfterAction = a; OnPropertyChanged(nameof(AfterAction)); Toast(a switch { AfterPlayback.CloseApp => "When playback finishes: close Feather View", AfterPlayback.Sleep => "When playback finishes: put the PC to sleep", AfterPlayback.Shutdown => "When playback finishes: shut down the PC", _ => "When playback finishes: do nothing" }); }
+
+    private void RunAfterAction()
+    {
+        var a = AfterAction; AfterAction = AfterPlayback.Nothing; OnPropertyChanged(nameof(AfterAction));
+        try
+        {
+            switch (a)
+            {
+                case AfterPlayback.CloseApp: System.Windows.Application.Current.Shutdown(); break;
+                case AfterPlayback.Sleep: System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0") { UseShellExecute = false, CreateNoWindow = true }); break;
+                case AfterPlayback.Shutdown:
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", "/s /t 60 /c \"Feather View: playback finished\"") { UseShellExecute = false, CreateNoWindow = true });
+                    if (_dialogs.Confirm("Playback finished", "This PC will shut down in 60 seconds. Press the button to cancel the shutdown.", "Cancel shutdown"))
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", "/a") { UseShellExecute = false, CreateNoWindow = true });
+                    break;
+            }
+        }
+        catch (Exception ex) { _log.Warn($"After-playback action failed ({ex.GetType().Name})."); }
+    }
+
+    // ---- bookmarks ----
+    private BookmarkStore? _bookmarks;
+    private BookmarkStore Bookmarks => _bookmarks ??= new BookmarkStore(System.IO.Path.Combine(_localAppData, "FeatherView", "bookmarks.json"), _log);
+    public IReadOnlyList<Bookmark> CurrentBookmarks => _key == null ? Array.Empty<Bookmark>() : Bookmarks.For(_key);
+    public void AddBookmark() { if (_key == null || _engine == null) return; var t = _engine.Position; Bookmarks.Add(_key, t); Toast("Bookmark added at " + TimeCode.Format(t)); }
+    public void RemoveBookmark(Bookmark b) { if (_key != null) Bookmarks.Remove(_key, b); }
+    public void ClearBookmarks() { if (_key != null) { Bookmarks.Clear(_key); Toast("Bookmarks cleared"); } }
+    public void GoToBookmark(Bookmark b)
+    {
+        if (_engine == null) return;
+        var t = Math.Clamp(b.Time, 0, Math.Max(0, _engine.Duration));
+        _engine.Seek(t, exact: Has(VideoCaps.ExactSeek)); Position = t; HoldPosition(t);
+    }
+
+    // ---- subtitle download window / video adjustments window (opened by the view) ----
+    public event Action? SubtitleDownloadRequested, AdjustRequested;
+    public void RequestSubtitleDownload() { if (_file != null) SubtitleDownloadRequested?.Invoke(); }
+    public void RequestAdjust() => AdjustRequested?.Invoke();
+    public MediaFile? CurrentFile => _file;
+    public ILog Log => _log;
+    public AppSettings CurrentSettings => _settings();
+    public void SaveSettingsNow() => SettingsChanged?.Invoke();
+    public event Action? SettingsChanged;
+    public void LoadSubtitleFromPath(string path) { if (_engine == null) return; _engine.AddExternalSubtitle(path); Toast("Subtitles loaded: " + System.IO.Path.GetFileName(path)); InfoReady?.Invoke(_engine.GetInfo()); }
+
     private string? _aspect;
     public string? AspectRatio => _aspect;
     public void SetAspect(string? ratio) { _aspect = ratio; _engine?.SetAspect(ratio); OnPropertyChanged(nameof(AspectRatio)); Toast(ratio == null ? "Aspect ratio: original" : "Aspect ratio " + ratio); }
@@ -340,7 +432,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         if (Playlist.Count > 0) { if (_plFiles.ContainsKey(file.Path)) Playlist.SyncTo(file.Path); else { Playlist.Clear(); _plFiles.Clear(); } }
         PlaylistChanged();
         _file = file; _key = PlaybackHistory.MakeKey(file.Path, file.Length, file.LastWriteUtc);
-        _triedFallback = false; _aspect = null; _abA = _abB = null; _rotation = 0; _speedIndex = 3;
+        _triedFallback = false; _aspect = null; _zoom = 1; _abA = _abB = null; _rotation = 0; _speedIndex = 3;
         OnPropertyChanged(nameof(HasMedia)); OnPropertyChanged(nameof(AbText)); OnPropertyChanged(nameof(SpeedText)); RaiseCommands();
         Position = 0; Duration = 0; IsPlaying = false; Notice = null; NoticeCanInstall = false;
         StartWith(ChooseEngine(preferMpv: null));
@@ -387,7 +479,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         _boost = s.VideoLoudnessBoost && engine.Capabilities.HasFlag(VideoCaps.Loudness); engine.LoudnessBoost = _boost;
         OnPropertyChanged(nameof(LoudnessEnabled)); OnPropertyChanged(nameof(LoudnessText)); engine.Loop = _loop; engine.Speed = 1;
         engine.ApplySettings(s);
-        engine.SetFit(s.VideoFit); engine.SetAspect(_aspect);
+        engine.SetFit(s.VideoFit); engine.SetAspect(_aspect); ApplyLookToEngine(engine);
         OnPropertyChanged(nameof(Volume)); OnPropertyChanged(nameof(VolumeMax)); OnPropertyChanged(nameof(IsMuted)); OnPropertyChanged(nameof(LoopEnabled)); OnPropertyChanged(nameof(EngineName));
         RaiseCaps();
         double start = s.VideoResume && _key != null ? _history.ResumePosition(_key) ?? 0 : 0;
@@ -440,9 +532,10 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
             // series: the next video starts by itself (Repeat One is handled by the engine itself; the end of the list stops or wraps)
             var next = Playlist.Next(auto: true);
             if (next != null) PlayPath(next);
-            else Toast("Playlist finished");
+            else { Toast("Playlist finished"); RunAfterAction(); }
         }
         else if (Playlist.Repeat == RepeatMode.All && _engine != null) { _engine.Seek(0, exact: false); _engine.Play(); IsPlaying = _engine.IsPlaying; }   // a single video with "repeat all" simply repeats
+        else RunAfterAction();
     }
 
     private void OnFailed(string message)
@@ -471,7 +564,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     private void RaiseCaps()
     {
         foreach (var n in new[] { nameof(CanFrameStep), nameof(CanAbLoop), nameof(CanScreenshot), nameof(CanExternalSubtitles), nameof(CanExternalAudio), nameof(CanChapters),
-                                  nameof(CanSubtitleTracks), nameof(CanAudioTracks), nameof(CanDelays), nameof(CanAspect), nameof(CanRotate), nameof(EngineName) })
+                                  nameof(CanSubtitleTracks), nameof(CanAudioTracks), nameof(CanDelays), nameof(CanAspect), nameof(CanRotate), nameof(CanAdjust), nameof(CanEqualize), nameof(EngineName) })
             OnPropertyChanged(n);
         RaiseCommands();
     }

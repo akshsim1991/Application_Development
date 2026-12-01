@@ -114,6 +114,8 @@ public partial class MainWindow : Window
         };
         vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.ShowInfo) && vm.ShowInfo && ActualWidth < 1250) _autoHidInfo = false; };   // the user opened it on purpose
         vm.Video.ContextMenuRequested += () => Dispatcher.BeginInvoke(new Action(ShowFileMenu));   // right click on a video (either engine)
+        Topmost = vm.Settings.AlwaysOnTop;
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.AlwaysOnTop)) Topmost = vm.AlwaysOnTop; };
         FilmList.PreviewMouseLeftButtonUp += (_, _) => _filmDragItem = null;
         FilmList.PreviewMouseWheel += (_, e) =>
         {
@@ -409,6 +411,9 @@ public partial class MainWindow : Window
             menu.Items.Add(Item("Full screen", () => _vm.ToggleFullscreenCommand.Execute(null), gesture: "F11"));
             menu.Items.Add(Item("Save screenshot of this frame", () => _vm.Video.ScreenshotCommand.Execute(null), gesture: "Ctrl+S", enabled: _vm.Video.CanScreenshot));
             foreach (var m in AspectMenuItems(true)) menu.Items.Add(m);
+            menu.Items.Add(Item("Download subtitles...", () => _vm.Video.RequestSubtitleDownload()));
+            menu.Items.Add(Item("Video adjustments...", () => _vm.Video.RequestAdjust(), enabled: _vm.Video.CanAdjust));
+            menu.Items.Add(Item("Add bookmark here", () => _vm.Video.AddBookmark()));
             menu.Items.Add(new Separator());
         }
         int vids = _vm.TargetVideoCount;
@@ -486,6 +491,7 @@ public partial class MainWindow : Window
         foreach (var (mode, label) in new[] { (GroupMode.None, "None"), (GroupMode.Folder, "Folder"), (GroupMode.Type, "File type"), (GroupMode.Year, "Date: year"), (GroupMode.Month, "Date: month"), (GroupMode.Day, "Date: day"), (GroupMode.Size, "File size") })
         { var m = mode; group.Items.Add(Item(label, () => _vm.SetGroup(m), check: _vm.Settings.GroupBy == m)); }
         menu.Items.Add(group);
+        menu.Items.Add(Item("Always on top", () => _vm.ToggleAlwaysOnTopCommand.Execute(null), check: _vm.AlwaysOnTop));
         menu.Items.Add(Item("Include subfolders", () => _vm.ToggleSubfoldersCommand.Execute(null), check: _vm.IncludeSubfolders));
         menu.Items.Add(Item("Sidebar", () => _vm.ToggleSidebarCommand.Execute(null), check: _vm.ShowSidebar, gesture: "Ctrl+B"));
         menu.Items.Add(Item("Thumbnail strip", () => _vm.ToggleFilmstripCommand.Execute(null), check: _vm.Settings.ShowFilmstrip, gesture: "T"));

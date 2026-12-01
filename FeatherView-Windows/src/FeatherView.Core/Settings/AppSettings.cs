@@ -72,6 +72,13 @@ public sealed class AppSettings
     public bool VideoLoop { get; set; }
     public FeatherView.Core.Video.RepeatMode VideoRepeat { get; set; } = FeatherView.Core.Video.RepeatMode.Off;   // play once / repeat all / repeat one
     public bool VideoShuffle { get; set; }
+    public string AudioEqPreset { get; set; } = "flat";     // equalizer preset (extended engine)
+    public bool AlwaysOnTop { get; set; }                   // keep the window above other windows
+    // subtitle download (OpenSubtitles): the user's own free API key and account
+    public string OpenSubtitlesApiKey { get; set; } = "";
+    public string OpenSubtitlesUser { get; set; } = "";
+    public string OpenSubtitlesPasswordProtected { get; set; } = "";   // Windows-protected (DPAPI), never plain text
+    public string SubtitleDownloadLanguages { get; set; } = "en";
     public FeatherView.Core.Video.VideoFit VideoFit { get; set; } = FeatherView.Core.Video.VideoFit.Fit;   // fit / crop to fill / stretch
     public int FullscreenControlsHideSeconds { get; set; } = 5;     // full screen: controls appear on mouse movement and hide again after this long
     public bool KeepVideoPlayingAcrossTabs { get; set; } = true;   // a video keeps playing (sound) when another tab is shown
@@ -123,6 +130,8 @@ public sealed class AppSettings
         if (!Enum.IsDefined(Sort)) Sort = SortMode.Name;
         if (!Enum.IsDefined(GroupBy)) GroupBy = GroupMode.None;
         FilmstripHeight = Math.Clamp(FilmstripHeight, 70, 240);
+        OpenSubtitlesApiKey ??= ""; OpenSubtitlesUser ??= ""; OpenSubtitlesPasswordProtected ??= ""; AudioEqPreset ??= "flat";
+        if (string.IsNullOrWhiteSpace(SubtitleDownloadLanguages)) SubtitleDownloadLanguages = "en";
         DetailsWidth = Math.Clamp(DetailsWidth, 240, 640);
         if (!(WindowWidth >= 400)) WindowWidth = 1100;
         if (!(WindowHeight >= 300)) WindowHeight = 720;

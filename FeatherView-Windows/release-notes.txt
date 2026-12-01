@@ -1,3 +1,8 @@
+Feather View 2.1.28
+- Seeking a video with the cursor keys no longer pops up the controls in full screen; they appear only when you move the mouse
+- Right-click menu: Rename (F2), Copy to a folder, Move to a folder (with a confirmation), Resize / convert pictures (smaller or converted copies of one or many pictures, camera data and GPS removed), Open with another app, Edit in the default editor, Properties
+- Keyboard shortcuts window (F1, also in the ... menu)
+
 Feather View 2.1.27
 - Build fix (same features as 2.1.25 and 2.1.26: subtitle download, player tools, single window with tabs)
 

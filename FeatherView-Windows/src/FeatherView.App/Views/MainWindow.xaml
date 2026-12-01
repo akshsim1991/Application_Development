@@ -65,6 +65,8 @@
         <KeyBinding Key="Delete" Command="{Binding DeleteCommand}" />
         <KeyBinding Key="A" Modifiers="Ctrl" Command="{Binding SelectAllCommand}" />
         <KeyBinding Key="F5" Command="{Binding ReloadCommand}" />
+        <KeyBinding Key="F2" Command="{Binding RenameCommand}" />
+        <KeyBinding Key="F1" Command="{Binding ShortcutsCommand}" />
         <KeyBinding Key="O" Modifiers="Ctrl" Command="{Binding OpenFileCommand}" />
         <KeyBinding Key="O" Modifiers="Ctrl+Shift" Command="{Binding OpenFolderCommand}" />
         <KeyBinding Key="C" Modifiers="Ctrl" Command="{Binding CopyCommand}" />

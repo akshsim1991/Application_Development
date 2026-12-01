@@ -206,6 +206,84 @@ public sealed class MainViewModel : ObservableObject
     public int CheckedCount => Gallery.Items.Count(i => i.IsChecked);
     public bool HasChecked => CheckedCount > 0;
 
+    // ---- file actions: rename, copy / move to a folder, shell verbs, resize / convert ----
+    private List<MediaFile> TargetFiles()
+    {
+        var ticked = Gallery.Items.Where(i => i.IsChecked).Select(i => i.File).ToList();
+        if (ticked.Count > 0) return ticked;
+        return TargetFile != null ? new List<MediaFile> { TargetFile } : new List<MediaFile>();
+    }
+    public int TargetFileCount => TargetFiles().Count;
+    public int TargetImageCount => TargetFiles().Count(f => f.Kind == MediaKind.Image);
+
+    public RelayCommand RenameCommand => _renCmd ??= new RelayCommand(RenameTarget);
+    private RelayCommand? _renCmd;
+    public RelayCommand ShortcutsCommand => _scCmd ??= new RelayCommand(() => _dialogs.ShowShortcuts());
+    private RelayCommand? _scCmd;
+
+    private void RenameTarget()
+    {
+        var f = TargetFile;
+        if (f == null) return;
+        var input = _dialogs.Prompt("Rename", "New file name (the file stays in the same folder):", f.Name);
+        if (string.IsNullOrWhiteSpace(input) || input == f.Name) return;
+        input = input.Trim();
+        if (input.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { _dialogs.Error("Rename", "A file name cannot contain \\ / : * ? \" < > |"); return; }
+        if (string.IsNullOrEmpty(Path.GetExtension(input))) input += Path.GetExtension(f.Name);      // keep the extension when it was left out
+        var dest = Path.Combine(Path.GetDirectoryName(f.Path) ?? "", input);
+        if (File.Exists(dest) && !dest.Equals(f.Path, StringComparison.OrdinalIgnoreCase)) { _dialogs.Error("Rename", "A file with that name already exists in this folder."); return; }
+        try
+        {
+            if (Mode == ViewMode.Video && Video.IsCurrent(f)) Video.Stop();
+            StopGif();
+            File.Move(f.Path, dest);
+            if (!string.IsNullOrEmpty(_folderPath)) LoadFolder(_folderPath, dest, gallery: IsGallery);
+            StatusText = "Renamed to " + input;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.Warn($"Rename failed ({ex.GetType().Name})."); _dialogs.Error("Rename", "The file could not be renamed. It may be in use or protected."); }
+    }
+
+    /// <summary>Copies (or, after a confirmation, moves) the selected files to a folder the user picks. Name clashes get "(2)" instead of overwriting.</summary>
+    public void CopyMoveSelection(bool move)
+    {
+        var files = TargetFiles();
+        if (files.Count == 0) return;
+        var folder = _dialogs.PickFolder();
+        if (string.IsNullOrEmpty(folder)) return;
+        if (move && !_dialogs.Confirm("Move files", $"Move {files.Count} file{(files.Count == 1 ? "" : "s")} to\n{folder}?\n\nThe originals will no longer be in this folder.", "Move")) return;
+        int done = 0, failed = 0;
+        if (move && files.Any(f => Mode != ViewMode.Gallery && Current?.Path == f.Path)) { StopGif(); Video.Stop(); }
+        foreach (var f in files)
+        {
+            try
+            {
+                var dest = ImageExport.UniquePath(folder, Path.GetFileNameWithoutExtension(f.Name), Path.GetExtension(f.Name));
+                if (move) File.Move(f.Path, dest); else File.Copy(f.Path, dest);
+                done++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed++; _log.Warn($"File {(move ? "move" : "copy")} failed ({ex.GetType().Name})."); }
+        }
+        if (move && done > 0) Reload();
+        StatusText = $"{(move ? "Moved" : "Copied")} {done} file{(done == 1 ? "" : "s")} to {folder}" + (failed > 0 ? $" ({failed} failed)" : "");
+        if (failed > 0) _dialogs.Error(move ? "Move" : "Copy", $"{failed} file(s) could not be {(move ? "moved" : "copied")}.");
+    }
+
+    /// <summary>Windows shell verbs: "openas" (Open with...), "edit" (the default editor) and "properties".</summary>
+    public void ShellVerb(string verb)
+    {
+        var f = TargetFile;
+        if (f == null || !File.Exists(f.Path)) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(f.Path) { UseShellExecute = true, Verb = verb }); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { _dialogs.Info("Feather View", verb == "edit" ? "Windows has no editor set for this kind of file." : "Windows could not do that for this file."); }
+    }
+
+    public void ResizeConvertSelection()
+    {
+        var images = TargetFiles().Where(f => f.Kind == MediaKind.Image).ToList();
+        if (images.Count == 0) { _dialogs.Info("Resize / convert", "Select one or more pictures first."); return; }
+        _dialogs.ShowConvert(new ConvertViewModel(images, _dialogs, _log));
+    }
+
     // ---- always on top (like MPC-HC) ----
     public bool AlwaysOnTop => Settings.AlwaysOnTop;
     public RelayCommand ToggleAlwaysOnTopCommand => _topCmd ??= new RelayCommand(() => { Settings.AlwaysOnTop = !Settings.AlwaysOnTop; SaveSettings(); OnPropertyChanged(nameof(AlwaysOnTop)); });

@@ -89,7 +89,6 @@ public partial class MainWindow : Window
             _savedBindings = null;
         };
 
-        PreviewKeyDown += (_, _) => vm.Video.RegisterActivity();
         // Esc and F11 must work even when keyboard focus sits inside a native video window, which WPF key bindings never see.
         ComponentDispatcher.ThreadPreprocessMessage += (ref MSG msg, ref bool handled) =>
         {
@@ -430,6 +429,17 @@ public partial class MainWindow : Window
         menu.Items.Add(Item("Copy file path", () => _vm.CopyPathToClipboard()));
         menu.Items.Add(Item("Show in Explorer", () => _vm.ShowTargetInExplorer()));
         menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Rename...", () => _vm.RenameCommand.Execute(null), gesture: "F2", enabled: n <= 1));
+        menu.Items.Add(Item(n > 1 ? $"Copy {n} files to a folder..." : "Copy to a folder...", () => _vm.CopyMoveSelection(false)));
+        menu.Items.Add(Item(n > 1 ? $"Move {n} files to a folder..." : "Move to a folder...", () => _vm.CopyMoveSelection(true)));
+        if (_vm.TargetImageCount > 0) menu.Items.Add(Item(_vm.TargetImageCount > 1 ? $"Resize / convert {_vm.TargetImageCount} pictures..." : "Resize / convert picture...", () => _vm.ResizeConvertSelection()));
+        if (n <= 1)
+        {
+            menu.Items.Add(Item("Open with another app...", () => _vm.ShellVerb("openas")));
+            if (_vm.TargetIsImage) menu.Items.Add(Item("Edit in the default editor", () => _vm.ShellVerb("edit")));
+            menu.Items.Add(Item("Properties", () => _vm.ShellVerb("properties")));
+        }
+        menu.Items.Add(new Separator());
         menu.Items.Add(Item(_vm.IsFavorite ? "Remove from favorites" : "Add to favorites", () => _vm.ToggleFavoriteCommand.Execute(null), gesture: "Ctrl+D"));
         if (photo)
         {
@@ -497,6 +507,7 @@ public partial class MainWindow : Window
         menu.Items.Add(Item("Thumbnail strip", () => _vm.ToggleFilmstripCommand.Execute(null), check: _vm.Settings.ShowFilmstrip, gesture: "T"));
         menu.Items.Add(Item("Details panel", () => _vm.ToggleInfoCommand.Execute(null), check: _vm.ShowInfo, gesture: "I"));
         menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Keyboard shortcuts", () => _vm.ShortcutsCommand.Execute(null), gesture: "F1"));
         menu.Items.Add(Item("Settings...", () => _vm.SettingsCommand.Execute(null), gesture: "Ctrl+,"));
         menu.Items.Add(Item("Check for updates...", () => _vm.CheckUpdatesCommand.Execute(null)));
         menu.Items.Add(Item("About Feather View", () => _vm.AboutCommand.Execute(null)));

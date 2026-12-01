@@ -18,6 +18,8 @@ public interface IDialogService
     AppSettings? ShowSettings(AppSettings current, Func<Task> checkUpdatesNow, string engineStatus, Func<Task> installEngine);
     UpdateChoice AskUpdate(UpdateManifest manifest, string currentVersion, long? downloadBytes);
     void ShowMerge(FeatherView.ViewModels.MergeViewModel vm);
+    void ShowConvert(FeatherView.ViewModels.ConvertViewModel vm);
+    void ShowShortcuts();
     IProgress<double> ShowDownloadProgress(string title, Action cancel);
     void CloseDownloadProgress();
 }

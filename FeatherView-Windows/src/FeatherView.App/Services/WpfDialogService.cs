@@ -62,6 +62,9 @@ public sealed class WpfDialogService : IDialogService
         return w.Choice;
     }
 
+    public void ShowConvert(FeatherView.ViewModels.ConvertViewModel vm) => Prepare(new ConvertWindow(vm)).ShowDialog();
+    public void ShowShortcuts() => Prepare(new ShortcutsWindow()).ShowDialog();
+
     public void ShowMerge(FeatherView.ViewModels.MergeViewModel vm) => Prepare(new MergeWindow(vm)).ShowDialog();
 
     public IProgress<double> ShowDownloadProgress(string title, Action cancel)

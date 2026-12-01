@@ -44,6 +44,7 @@
                 <CheckBox Content="Always show the close button on every tab (off: only on the active or hovered tab)" IsChecked="{Binding ShowTabCloseButton}" />
                 <CheckBox Content="Show a speaker icon on a tab that is playing a video" IsChecked="{Binding ShowTabPlayingIcon}" />
                 <CheckBox Content="Reopen my tabs when Feather View starts" IsChecked="{Binding RestoreSession}" />
+                <CheckBox Content="Open files in the already running Feather View window, each in a new tab (takes effect the next time Feather View starts)" IsChecked="{Binding SingleInstance}" />
                 <CheckBox Content="Keep a video playing when I switch to another tab" IsChecked="{Binding KeepVideoPlayingAcrossTabs}" />
                 <TextBlock Text="Sidebar" Style="{StaticResource SectionTitle}" />
                 <CheckBox Content="Pin the sidebar (off: compact icon bar)" IsChecked="{Binding SidebarPinned}" />

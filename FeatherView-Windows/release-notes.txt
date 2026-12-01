@@ -1,3 +1,6 @@
+Feather View 2.1.26
+- One window: opening a picture or video while Feather View is already running now adds it as a new tab in the running window instead of starting another copy (also when you open several files from Explorer). You can switch this off in Settings > Appearance > Tabs ("Open files in the already running Feather View window")
+
 Feather View 2.1.25
 - Download subtitles (subtitle button > Download subtitles, or right-click a video): search OpenSubtitles by the exact file fingerprint and name, pick a language, and the subtitle is saved next to the video and loaded. Needs your own free OpenSubtitles API key and account (entered once; the password is stored protected)
 - More player features taken from VLC, MPC-HC and KMPlayer (video bar "more" menu): picture zoom, video adjustments (brightness, contrast, saturation, gamma, hue, deinterlace), audio equalizer presets, bookmarks per video, sleep timer, "when playback finishes" (close the app, sleep or shut down the PC), and Always on top (the ... menu)

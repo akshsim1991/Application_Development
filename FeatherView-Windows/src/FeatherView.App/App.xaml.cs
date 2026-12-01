@@ -12,6 +12,16 @@ namespace FeatherView;
 
 public partial class App : Application
 {
+    private SingleInstance? _single;
+
+    private static void BringToFront(Window w)
+    {
+        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+        w.Show(); w.Activate();
+        var was = w.Topmost; w.Topmost = true; w.Topmost = was;     // Windows only lets a background app to the front this way (the Always on top choice is kept)
+        w.Focus();
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -44,6 +54,19 @@ public partial class App : Application
 
         var settingsService = new SettingsService(SettingsService.DefaultPath(appData), log);
         var settings = settingsService.Load();
+
+        // One window: a second launch hands its file to the running instance (which opens a new tab) and quits.
+        if (settings.SingleInstance)
+        {
+            _single = new SingleInstance();
+            if (!_single.TryBecomePrimary())
+            {
+                var files = e.Args.Where(a => !a.StartsWith('-')).Select(a => { try { return Path.GetFullPath(a); } catch (Exception) { return a; } }).ToList();
+                if (_single.SendToPrimary(files, TimeSpan.FromSeconds(6))) { log.Info("Handed the file to the running window."); _single.Dispose(); Shutdown(); return; }
+                log.Warn("The running window did not answer; starting a separate window.");
+                _single.Dispose(); _single = null;      // fall through: behave like a normal start
+            }
+        }
         var theme = new ThemeService();
         theme.Apply(settings.Theme);
         var thumbs = new ThumbnailService(settings.ThumbnailSize, settings.ThumbnailCacheItems, settings.ThumbnailParallelism, log);
@@ -71,7 +94,13 @@ public partial class App : Application
         var arg = e.Args.FirstOrDefault(a => !a.StartsWith('-'));
         if (arg != null) { if (restored) vm.Tabs.OpenInNewTab(arg); else vm.OpenPath(arg); }
 
-        Exit += (_, _) => vm.Updates.InstallPendingOnExit();   // a downloaded update is installed when the app closes
+        _single?.StartListening(files => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            foreach (var f in files) vm.Tabs.OpenInNewTab(f);       // every file gets its own tab
+            BringToFront(window);
+        })), log);
+
+        Exit += (_, _) => { _single?.Dispose(); vm.Updates.InstallPendingOnExit(); };   // a downloaded update is installed when the app closes
 
         // Quiet daily update check a few seconds after start-up; the user is asked before anything is downloaded.
         _ = Dispatcher.InvokeAsync(async () =>

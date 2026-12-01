@@ -592,6 +592,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     }
 
     public void TogglePlay() { if (_engine == null || _file == null) return; if (_engine.IsPlaying) { _engine.Pause(); SaveProgress(flush: true); } else _engine.Play(); IsPlaying = _engine.IsPlaying; }
+    public void Resume() { if (_engine != null && _file != null && !_engine.IsPlaying) { _engine.Play(); IsPlaying = _engine.IsPlaying; } }
     public void Pause() { if (_engine != null && _engine.IsPlaying) { _engine.Pause(); IsPlaying = false; SaveProgress(flush: true); } }
     private void HoldPosition(double target) { _seekTarget = target; _seekStamp = Environment.TickCount64; }
 

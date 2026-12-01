@@ -122,7 +122,21 @@ public partial class MainWindow : Window
             vm.FilmstripHeight += e.Delta > 0 ? 10 : -10; vm.SaveSettings(); e.Handled = true;   // Ctrl + wheel resizes the strip
         };
         SourceInitialized += (_, _) => theme.ApplyToWindow(this);
-        StateChanged += (_, _) => UpdateMaximizeState();
+        StateChanged += (_, _) =>
+        {
+            UpdateMaximizeState();
+            // minimized: pause a playing video (Settings > Video); restored: continue if the user asked for that
+            if (WindowState == WindowState.Minimized)
+            {
+                _pausedByMinimize = vm.Settings.PauseVideoWhenMinimized && vm.Video.IsPlaying;
+                if (_pausedByMinimize) vm.Video.Pause();
+            }
+            else if (_pausedByMinimize)
+            {
+                _pausedByMinimize = false;
+                if (vm.Settings.ResumeVideoWhenRestored) vm.Video.Resume();
+            }
+        };
         Closing += (_, _) => SaveBounds();
         Closed += (_, _) => vm.Shutdown();
         Drop += OnDrop;
@@ -193,7 +207,7 @@ public partial class MainWindow : Window
         MediaHost.Clip = new RectangleGeometry(new Rect(0, 0, size.Width, size.Height), 12, 12);   // rounded corners for the picture
     }
 
-    private bool _autoHidInfo;
+    private bool _autoHidInfo, _pausedByMinimize;
 
     private void OnDrop(object sender, DragEventArgs e)
     {

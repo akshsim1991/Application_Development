@@ -1,3 +1,6 @@
+Feather View 2.1.29
+- A playing video now pauses when the window is minimized (Settings > Video: switch it off, or choose to continue playing when the window is restored)
+
 Feather View 2.1.28
 - Seeking a video with the cursor keys no longer pops up the controls in full screen; they appear only when you move the mouse
 - Right-click menu: Rename (F2), Copy to a folder, Move to a folder (with a confirmation), Resize / convert pictures (smaller or converted copies of one or many pictures, camera data and GPS removed), Open with another app, Edit in the default editor, Properties

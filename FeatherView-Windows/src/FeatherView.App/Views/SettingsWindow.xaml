@@ -115,6 +115,8 @@
                 <CheckBox Content="Resume where I stopped" IsChecked="{Binding VideoResume}" />
                 <CheckBox Content="Loop videos" IsChecked="{Binding VideoLoop}" />
                 <CheckBox Content="Keep a video playing when I switch to another tab" IsChecked="{Binding KeepVideoPlayingAcrossTabs}" />
+                <CheckBox Content="Pause the video when the window is minimized" IsChecked="{Binding PauseVideoWhenMinimized}" />
+                <CheckBox Content="Continue playing when the window is restored (only if it was paused by minimizing)" IsChecked="{Binding ResumeVideoWhenRestored}" Margin="22,4,0,4" />
                 <CheckBox Content="Use hardware decoding when available" IsChecked="{Binding HardwareDecoding}" />
                 <DockPanel Margin="0,8,0,4">
                     <TextBlock DockPanel.Dock="Right" Style="{StaticResource Value}" Text="{Binding FullscreenControlsHideSeconds, StringFormat={}{0} s}" />

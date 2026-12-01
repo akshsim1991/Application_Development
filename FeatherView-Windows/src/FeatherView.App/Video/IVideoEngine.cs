@@ -71,7 +71,6 @@ public interface IVideoEngine : IDisposable
     void SetAdjust(string name, int value);              // brightness, contrast, saturation, gamma, hue (-100..100) - extended engine
     void SetDeinterlace(bool on);                        // extended engine
     void SetEqualizer(string? preset);                   // audio equalizer preset name or null - extended engine
-    void _unused_();   // fit (black bars), fill (crop), stretch
     void SetAspect(string? ratio);     // "16:9", "4:3" or null for the original
     string? SaveScreenshot(string path);
     IReadOnlyList<(string Label, string Value)> GetInfo();

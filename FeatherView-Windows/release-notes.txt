@@ -1,3 +1,6 @@
+Feather View 2026.12.02
+- Speed: selecting many pictures (Select all, a drag rectangle) no longer slows big folders down (the ticked count is kept as a counter and the window is updated once); the Quick Access list is built in the background so a sleeping or disconnected drive cannot delay the start; the "Open with" registration runs only once per version (it was rewritten at every start); timings of start-up and folder loading are written to the log file
+
 Feather View 2026.12.01
 - New version numbering: versions are now dates (2026.12.01). Updates from 2.1.x work as before because a date is always newer
 - Pauses a playing video when the window is minimized (Settings > Video), seeking with the keys keeps the full-screen controls hidden, rename / copy / move / resize-convert / open with / properties in the right-click menu, F1 shortcuts, subtitle download and player tools

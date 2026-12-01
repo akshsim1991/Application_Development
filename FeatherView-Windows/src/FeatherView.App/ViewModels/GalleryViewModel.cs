@@ -37,6 +37,7 @@ public sealed class GalleryViewModel : ObservableObject
     public void SetItems(IEnumerable<MediaItemViewModel> items, int selected, List<string>? labels = null)
     {
         _items = items.ToList();
+        MediaItemViewModel.ResetChecked();
         _labels = labels != null && labels.Count == _items.Count ? labels : null;
         _selected = -1;
         OnPropertyChanged(nameof(Items)); OnPropertyChanged(nameof(Count));

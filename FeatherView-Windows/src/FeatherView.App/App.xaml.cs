@@ -25,6 +25,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        var startupWatch = System.Diagnostics.Stopwatch.StartNew();
 
         // Command-line helpers used by the installer / uninstaller: (re)write or remove the "Open with" registration, then exit
         if (e.Args.Contains("--register") || e.Args.Contains("--unregister"))
@@ -79,11 +80,20 @@ public partial class App : Application
         vm.RefreshRecent(); vm.RefreshQuickAccess();
         // Make sure Feather View is in the "Open with" list (pictures and videos). Cheap, per user, and repeated after updates so it never goes stale.
         if (settings.RegisterOpenWith)
-            try { FileAssociations.Register(Environment.ProcessPath ?? ""); } catch (Exception ex) { log.Warn($"Open-with registration skipped ({ex.GetType().Name})."); }
+        {
+            var stamp = (Environment.ProcessPath ?? "") + "|" + version;
+            if (settings.OpenWithRegisteredFor != stamp)
+                _ = Task.Run(() =>
+                {
+                    try { FileAssociations.Register(Environment.ProcessPath ?? ""); settings.OpenWithRegisteredFor = stamp; settingsService.Save(settings); }
+                    catch (Exception ex) { log.Warn($"Open-with registration skipped ({ex.GetType().Name})."); }
+                });
+        }
 
         var window = new MainWindow(vm, theme);
         MainWindow = window;
         window.Show();
+        log.Info($"Start-up: window shown after {startupWatch.ElapsedMilliseconds} ms");
 
         vm.SessionPath = Path.Combine(appData, "FeatherView", "session.json");
         bool restored = false;

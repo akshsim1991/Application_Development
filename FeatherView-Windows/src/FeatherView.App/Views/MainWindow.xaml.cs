@@ -216,6 +216,7 @@ public partial class MainWindow : Window
 
     // ---- rubber-band (drag rectangle) selection in the gallery ----
     private MediaItemViewModel? _dragItem, _deferredClick;
+    private long _mqLastMove;
     private Point _mqStart; private bool _mqDown, _mqActive; private HashSet<MediaItemViewModel>? _mqBase;
 
     private static T? Ancestor<T>(DependencyObject? d) where T : DependencyObject
@@ -251,6 +252,8 @@ public partial class MainWindow : Window
             _mqBase = ctrl ? _vm.Gallery.Items.Where(i => i.IsChecked).ToHashSet() : new HashSet<MediaItemViewModel>();
             if (!ctrl && _vm.HasChecked) _vm.ClearCheckedCommand.Execute(null);
         }
+        if (Environment.TickCount64 - _mqLastMove < 30) return;      // about 30 updates a second is plenty and keeps big galleries smooth
+        _mqLastMove = Environment.TickCount64;
         var rect = new Rect(Math.Min(_mqStart.X, p.X), Math.Min(_mqStart.Y, p.Y), Math.Abs(p.X - _mqStart.X), Math.Abs(p.Y - _mqStart.Y));
         // the overlay canvas sits in the same cell as the list, so list coordinates are canvas coordinates
         System.Windows.Controls.Canvas.SetLeft(MarqueeRect, rect.X); System.Windows.Controls.Canvas.SetTop(MarqueeRect, rect.Y);

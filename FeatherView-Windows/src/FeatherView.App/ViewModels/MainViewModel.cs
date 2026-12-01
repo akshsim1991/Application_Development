@@ -74,7 +74,17 @@ public sealed class MainViewModel : ObservableObject
         Settings = settings; _settingsService = settingsService; _thumbs = thumbs; _dialogs = dialogs; _theme = theme; _log = log;
         Gallery = new GalleryViewModel();
         Gallery.SetThumbSize(settings.ThumbnailSize);
-        MediaItemViewModel.CheckedChanged += () => { OnPropertyChanged(nameof(SelectedCountText)); OnPropertyChanged(nameof(CheckedCount)); OnPropertyChanged(nameof(HasChecked)); };
+        // many tiles can be ticked at once (Select all, a drag rectangle): tell the window once, not once per tile
+        MediaItemViewModel.CheckedChanged += () =>
+        {
+            if (_checkedDirty) return;
+            _checkedDirty = true;
+            Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                _checkedDirty = false;
+                OnPropertyChanged(nameof(SelectedCountText)); OnPropertyChanged(nameof(CheckedCount)); OnPropertyChanged(nameof(HasChecked));
+            }));
+        };
         Gallery.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(GalleryViewModel.SelectedIndex)) OnPropertyChanged(nameof(SelectedCountText)); };
         Video = videoFactory(this);
         Tabs = new TabsViewModel(this, dialogs);
@@ -203,7 +213,8 @@ public sealed class MainViewModel : ObservableObject
     public int CountOther => _counts[QuickFilter.Other];
     public string ItemCountText => _files.Count == 1 ? "1 item" : $"{_files.Count} items";
     public string SelectedCountText => CheckedCount > 0 ? $"{CheckedCount} selected" : Gallery.SelectedIndex >= 0 && _files.Count > 0 ? "1 selected" : "0 selected";
-    public int CheckedCount => Gallery.Items.Count(i => i.IsChecked);
+    private bool _checkedDirty;
+    public int CheckedCount => MediaItemViewModel.CheckedTotal;
     public bool HasChecked => CheckedCount > 0;
 
     // ---- file actions: rename, copy / move to a folder, shell verbs, resize / convert ----
@@ -436,10 +447,14 @@ public sealed class MainViewModel : ObservableObject
         { _dialogs.Error("Go to folder", "That is not a valid folder path."); }
     }
 
-    public void RefreshQuickAccess()
+    public async void RefreshQuickAccess()
     {
+        // drives that are asleep, disconnected network shares and card readers can block for seconds: ask for them on a background thread
+        List<QuickFolder> list;
+        try { list = await Task.Run(QuickFolders.Build); }
+        catch (Exception ex) { _log.Warn($"Quick access skipped ({ex.GetType().Name})."); return; }
         QuickAccess.Clear();
-        foreach (var q in QuickFolders.Build())
+        foreach (var q in list)
         {
             Geometry? g = null;
             try { g = Application.Current?.TryFindResource(q.IconKey) as Geometry; } catch { }
@@ -633,9 +648,12 @@ public sealed class MainViewModel : ObservableObject
         var sort = Settings.Sort; var desc = Settings.SortDescending;
         try
         {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             var scan = await Task.Run(() => MediaScanner.ScanDetailed(folder, sort, desc, recurse: true, ct: cts.Token, progress: progress), cts.Token);
             if (cts.IsCancellationRequested) return;
+            var scanMs = sw.ElapsedMilliseconds; sw.Restart();
             FinishLoad(folder, selectFile, gallery, scan, onLoaded);
+            _log.Info($"Folder loaded: {scan.Files.Count} files, scan {scanMs} ms, show {sw.ElapsedMilliseconds} ms");   // timings help find slowness in the log file
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _log.Warn($"Folder scan failed ({ex.GetType().Name})."); if (!cts.IsCancellationRequested) StatusText = "The folder could not be read."; }

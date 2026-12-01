@@ -51,7 +51,8 @@ public sealed class AppSettings
     public bool PauseVideoWhenMinimized { get; set; } = true;     // minimizing the window pauses the playing video
     public bool ResumeVideoWhenRestored { get; set; }              // ...and optionally continues when the window comes back
     public bool SingleInstance { get; set; } = true;       // opening a file while Feather View runs adds a tab to the running window
-    public bool RegisterOpenWith { get; set; } = true;     // list Feather View in Windows "Open with" for pictures and videos
+    public bool RegisterOpenWith { get; set; } = true;
+    public string OpenWithRegisteredFor { get; set; } = "";      // program path + version that was registered (so start-up does not rewrite the registry every time)     // list Feather View in Windows "Open with" for pictures and videos
     public bool SidebarPinned { get; set; } = true;       // false: compact icon-only sidebar
     public bool QuickAccessExpanded { get; set; } = true;
     public int DetailsWidth { get; set; } = 318;          // Details pane width in pixels (drag its left edge)

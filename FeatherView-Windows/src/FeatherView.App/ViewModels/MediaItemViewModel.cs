@@ -24,7 +24,10 @@ public sealed class MediaItemViewModel : ObservableObject
     public bool IsVideo => File.Kind == MediaKind.Video;
     public bool Failed { get => _failed; private set => Set(ref _failed, value); }
     /// <summary>Ticked with the check box in the thumbnail (multi-selection for batch actions).</summary>
-    public bool IsChecked { get => _checked; set { if (Set(ref _checked, value)) CheckedChanged?.Invoke(); } }
+    public bool IsChecked { get => _checked; set { if (Set(ref _checked, value)) { CheckedTotal += value ? 1 : -1; CheckedChanged?.Invoke(); } } }
+    /// <summary>How many tiles are ticked right now (kept as a counter: counting thousands of items on every change made big folders slow).</summary>
+    public static int CheckedTotal { get; private set; }
+    public static void ResetChecked() => CheckedTotal = 0;
     private bool _checked;
     public static event Action? CheckedChanged;
     public bool IsSelected { get => _selected; set => Set(ref _selected, value); }

@@ -53,7 +53,7 @@ public partial class VideoPlayerView : UserControl
         {
             if (vm.CurrentFile is not { } f) return;
             var svm = new SubtitleSearchViewModel(f, vm.CurrentSettings, vm.SaveSettingsNow, vm.LoadSubtitleFromPath,
-                typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0", Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), vm.Log);
+                FeatherView.Core.Infrastructure.AppVersion.Of(typeof(App).Assembly), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), vm.Log);
             new SubtitleSearchWindow(svm) { Owner = Window.GetWindow(this) }.ShowDialog();
         };
         vm.AdjustRequested += () => new VideoAdjustWindow(vm) { Owner = Window.GetWindow(this) }.Show();

@@ -123,7 +123,7 @@ public sealed class MainViewModel : ObservableObject
         FitCommand = new RelayCommand(() => Viewport?.Fit());
         ActualSizeCommand = new RelayCommand(() => Viewport?.ActualSize());
         ReloadCommand = new RelayCommand(Reload);
-        AboutCommand = new RelayCommand(() => _dialogs.Info("Feather View", $"Feather View {typeof(MainViewModel).Assembly.GetName().Version?.ToString(3)}\n\nA lightweight, offline photo and video viewer. No ads, no telemetry.\nDesigned and developed by Akshaya Simha."));
+        AboutCommand = new RelayCommand(() => _dialogs.Info("Feather View", $"Feather View {FeatherView.Core.Infrastructure.AppVersion.Of(typeof(MainViewModel).Assembly)}\n\nA lightweight, offline photo and video viewer. No ads, no telemetry.\nDesigned and developed by Akshaya Simha."));
         OpenFolderInNewTabCommand = new RelayCommand(() => { var p = _dialogs.PickFolder(); if (p != null) Tabs.OpenInNewTab(p); });
         OpenFolderPathCommand = new RelayCommand(p => { if (p is string path && Directory.Exists(path)) LoadFolder(path, null, gallery: true); });
         GoUpCommand = new RelayCommand(GoUp, () => CanGoUp);

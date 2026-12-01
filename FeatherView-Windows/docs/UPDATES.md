@@ -1,6 +1,6 @@
 # Version numbers
 
-Feather View uses MAJOR.MINOR.PATCH and starts at **2.1.0** (matching the V2.1 roadmap). Bug fixes are 2.1.1, 2.1.2, ...; the next feature release is 2.2.0; V3 becomes 3.0.0. The number must always increase, or installed copies will not see an update.
+Feather View versions are **dates**, from **2026.12.01** on: `yyyy.MM.dd` (for example 2026.12.01). A second release on the same day is `2026.12.01.2`, a third `2026.12.01.3`. The `VERSION` file holds this text; the build stores it in the program as 2026.12.1(.2). Dates always increase, which is all the update check needs (older releases were 2.1.x and are older than any date version).
 
 # Releasing an update
 

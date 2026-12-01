@@ -7,3 +7,5 @@
 - Video: `IVideoEngine` with MediaFoundationEngine (built in) and MpvEngine (optional libmpv, never bundled). libmpv wrapper (`Core/Video/MpvPlayer`) is tested here against the system libmpv: `FV_TEST_MEDIA=/tmp/media dotnet test -p:FV_TFM=net8.0` (tests skip when libmpv/media are absent). WPF native-window embedding (HwndHost) means no WPF overlay may sit on top of the video (airspace).
 - Local WPF type-check: compile App sources against NuGet Microsoft.WindowsDesktop.App.Ref with ImplicitUsings off (WPF SDK has no System.IO/System.Net.Http implicit usings; .NET 10 adds System.Windows.ThemeMode).
 - Next: V2 plan in docs/V2-SPEC.md (architecture split of MainViewModel, filtering/search, persistent thumbnail cache, key remapping).
+
+- Versions are dates (yyyy.MM.dd, same-day extra releases yyyy.MM.dd.N). Edit `VERSION`, the csproj `<Version>` (numeric form, e.g. 2026.12.1) and `release-notes.txt` together.

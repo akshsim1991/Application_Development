@@ -40,7 +40,7 @@ public partial class App : Application
 
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var log = new FileLog(Path.Combine(appData, "FeatherView", "featherview.log"));
-        var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+        var version = FeatherView.Core.Infrastructure.AppVersion.Of(typeof(App).Assembly);
         log.Info($"Feather View {version} starting");
 
         DispatcherUnhandledException += (_, a) =>

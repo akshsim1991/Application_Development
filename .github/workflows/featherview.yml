@@ -29,9 +29,10 @@ jobs:
       - name: Publish (self-contained, ReadyToRun)
         shell: pwsh
         run: |
-          $v = (Get-Content VERSION).Trim()
-          dotnet publish src/FeatherView.App -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:DebugType=none -p:Version=$v -o publish/win-x64
-          dotnet publish src/FeatherView.App -c Release -r win-x64 --self-contained false -p:DebugType=none -p:Version=$v -o publish/fxdep
+          $v = (Get-Content VERSION).Trim()          # a date, for example 2026.12.01 (a second release the same day: 2026.12.01.2)
+          $av = ([version]$v).ToString()             # the assembly stores it without the leading zeros: 2026.12.1
+          dotnet publish src/FeatherView.App -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:DebugType=none -p:Version=$av -o publish/win-x64
+          dotnet publish src/FeatherView.App -c Release -r win-x64 --self-contained false -p:DebugType=none -p:Version=$av -o publish/fxdep
 
       - name: Smoke test (start-up time, memory, responsiveness)
         shell: pwsh

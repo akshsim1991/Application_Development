@@ -108,3 +108,24 @@ public class GroupingTests
         Assert.Equal(new[] { "Art", "Holiday" }, g.Labels);
     }
 }
+
+public class DateVersionTests
+{
+    [Theory]
+    [InlineData(2026, 12, 1, -1, "2026.12.01")]
+    [InlineData(2026, 12, 1, 0, "2026.12.01")]
+    [InlineData(2026, 12, 1, 2, "2026.12.01.2")]
+    [InlineData(2027, 1, 15, -1, "2027.01.15")]
+    [InlineData(2, 1, 29, -1, "2.1.29")]
+    public void FormatsDateVersions(int a, int b, int c, int d, string expected) =>
+        Assert.Equal(expected, FeatherView.Core.Infrastructure.AppVersion.Format(d < 0 ? new Version(a, b, c) : new Version(a, b, c, d)));
+
+    [Theory]
+    [InlineData("2026.12.01", "2.1.29", true)]
+    [InlineData("2026.12.01.2", "2026.12.01", true)]
+    [InlineData("2026.12.02", "2026.12.01.5", true)]
+    [InlineData("2026.12.01", "2026.12.1", false)]
+    [InlineData("2026.12.01", "2027.01.01", false)]
+    public void UpdateChecksUnderstandDateVersions(string offered, string current, bool newer) =>
+        Assert.Equal(newer, FeatherView.Core.Updates.VersionUtil.IsNewer(offered, current));
+}

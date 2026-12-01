@@ -1,3 +1,7 @@
+Feather View 2026.12.01
+- New version numbering: versions are now dates (2026.12.01). Updates from 2.1.x work as before because a date is always newer
+- Pauses a playing video when the window is minimized (Settings > Video), seeking with the keys keeps the full-screen controls hidden, rename / copy / move / resize-convert / open with / properties in the right-click menu, F1 shortcuts, subtitle download and player tools
+
 Feather View 2.1.29
 - A playing video now pauses when the window is minimized (Settings > Video: switch it off, or choose to continue playing when the window is restored)
 

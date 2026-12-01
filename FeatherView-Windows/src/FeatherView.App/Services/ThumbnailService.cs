@@ -53,7 +53,7 @@ public sealed class ThumbnailService
         try
         {
             ct.ThrowIfCancellationRequested();
-            var bmp = await Task.Run(() => Decode(f.Path, size), ct).ConfigureAwait(false);
+            var bmp = await Task.Run(() => { try { return Decode(f.Path, size); } catch (Exception) { return ShellThumbnail.Get(f.Path, size); } }, ct).ConfigureAwait(false);   // Explorer may still have a preview (RAW, HEIC with its own handler)
             if (bmp != null) cache.Set(key, bmp);
             return bmp;
         }

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using FeatherView.Core.Infrastructure;
+using FeatherView.Core.Media;
 using FeatherView.Core.Settings;
 using FeatherView.Core.Tabs;
 using FeatherView.Core.Video;
@@ -39,7 +40,8 @@ public partial class App : Application
             Shutdown(); return;
         }
 
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        // portable mode: a file "portable.txt" next to the program keeps settings, history and logs in a "data" folder beside it
+        var appData = SettingsTransfer.PortableDataFolder(AppContext.BaseDirectory) ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var log = new FileLog(Path.Combine(appData, "FeatherView", "featherview.log"));
         var version = FeatherView.Core.Infrastructure.AppVersion.Of(typeof(App).Assembly);
         log.Info($"Feather View {version} starting");
@@ -76,6 +78,8 @@ public partial class App : Application
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var vm = new MainViewModel(settings, settingsService, thumbs, dialogs, theme, log,
             main => new VideoPlayerViewModel(() => main.Settings, dialogs, history, localAppData, log));
+        var library = new MediaLibrary(Path.Combine(appData, "FeatherView", "library.json"), log);
+        vm.Library = library; MediaItemViewModel.Library = library;
         vm.Updates = new UpdateController(dialogs, settingsService, () => vm.Settings, version, log);
         vm.RefreshRecent(); vm.RefreshQuickAccess();
         // Make sure Feather View is in the "Open with" list (pictures and videos). Cheap, per user, and repeated after updates so it never goes stale.

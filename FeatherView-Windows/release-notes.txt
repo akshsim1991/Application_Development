@@ -1,3 +1,12 @@
+Feather View 2026.12.03
+- Find duplicates: identical files (same content) or similar pictures (resized or re-saved), tick what to remove, it goes to the Recycle Bin
+- Ratings (stars), colour labels and keywords for pictures and videos; badges on the thumbnails; search with rating:3, label:red or a keyword word
+- Batch rename with a live preview ({name}, {n:3}, {date}, {parent}, find and replace, letter case)
+- Video tools (ffmpeg, new files only): cut a part (fast without re-encoding or frame-exact), extract the sound, make an animated GIF
+- Video player: speed 0.1x to 12x (extended engine), choice of sound output device, picture quality presets (sharper scaling, HDR peak detection, debanding)
+- Pictures: RAW, HEIC, AVIF and JPEG XL files are listed and show a button that opens the free Microsoft Store extension when Windows cannot open them; Explorer previews are used for thumbnails when available; save a copy with the current rotation or flip; the next and previous pictures are prepared in the background so flipping is faster
+- Settings: export and import, a portable mode (file portable.txt next to the program) and a high contrast theme
+
 Feather View 2026.12.02
 - Speed: selecting many pictures (Select all, a drag rectangle) no longer slows big folders down (the ticked count is kept as a counter and the window is updated once); the Quick Access list is built in the background so a sleeping or disconnected drive cannot delay the start; the "Open with" registration runs only once per version (it was rewritten at every start); timings of start-up and folder loading are written to the log file
 

@@ -416,6 +416,7 @@ public partial class MainWindow : Window
             menu.Items.Add(Item("Rotate left", () => _vm.RotateLeftCommand.Execute(null), gesture: "L"));
             menu.Items.Add(Item("Rotate right", () => _vm.RotateRightCommand.Execute(null), gesture: "R"));
             menu.Items.Add(Item("Flip horizontally", () => _vm.FlipCommand.Execute(null)));
+            menu.Items.Add(Item("Save a copy with this rotation / flip", () => _vm.SaveRotatedCopy()));
             menu.Items.Add(Item("Fit to window", () => _vm.FitCommand.Execute(null), gesture: "0"));
             menu.Items.Add(Item("Actual size (100%)", () => _vm.ActualSizeCommand.Execute(null), gesture: "1"));
             menu.Items.Add(new Separator());
@@ -430,6 +431,7 @@ public partial class MainWindow : Window
             menu.Items.Add(Item("Download subtitles...", () => _vm.Video.RequestSubtitleDownload()));
             menu.Items.Add(Item("Video adjustments...", () => _vm.Video.RequestAdjust(), enabled: _vm.Video.CanAdjust));
             menu.Items.Add(Item("Add bookmark here", () => _vm.Video.AddBookmark()));
+            menu.Items.Add(Item("Video tools: cut a part, extract the sound, make a GIF...", () => _vm.Video.RequestVideoTools()));
             menu.Items.Add(new Separator());
         }
         int vids = _vm.TargetVideoCount;
@@ -441,6 +443,14 @@ public partial class MainWindow : Window
         if (vids > 1 && !video) menu.Items.Add(Item($"Merge {vids} videos into one file...", () => _vm.MergeVideosCommand.Execute(null)));
         if (_vm.Video.Playlist.Count > 0 && !video) menu.Items.Add(Item($"Play the playlist ({_vm.Video.Playlist.Count} videos)", () => _vm.PlayPlaylist()));
         if (video) menu.Items.Add(Item("Add all videos of this folder to the playlist", () => { if (_vm.Video.FolderVideosProvider?.Invoke() is { } v) _vm.Video.AddToPlaylist(v); }));
+        menu.Items.Add(new Separator());
+        var rate = new MenuItem { Header = "Rating" };
+        for (int stars = 0; stars <= 5; stars++) { int st = stars; rate.Items.Add(Item(st == 0 ? "No rating" : new string('★', st), () => _vm.SetRatingForTargets(st))); }
+        menu.Items.Add(rate);
+        var label = new MenuItem { Header = "Colour label" };
+        foreach (var cl in Enum.GetValues<FeatherView.Core.Media.ColorLabel>()) { var c = cl; label.Items.Add(Item(c == FeatherView.Core.Media.ColorLabel.None ? "No label" : c.ToString(), () => _vm.SetLabelForTargets(c))); }
+        menu.Items.Add(label);
+        menu.Items.Add(Item("Keywords...", () => _vm.EditKeywordsForTargets()));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(n > 1 ? $"Copy {n} files" : "Copy file", () => _vm.CopyFilesToClipboard()));
         menu.Items.Add(Item("Copy file path", () => _vm.CopyPathToClipboard()));
@@ -505,6 +515,8 @@ public partial class MainWindow : Window
         menu.Items.Add(Item("Copy image", () => _vm.CopyCommand.Execute(null), gesture: "Ctrl+C"));
         menu.Items.Add(Item("Delete (Recycle Bin)...", () => _vm.DeleteCommand.Execute(null), gesture: "Del"));
         menu.Items.Add(Item("Reload folder", () => _vm.ReloadCommand.Execute(null), gesture: "F5"));
+        menu.Items.Add(Item("Find duplicate files or similar pictures...", () => _vm.FindDuplicates()));
+        menu.Items.Add(Item("Batch rename selected files...", () => _vm.BatchRenameSelection(), enabled: _vm.TargetFileCount > 1));
         foreach (var m in AspectMenuItems(_vm.IsVideo)) menu.Items.Add(m);
         menu.Items.Add(Item("Merge selected videos into one file...", () => _vm.MergeVideosCommand.Execute(null), enabled: _vm.TargetVideoCount > 1));
         menu.Items.Add(new Separator());

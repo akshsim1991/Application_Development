@@ -70,7 +70,10 @@ public interface IVideoEngine : IDisposable
     void SetZoom(double factor);                         // 1 = none; picture zoom
     void SetAdjust(string name, int value);              // brightness, contrast, saturation, gamma, hue (-100..100) - extended engine
     void SetDeinterlace(bool on);                        // extended engine
-    void SetEqualizer(string? preset);                   // audio equalizer preset name or null - extended engine
+    void SetEqualizer(string? preset);
+    void SetQuality(int level);                          // 0 fast, 1 balanced, 2 high - extended engine
+    IReadOnlyList<(string Id, string Label)> AudioDevices { get; }   // sound outputs - extended engine
+    void SetAudioDevice(string id);                   // audio equalizer preset name or null - extended engine
     void SetAspect(string? ratio);     // "16:9", "4:3" or null for the original
     string? SaveScreenshot(string path);
     IReadOnlyList<(string Label, string Value)> GetInfo();

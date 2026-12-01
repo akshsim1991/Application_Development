@@ -1,0 +1,21 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="BgBrush" Color="#FF000000" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#FF000000" />
+    <SolidColorBrush x:Key="HoverBrush" Color="#FF3A3A00" />
+    <SolidColorBrush x:Key="PressedBrush" Color="#FF5C5C00" />
+    <SolidColorBrush x:Key="BorderBrushSoft" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="TextBrush" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="SubtleTextBrush" Color="#FFE0E0E0" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#FFFFFF00" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#FF3A3A00" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#FFFF6666" />
+    <SolidColorBrush x:Key="ToolRotateBrush" Color="#FFFFFF00" />
+    <SolidColorBrush x:Key="ToolFlipBrush" Color="#FFFFFF00" />
+    <SolidColorBrush x:Key="ToolDeleteBrush" Color="#FFFF6666" />
+    <SolidColorBrush x:Key="ToolCopyBrush" Color="#FF00FFFF" />
+    <SolidColorBrush x:Key="ToolStarBrush" Color="#FFFFFF00" />
+    <SolidColorBrush x:Key="ToolPlayBrush" Color="#FF66FF66" />
+    <SolidColorBrush x:Key="ToolGalleryBrush" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="ToolInfoBrush" Color="#FF00FFFF" />
+</ResourceDictionary>

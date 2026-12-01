@@ -30,6 +30,19 @@ public sealed class MediaItemViewModel : ObservableObject
     public static void ResetChecked() => CheckedTotal = 0;
     private bool _checked;
     public static event Action? CheckedChanged;
+    // rating / colour label badge on the thumbnail
+    public static FeatherView.Core.Media.MediaLibrary? Library { get; set; }
+    private FeatherView.Core.Media.MediaTag Tag => Library?.Get(File.Path) ?? new FeatherView.Core.Media.MediaTag();
+    public string StarsText => Tag.Rating > 0 ? new string('★', Tag.Rating) : "";
+    public bool HasStars => Tag.Rating > 0;
+    public bool HasLabel => Tag.Label != FeatherView.Core.Media.ColorLabel.None;
+    public System.Windows.Media.Brush LabelBrush => Tag.Label switch
+    {
+        FeatherView.Core.Media.ColorLabel.Red => System.Windows.Media.Brushes.IndianRed, FeatherView.Core.Media.ColorLabel.Yellow => System.Windows.Media.Brushes.Gold,
+        FeatherView.Core.Media.ColorLabel.Green => System.Windows.Media.Brushes.MediumSeaGreen, FeatherView.Core.Media.ColorLabel.Blue => System.Windows.Media.Brushes.CornflowerBlue,
+        FeatherView.Core.Media.ColorLabel.Purple => System.Windows.Media.Brushes.MediumPurple, _ => System.Windows.Media.Brushes.Transparent,
+    };
+    public void RefreshTag() { OnPropertyChanged(nameof(StarsText)); OnPropertyChanged(nameof(HasStars)); OnPropertyChanged(nameof(HasLabel)); OnPropertyChanged(nameof(LabelBrush)); }
     public bool IsSelected { get => _selected; set => Set(ref _selected, value); }
 
     public ImageSource? Thumbnail

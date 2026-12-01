@@ -16,7 +16,9 @@ namespace FeatherView.ViewModels;
 /// <summary>Everything about playing one video: engine choice, transport state, tracks, resume, screenshots, A-B loop.</summary>
 public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
 {
-    private static readonly double[] SpeedSteps = { 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4 };
+    private static readonly double[] SpeedSteps = { 0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12 };
+    private static readonly int NormalSpeed = Array.IndexOf(SpeedSteps, 1.0);
+    public bool IsExtendedEngine => Has(VideoCaps.Equalizer);        // only the libmpv engine plays slower than 0.25x or faster than 4x
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
 
     private readonly Func<AppSettings> _settings;
@@ -33,7 +35,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     private bool _mpvBroken, _triedFallback;
     private MediaFile? _file;
     private string? _key;
-    private int _ticks, _rotation, _speedIndex = 3;
+    private int _ticks, _rotation, _speedIndex = NormalSpeed;
     private double? _abA, _abB;
     private double _position, _duration, _volume = 80;
     private bool _isPlaying, _muted, _loop, _seeking;
@@ -66,7 +68,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         SeekRelativeCommand = new RelayCommand(p => { if (!Active) return; if (p is string s && double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d)) SeekRelative(d); });
         SpeedUpCommand = new RelayCommand(() => ChangeSpeed(1), () => Active);
         SpeedDownCommand = new RelayCommand(() => ChangeSpeed(-1), () => Active);
-        ResetSpeedCommand = new RelayCommand(() => SetSpeedIndex(3), () => Active);
+        ResetSpeedCommand = new RelayCommand(() => SetSpeedIndex(NormalSpeed), () => Active);
         MuteCommand = new RelayCommand(() => IsMuted = !IsMuted, () => Active);
         VolumeUpCommand = new RelayCommand(() => Volume += 5, () => Active);
         VolumeDownCommand = new RelayCommand(() => Volume -= 5, () => Active);
@@ -319,6 +321,15 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     public int AdjGamma { get => _adj[3]; set => SetAdj(3, value); }
     public int AdjHue { get => _adj[4]; set => SetAdj(4, value); }
     public void ResetAdjustments() { for (int i = 0; i < 5; i++) SetAdj(i, 0); Deinterlace = false; }
+    public int Quality => _settings().VideoQuality;
+    public void SetQuality(int level) { _settings().VideoQuality = level; _engine?.SetQuality(level); OnPropertyChanged(nameof(Quality)); Toast(level == 0 ? "Picture quality: fast" : level == 2 ? "Picture quality: high" : "Picture quality: balanced"); }
+    public IReadOnlyList<(string Id, string Label)> AudioDevices => _engine?.AudioDevices ?? Array.Empty<(string, string)>();
+    public string AudioDeviceId { get; private set; } = "auto";
+    public void SetAudioDevice(string id) { AudioDeviceId = id; _engine?.SetAudioDevice(id); OnPropertyChanged(nameof(AudioDeviceId)); Toast("Sound output changed"); }
+    public event Action? VideoToolsRequested;
+    public void RequestVideoTools() { if (_file != null) VideoToolsRequested?.Invoke(); }
+    public double CurrentPosition => _engine?.Position ?? 0;
+    public double CurrentDuration => _engine?.Duration ?? 0;
     private bool _deint;
     public bool Deinterlace { get => _deint; set { if (Set(ref _deint, value)) _engine?.SetDeinterlace(value); } }
     public bool CanAdjust => Has(VideoCaps.VideoAdjust);
@@ -326,7 +337,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     public string EqPreset { get => _settings().AudioEqPreset; set { _settings().AudioEqPreset = value; _engine?.SetEqualizer(value == "flat" ? null : value); OnPropertyChanged(nameof(EqPreset)); Toast("Equalizer: " + (AudioEqualizer.Presets.FirstOrDefault(p => p.Name == value).Label ?? value)); } }
     private void ApplyLookToEngine(IVideoEngine e)
     {
-        e.SetZoom(_zoom); e.SetDeinterlace(_deint);
+        e.SetZoom(_zoom); e.SetDeinterlace(_deint); e.SetQuality(_settings().VideoQuality); if (AudioDeviceId != "auto") e.SetAudioDevice(AudioDeviceId);
         for (int i = 0; i < 5; i++) e.SetAdjust(AdjNames[i], _adj[i]);
         e.SetEqualizer(_settings().AudioEqPreset == "flat" ? null : _settings().AudioEqPreset);
     }
@@ -432,7 +443,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         if (Playlist.Count > 0) { if (_plFiles.ContainsKey(file.Path)) Playlist.SyncTo(file.Path); else { Playlist.Clear(); _plFiles.Clear(); } }
         PlaylistChanged();
         _file = file; _key = PlaybackHistory.MakeKey(file.Path, file.Length, file.LastWriteUtc);
-        _triedFallback = false; _aspect = null; _zoom = 1; _abA = _abB = null; _rotation = 0; _speedIndex = 3;
+        _triedFallback = false; _aspect = null; _zoom = 1; _abA = _abB = null; _rotation = 0; _speedIndex = NormalSpeed;
         OnPropertyChanged(nameof(HasMedia)); OnPropertyChanged(nameof(AbText)); OnPropertyChanged(nameof(SpeedText)); RaiseCommands();
         Position = 0; Duration = 0; IsPlaying = false; Notice = null; NoticeCanInstall = false;
         StartWith(ChooseEngine(preferMpv: null));
@@ -622,7 +633,11 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         Position = seconds; HoldPosition(seconds);
     }
 
-    private void SetSpeedIndex(int i) { _speedIndex = Math.Clamp(i, 0, SpeedSteps.Length - 1); if (_engine != null) _engine.Speed = SpeedSteps[_speedIndex]; OnPropertyChanged(nameof(SpeedText)); }
+    private void SetSpeedIndex(int i)
+    {
+        i = Math.Clamp(i, 0, SpeedSteps.Length - 1);
+        while (!IsExtendedEngine && (SpeedSteps[i] < 0.25 || SpeedSteps[i] > 4)) i += SpeedSteps[i] < 0.25 ? 1 : -1;   // the built-in player is limited to 0.25x - 4x
+        _speedIndex = i; if (_engine != null) _engine.Speed = SpeedSteps[_speedIndex]; OnPropertyChanged(nameof(SpeedText)); }
     private void ChangeSpeed(int d) => SetSpeedIndex(_speedIndex + d);
     public void SetSpeed(double s) { var i = Array.IndexOf(SpeedSteps, s); if (i >= 0) SetSpeedIndex(i); }
     public IReadOnlyList<double> Speeds => SpeedSteps;

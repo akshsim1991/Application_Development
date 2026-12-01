@@ -117,12 +117,39 @@ public sealed class MpvEngine : IVideoEngine
     }
     private string? _eq;
     private void ApplyAudioFilters() => _player?.SetString("af", FeatherView.Core.Video.AudioEqualizer.BuildAf(_boost, _eq));
+    public void SetQuality(int level)
+    {
+        if (_player == null) return;
+        var (scale, cscale, dscale, deband) = level switch { 0 => ("bilinear", "bilinear", "bilinear", "no"), 2 => ("ewa_lanczossharp", "ewa_lanczossharp", "mitchell", "yes"), _ => ("lanczos", "lanczos", "hermite", "no") };
+        _player.SetString("scale", scale); _player.SetString("cscale", cscale); _player.SetString("dscale", dscale); _player.SetString("deband", deband);
+        _player.SetString("hdr-compute-peak", level == 2 ? "yes" : "auto");
+    }
+
+    public IReadOnlyList<(string Id, string Label)> AudioDevices
+    {
+        get
+        {
+            var list = new List<(string, string)>();
+            try
+            {
+                var json = _player?.GetString("audio-device-list");
+                if (string.IsNullOrWhiteSpace(json)) return list;
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                foreach (var d in doc.RootElement.EnumerateArray())
+                    list.Add((d.GetProperty("name").GetString() ?? "auto", d.TryGetProperty("description", out var ds) ? ds.GetString() ?? "" : ""));
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException) { }
+            return list;
+        }
+    }
+    public void SetAudioDevice(string id) => _player?.SetString("audio-device", id);
+
     public void SetEqualizer(string? preset) { _eq = preset; ApplyAudioFilters(); }
     public void SetAdjust(string name, int value) => _player?.SetString(name, Math.Clamp(value, -100, 100).ToString(CultureInfo.InvariantCulture));
     public void SetDeinterlace(bool on) => _player?.SetBool("deinterlace", on);
     public void SetZoom(double factor) => _player?.SetString("video-zoom", Math.Log2(Math.Clamp(factor, 1, 4)).ToString("0.####", CultureInfo.InvariantCulture));
     public bool Muted { get => _player?.GetBool("mute") ?? false; set => _player?.SetBool("mute", value); }
-    public double Speed { get => _player?.GetDouble("speed") ?? 1; set => _player?.SetDouble("speed", Math.Clamp(value, 0.25, 4)); }
+    public double Speed { get => _player?.GetDouble("speed") ?? 1; set => _player?.SetDouble("speed", Math.Clamp(value, 0.1, 12)); }
     public bool Loop { get => _loop; set { _loop = value; _player?.SetString("loop-file", value ? "inf" : "no"); } }
 
     public void StepFrame(bool forward)

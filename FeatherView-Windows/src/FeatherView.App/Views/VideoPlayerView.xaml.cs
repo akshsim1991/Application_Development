@@ -109,7 +109,7 @@ public partial class VideoPlayerView : UserControl
     {
         if (Vm is not { } vm) return;
         var menu = new ContextMenu();
-        foreach (var s in vm.Speeds)
+        foreach (var s in vm.Speeds.Where(x => vm.IsExtendedEngine || (x >= 0.25 && x <= 4)))
             menu.Items.Add(Item(s.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "×", () => vm.SetSpeed(s), check: vm.SpeedText == s.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "×"));
         Open((Button)sender, menu);
     }
@@ -156,6 +156,13 @@ public partial class VideoPlayerView : UserControl
             menu.Items.Add(Item("Audio earlier (-0.1 s)", () => vm.AudioDelay -= 0.1));
             menu.Items.Add(Item("Audio later (+0.1 s)", () => vm.AudioDelay += 0.1));
             menu.Items.Add(Item("Reset audio delay", () => vm.AudioDelay = 0));
+            var devices = vm.AudioDevices;
+            if (devices.Count > 1)
+            {
+                var dev = new MenuItem { Header = "Sound output device" };
+                foreach (var (id, label) in devices) { var did = id; dev.Items.Add(Item(string.IsNullOrWhiteSpace(label) ? id : label, () => vm.SetAudioDevice(did), check: vm.AudioDeviceId == did)); }
+                menu.Items.Add(dev);
+            }
         }
         Open((Button)sender, menu);
     }
@@ -182,6 +189,11 @@ public partial class VideoPlayerView : UserControl
         var eq = new MenuItem { Header = "Audio equalizer", IsEnabled = vm.CanEqualize };
         foreach (var (name, label) in FeatherView.Core.Video.AudioEqualizer.Presets) { var n = name; eq.Items.Add(Item(label, () => vm.EqPreset = n, check: vm.EqPreset == n)); }
         menu.Items.Add(eq);
+        var quality = new MenuItem { Header = "Picture quality (scaling, HDR)", IsEnabled = vm.CanAdjust };
+        foreach (var (lvl, label) in new[] { (0, "Fast (lowest load)"), (1, "Balanced"), (2, "High quality (sharper scaling, HDR peak detection, debanding)") })
+            { var l = lvl; quality.Items.Add(Item(label, () => vm.SetQuality(l), check: vm.Quality == l)); }
+        menu.Items.Add(quality);
+        menu.Items.Add(Item("Video tools: cut a part, extract the sound, make a GIF...", () => vm.RequestVideoTools()));
         var marks = new MenuItem { Header = "Bookmarks" };
         marks.Items.Add(Item("Add bookmark here", () => vm.AddBookmark()));
         var existing = vm.CurrentBookmarks;

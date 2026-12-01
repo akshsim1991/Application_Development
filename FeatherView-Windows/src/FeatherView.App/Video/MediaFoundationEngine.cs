@@ -187,6 +187,9 @@ public sealed class MediaFoundationEngine : IVideoEngine
     public void SetAdjust(string name, int value) { }          // not available in the built-in player
     public void SetDeinterlace(bool on) { }
     public void SetEqualizer(string? preset) { }
+    public void SetQuality(int level) { }
+    public IReadOnlyList<(string Id, string Label)> AudioDevices => Array.Empty<(string, string)>();
+    public void SetAudioDevice(string id) { }
 
     public void SetFit(FeatherView.Core.Video.VideoFit fit)
     {

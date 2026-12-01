@@ -476,6 +476,7 @@
                         </Border>
             <TextBlock Text="{Binding ErrorText}" Visibility="{Binding HasError, Converter={StaticResource B2V}}" Foreground="{DynamicResource SubtleTextBrush}"
                        FontSize="15" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="460" VerticalAlignment="Center" HorizontalAlignment="Center" />
+            <Button Content="{Binding CodecButtonText}" Command="{Binding OpenCodecStoreCommand}" Style="{StaticResource PrimaryButton}" Visibility="{Binding HasCodecHint, Converter={StaticResource B2V}}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,110,0,0" />
                         <Grid x:Name="GalleryArea" Visibility="{Binding IsGallery, Converter={StaticResource B2V}}">
                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                             <!-- Folders inside this folder, with an Up button: lets you move around a drive or folder tree -->
@@ -550,6 +551,10 @@
                                                             </Style>
                                                         </TextBlock.Style>
                                                     </TextBlock>
+                                                    <TextBlock Text="{Binding StarsText}" Visibility="{Binding HasStars, Converter={StaticResource B2V}}" FontSize="12" Foreground="#FFFFC83D" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="6,0,0,4" IsHitTestVisible="False">
+                                                        <TextBlock.Effect><DropShadowEffect ShadowDepth="1" BlurRadius="3" Color="Black" Opacity="0.9" /></TextBlock.Effect>
+                                                    </TextBlock>
+                                                    <Ellipse Width="12" Height="12" Fill="{Binding LabelBrush}" Stroke="#99000000" StrokeThickness="1" Visibility="{Binding HasLabel, Converter={StaticResource B2V}}" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,6,6,0" IsHitTestVisible="False" />
                                                     <TextBlock Text="Cannot preview" Foreground="{DynamicResource SubtleTextBrush}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                         <TextBlock.Style>
                                                             <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -642,6 +647,7 @@
                                 </Border>
                                 <TextBlock Text="{Binding InfoTitle}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding InfoSubtitle}" Margin="0,3,0,0" Foreground="{DynamicResource SubtleTextBrush}" />
+                                <TextBlock Text="{Binding InfoTagText}" Margin="0,3,0,0" Foreground="#FFFFC83D" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding InfoDimensions}" Margin="0,2,0,0" Foreground="{DynamicResource SubtleTextBrush}" />
                                 <Button Content="Show in Explorer" Style="{StaticResource TextButton}" Command="{Binding ShowInExplorerCommand}" HorizontalAlignment="Left" Padding="12,5" Margin="0,10,0,0" />
                             </StackPanel>

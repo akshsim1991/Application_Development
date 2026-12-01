@@ -1,0 +1,5 @@
+PackageIdentifier: akshsim1991.FeatherView
+PackageVersion: 2026.12.01          # the release version (yyyy.MM.dd)
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

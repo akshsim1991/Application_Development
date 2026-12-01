@@ -33,7 +33,7 @@ public sealed class ThemeService
 
     private string ThemeFile(AppTheme mode) => mode switch
     {
-        AppTheme.Glass => "Glass", AppTheme.Amoled => "Amoled", AppTheme.Midnight => "Midnight", AppTheme.Forest => "Forest", AppTheme.Sepia => "Sepia",
+        AppTheme.Glass => "Glass", AppTheme.HighContrast => "HighContrast", AppTheme.Amoled => "Amoled", AppTheme.Midnight => "Midnight", AppTheme.Forest => "Forest", AppTheme.Sepia => "Sepia",
         _ => IsDark ? "Dark" : "Light",
     };
 

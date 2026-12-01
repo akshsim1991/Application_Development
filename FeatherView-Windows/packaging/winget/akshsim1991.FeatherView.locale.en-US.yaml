@@ -1,0 +1,9 @@
+PackageIdentifier: akshsim1991.FeatherView
+PackageVersion: 2026.12.01
+PackageLocale: en-US
+Publisher: Akshaya Simha
+PackageName: Feather View
+ShortDescription: Lightweight, offline photo and video viewer with tabs, playlists, duplicate finder, ratings and more.
+License: Proprietary
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

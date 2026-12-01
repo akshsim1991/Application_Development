@@ -26,7 +26,7 @@ public static class ImageExport
         return (Math.Max(1, (int)Math.Round(w * s)), Math.Max(1, (int)Math.Round(h * s)));
     }
 
-    public static string Export(string source, string destFolder, ExportFormat format, int maxEdge, int quality)
+    public static string Export(string source, string destFolder, ExportFormat format, int maxEdge, int quality, int quarterTurns = 0, bool flip = false, string suffix = "")
     {
         BitmapSource bmp;
         using (var fs = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
@@ -36,6 +36,7 @@ public static class ImageExport
             bmp = ImageLoader.ApplyOrientation(frame, ExifReader.ReadOrientation(frame));   // keep the picture upright
             bmp.Freeze();
         }
+        if (quarterTurns != 0 || flip) { bmp = ImageLoader.Transform(bmp, quarterTurns, flip); bmp.Freeze(); }
         var (w, h) = TargetSize(bmp.PixelWidth, bmp.PixelHeight, maxEdge);
         if (w != bmp.PixelWidth)
         {
@@ -53,7 +54,7 @@ public static class ImageExport
         BitmapEncoder enc = format == ExportFormat.Png ? new PngBitmapEncoder() : new JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 40, 100) };
         enc.Frames.Add(BitmapFrame.Create(bmp));            // no metadata is passed on
         Directory.CreateDirectory(destFolder);
-        var dest = UniquePath(destFolder, Path.GetFileNameWithoutExtension(source), format == ExportFormat.Png ? ".png" : ".jpg");
+        var dest = UniquePath(destFolder, Path.GetFileNameWithoutExtension(source) + suffix, format == ExportFormat.Png ? ".png" : ".jpg");
         using (var o = File.Create(dest)) enc.Save(o);
         return dest;
     }

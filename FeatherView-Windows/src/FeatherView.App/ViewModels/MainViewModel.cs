@@ -91,6 +91,7 @@ public sealed class MainViewModel : ObservableObject
         Video.InfoReady += lines => { Info.Clear(); foreach (var (l, v) in lines) Info.Add(new InfoLine(l, v)); };
         Video.ToggleFullscreenRequested += () => IsFullscreen = !IsFullscreen;
         Video.SettingsChanged += () => SaveSettings();
+        Video.VideoToolsRequested += () => _ = OpenVideoToolsAsync();
         Video.FolderVideosProvider = () => _files.Where(f => f.Kind == MediaKind.Video).ToList();
         Video.PlaylistItemStarted += OnPlaylistItemStarted;
         Video.PropertyChanged += (_, e) =>
@@ -248,6 +249,7 @@ public sealed class MainViewModel : ObservableObject
             if (Mode == ViewMode.Video && Video.IsCurrent(f)) Video.Stop();
             StopGif();
             File.Move(f.Path, dest);
+            Library?.Move(f.Path, dest); Library?.Save();
             if (!string.IsNullOrEmpty(_folderPath)) LoadFolder(_folderPath, dest, gallery: IsGallery);
             StatusText = "Renamed to " + input;
         }
@@ -269,12 +271,12 @@ public sealed class MainViewModel : ObservableObject
             try
             {
                 var dest = ImageExport.UniquePath(folder, Path.GetFileNameWithoutExtension(f.Name), Path.GetExtension(f.Name));
-                if (move) File.Move(f.Path, dest); else File.Copy(f.Path, dest);
+                if (move) { File.Move(f.Path, dest); Library?.Move(f.Path, dest); } else File.Copy(f.Path, dest);
                 done++;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed++; _log.Warn($"File {(move ? "move" : "copy")} failed ({ex.GetType().Name})."); }
         }
-        if (move && done > 0) Reload();
+        if (move && done > 0) { Library?.Save(); Reload(); }
         StatusText = $"{(move ? "Moved" : "Copied")} {done} file{(done == 1 ? "" : "s")} to {folder}" + (failed > 0 ? $" ({failed} failed)" : "");
         if (failed > 0) _dialogs.Error(move ? "Move" : "Copy", $"{failed} file(s) could not be {(move ? "moved" : "copied")}.");
     }
@@ -293,6 +295,107 @@ public sealed class MainViewModel : ObservableObject
         var images = TargetFiles().Where(f => f.Kind == MediaKind.Image).ToList();
         if (images.Count == 0) { _dialogs.Info("Resize / convert", "Select one or more pictures first."); return; }
         _dialogs.ShowConvert(new ConvertViewModel(images, _dialogs, _log));
+    }
+
+    // ---- ratings, colour labels and keywords ----
+    public MediaLibrary? Library { get; set; }
+
+    private void RefreshTags(IEnumerable<MediaFile> files)
+    {
+        var paths = new HashSet<string>(files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
+        foreach (var i in Gallery.Items) if (paths.Contains(i.File.Path)) i.RefreshTag();
+        OnPropertyChanged(nameof(InfoTagText));
+    }
+
+    public void SetRatingForTargets(int stars)
+    {
+        var files = TargetFiles(); if (Library == null || files.Count == 0) return;
+        foreach (var f in files) Library.SetRating(f.Path, stars);
+        Library.Save(); RefreshTags(files);
+        StatusText = stars == 0 ? "Rating removed" : $"Rated {new string('★', stars)}";
+    }
+
+    public void SetLabelForTargets(ColorLabel label)
+    {
+        var files = TargetFiles(); if (Library == null || files.Count == 0) return;
+        foreach (var f in files) Library.SetLabel(f.Path, label);
+        Library.Save(); RefreshTags(files);
+        StatusText = label == ColorLabel.None ? "Colour label removed" : $"Labelled {label}";
+    }
+
+    public void EditKeywordsForTargets()
+    {
+        var files = TargetFiles(); if (Library == null || files.Count == 0) return;
+        var current = files.Count == 1 ? string.Join(", ", Library.Get(files[0].Path).Keywords) : "";
+        var text = _dialogs.Prompt("Keywords", files.Count == 1 ? "Keywords for this file, separated by commas. Search for them in the search box." : $"Keywords for {files.Count} files (replaces their keywords), separated by commas:", current);
+        if (text == null) return;
+        var words = MediaLibrary.ParseKeywords(text);
+        foreach (var f in files) Library.SetKeywords(f.Path, words);
+        Library.Save(); RefreshTags(files);
+        StatusText = words.Count == 0 ? "Keywords cleared" : "Keywords saved";
+    }
+
+    /// <summary>Rating, label and keywords of the file shown, for the Details panel.</summary>
+    public string InfoTagText
+    {
+        get
+        {
+            var f = TargetFile; if (Library == null || f == null) return "";
+            var t = Library.Get(f.Path); if (t.IsEmpty) return "";
+            var parts = new List<string>();
+            if (t.Rating > 0) parts.Add(new string('★', t.Rating) + new string('☆', 5 - t.Rating));
+            if (t.Label != ColorLabel.None) parts.Add(t.Label.ToString());
+            if (t.Keywords.Count > 0) parts.Add(string.Join(", ", t.Keywords));
+            return string.Join("  ·  ", parts);
+        }
+    }
+
+    /// <summary>The search box understands rating:3 (3 stars or more), label:red and plain words (file names and keywords).</summary>
+    private static (string Plain, int Rating, ColorLabel Label) ParseSearch(string? text)
+    {
+        int rating = 0; var label = ColorLabel.None; var plain = new List<string>();
+        foreach (var w in (text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if ((w.StartsWith("rating:", StringComparison.OrdinalIgnoreCase) || w.StartsWith("stars:", StringComparison.OrdinalIgnoreCase)) && int.TryParse(w[(w.IndexOf(':') + 1)..], out var r)) rating = Math.Clamp(r, 0, 5);
+            else if (w.StartsWith("label:", StringComparison.OrdinalIgnoreCase) && Enum.TryParse<ColorLabel>(w[6..], true, out var l)) label = l;
+            else plain.Add(w);
+        }
+        return (string.Join(" ", plain), rating, label);
+    }
+
+    // ---- duplicates and batch rename ----
+    public void FindDuplicates()
+    {
+        if (_source.Count < 2) { _dialogs.Info("Find duplicates", "Open a folder with some pictures or videos first."); return; }
+        var vm = new DuplicatesViewModel(_source.ToList(), _dialogs, _log);
+        _dialogs.ShowDuplicates(vm);
+        if (vm.Removed.Count > 0) Reload();
+    }
+
+    public void BatchRenameSelection()
+    {
+        var files = TargetFiles();
+        if (files.Count < 2) { _dialogs.Info("Batch rename", "Select two or more files first (check boxes, Ctrl+click, Shift+click or a drag rectangle)."); return; }
+        var vm = new BatchRenameViewModel(files.Select(f => f.Path), (a, b) => Library?.Move(a, b), _log);
+        _dialogs.ShowBatchRename(vm);
+        if (vm.Done) { Library?.Save(); Reload(); }
+    }
+
+    // ---- save a rotated / flipped copy ----
+    public void SaveRotatedCopy()
+    {
+        var f = Current;
+        if (f == null || f.Kind != MediaKind.Image) return;
+        if (_rotation == 0 && !_flip) { _dialogs.Info("Save rotated copy", "Rotate or flip the picture first (R, L, or the toolbar), then save the copy."); return; }
+        try
+        {
+            var png = Path.GetExtension(f.Name).Equals(".png", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(f.Name).Equals(".gif", StringComparison.OrdinalIgnoreCase);
+            var dest = ImageExport.Export(f.Path, Path.GetDirectoryName(f.Path)!, png ? ExportFormat.Png : ExportFormat.Jpeg, 0, 95, _rotation, _flip, " (rotated)");
+            StatusText = "Saved a rotated copy: " + Path.GetFileName(dest) + " (the original was not changed)";
+            Reload();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        { _log.Warn($"Rotated copy failed ({ex.GetType().Name})."); _dialogs.Error("Save rotated copy", "The rotated copy could not be saved."); }
     }
 
     // ---- always on top (like MPC-HC) ----
@@ -320,13 +423,23 @@ public sealed class MainViewModel : ObservableObject
         if (vm.Done) Reload();   // the new file appears in the folder
     }
 
+    private async Task OpenVideoToolsAsync()
+    {
+        var file = Video.CurrentFile;
+        if (file == null) return;
+        var ffmpeg = await EnsureFfmpegAsync();
+        if (ffmpeg == null) return;
+        _dialogs.ShowVideoTools(new VideoToolsViewModel(ffmpeg, file, Video.CurrentPosition, Video.CurrentDuration, _log));
+        Reload();
+    }
+
     private async Task<string?> EnsureFfmpegAsync()
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var found = FfmpegLocator.Find(AppContext.BaseDirectory, local);
         if (found != null) return found;
         if (!_dialogs.Confirm("Merge videos needs a free video tool",
-                "Joining videos uses ffmpeg, a free open-source program. It is about 30 MB and is downloaded once from this project's own releases page, checked against its fingerprint, and kept in your user profile. Download it now?", "Download"))
+                "Merging and editing videos uses ffmpeg, a free open-source program. It is about 30 MB and is downloaded once from this project's own releases page, checked against its fingerprint, and kept in your user profile. Download it now?", "Download"))
             return null;
         var cts = new CancellationTokenSource();
         var progress = _dialogs.ShowDownloadProgress("Downloading ffmpeg", () => cts.Cancel());
@@ -686,7 +799,15 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Applies the quick filter and search to the source list and refreshes counts and the gallery. Returns the selected index.</summary>
     private int RebuildFiles(string? keepPath, int fallbackIndex, out bool found)
     {
-        _files = _source.Where(f => MediaFilter.Matches(f, _filter, _searchText)).ToList();
+        var (plain, minRating, wantLabel) = ParseSearch(_searchText);
+        var lib = Library;
+        _files = _source.Where(f =>
+        {
+            bool ok = MediaFilter.Matches(f, _filter, plain);
+            if (!ok && lib != null && plain.Length > 0 && MediaFilter.Matches(f, _filter, "")) ok = lib.MatchesKeyword(f.Path, plain);     // a word can also match a keyword
+            if (ok && lib != null && (minRating > 0 || wantLabel != ColorLabel.None)) { var t = lib.Get(f.Path); ok = t.Rating >= minRating && (wantLabel == ColorLabel.None || t.Label == wantLabel); }
+            return ok;
+        }).ToList();
         _counts = MediaFilter.Count(_source);
         int idx = keepPath == null ? -1 : _files.FindIndex(f => f.Path.Equals(keepPath, StringComparison.OrdinalIgnoreCase));
         List<string>? labels = null;
@@ -1033,7 +1154,7 @@ public sealed class MainViewModel : ObservableObject
         Gallery.Select(index);
         var file = _files[index];
         StopGif();
-        ErrorText = null;
+        ErrorText = null; CodecStoreUri = null; CodecStoreName = null;
         UpdateStatus();
 
         if (file.Kind == MediaKind.Video)
@@ -1052,7 +1173,10 @@ public sealed class MainViewModel : ObservableObject
         if (Mode == ViewMode.Video) Mode = ViewMode.Photo;
         try
         {
-            var li = await Task.Run(() => ImageLoader.Load(file.Path), ct);
+            var key = file.Path + "|" + file.LastWriteUtc.Ticks;
+            LoadedImage? li;
+            lock (_prefetch) { _prefetch.TryGetValue(key, out li); _prefetch.Remove(key); }
+            li ??= await Task.Run(() => ImageLoader.Load(file.Path), ct);
             if (ct.IsCancellationRequested) return;
             _base = li.Image; _gifFrame = null; _rotation = 0; _flip = false;
             CurrentImage = _base;
@@ -1061,6 +1185,7 @@ public sealed class MainViewModel : ObservableObject
             UpdateStatus(li.PixelWidth, li.PixelHeight);
             if (_compare) _ = LoadCompareAsync();
             if (li.Gif != null) StartGif(li.Gif);
+            PrefetchNeighbours(index);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -1068,7 +1193,44 @@ public sealed class MainViewModel : ObservableObject
             if (ct.IsCancellationRequested) return;
             _log.Error($"Could not open an image ({ex.GetType().Name}: {ex.Message}).", ex);
             _base = null; CurrentImage = null; ImageId = file.Path; Info.Clear();
-            ErrorText = "This file could not be opened. It may be damaged, or use a format this version of Windows cannot decode.";
+            var hint = CodecHints.For(file.Name);
+            CodecStoreUri = hint?.StoreUri; CodecStoreName = hint?.Name;
+            ErrorText = hint != null
+                ? $"Windows needs a free extension to open this picture type ({hint.Formats}): {hint.Name}. Press the button below to get it from the Microsoft Store, then open the picture again."
+                : "This file could not be opened. It may be damaged, or use a format this version of Windows cannot decode.";
+        }
+    }
+
+    // ---- picture types that need a Microsoft Store codec ----
+    private string? _codecUri, _codecName;
+    public string? CodecStoreUri { get => _codecUri; private set { Set(ref _codecUri, value); OnPropertyChanged(nameof(HasCodecHint)); } }
+    public string? CodecStoreName { get => _codecName; private set { Set(ref _codecName, value); OnPropertyChanged(nameof(CodecButtonText)); } }
+    public bool HasCodecHint => HasError && _codecUri != null;
+    public string CodecButtonText => _codecName == null ? "" : "Get " + _codecName;
+    public RelayCommand OpenCodecStoreCommand => _codecCmd ??= new RelayCommand(() =>
+    {
+        if (_codecUri == null) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_codecUri) { UseShellExecute = true }); } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    });
+    private RelayCommand? _codecCmd;
+
+    // ---- the next and previous picture are decoded in the background so that flipping through feels instant ----
+    private readonly Dictionary<string, LoadedImage> _prefetch = new();
+    private void PrefetchNeighbours(int index)
+    {
+        if (_files.Count < 2) return;
+        foreach (var i in new[] { (index + 1) % _files.Count, (index - 1 + _files.Count) % _files.Count })
+        {
+            var f = _files[i];
+            if (f.Kind != MediaKind.Image || f.Length > 60L * 1024 * 1024) continue;       // very large files are not worth the memory
+            var key = f.Path + "|" + f.LastWriteUtc.Ticks;
+            lock (_prefetch) { if (_prefetch.ContainsKey(key)) continue; if (_prefetch.Count >= 3) _prefetch.Clear(); _prefetch[key] = null!; }
+            _ = Task.Run(() =>
+            {
+                LoadedImage? li = null;
+                try { li = ImageLoader.Load(f.Path); } catch (Exception) { }
+                lock (_prefetch) { if (li != null && _prefetch.ContainsKey(key)) _prefetch[key] = li; else _prefetch.Remove(key); }
+            });
         }
     }
 
@@ -1120,7 +1282,7 @@ public sealed class MainViewModel : ObservableObject
 
     private void UpdateStatus(int w = 0, int h = 0)
     {
-        OnPropertyChanged(nameof(SelectedCountText)); OnPropertyChanged(nameof(IsFavorite));
+        OnPropertyChanged(nameof(SelectedCountText)); OnPropertyChanged(nameof(IsFavorite)); OnPropertyChanged(nameof(InfoTagText));
         var f = Current;
         if (f == null) { StatusText = ""; return; }
         var dims = w > 0 ? $"  ·  {w}×{h}" : "";

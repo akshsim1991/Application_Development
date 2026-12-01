@@ -63,6 +63,9 @@ public sealed class WpfDialogService : IDialogService
     }
 
     public void ShowConvert(FeatherView.ViewModels.ConvertViewModel vm) => Prepare(new ConvertWindow(vm)).ShowDialog();
+    public void ShowVideoTools(FeatherView.ViewModels.VideoToolsViewModel vm) => Prepare(new VideoToolsWindow(vm)).ShowDialog();
+    public void ShowDuplicates(FeatherView.ViewModels.DuplicatesViewModel vm) => Prepare(new DuplicatesWindow(vm)).ShowDialog();
+    public void ShowBatchRename(FeatherView.ViewModels.BatchRenameViewModel vm) => Prepare(new BatchRenameWindow(vm)).ShowDialog();
     public void ShowShortcuts() => Prepare(new ShortcutsWindow()).ShowDialog();
 
     public void ShowMerge(FeatherView.ViewModels.MergeViewModel vm) => Prepare(new MergeWindow(vm)).ShowDialog();

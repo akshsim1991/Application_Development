@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace FeatherView.Core.Settings;
 
 [JsonConverter(typeof(JsonStringEnumConverter<AppTheme>))]
-public enum AppTheme { System, Light, Dark, Amoled, Midnight, Forest, Sepia, Glass }
+public enum AppTheme { System, Light, Dark, Amoled, Midnight, Forest, Sepia, Glass, HighContrast }
 
 [JsonConverter(typeof(JsonStringEnumConverter<VideoEnginePreference>))]
 public enum VideoEnginePreference { Auto, MediaFoundation, Mpv }
@@ -76,6 +76,7 @@ public sealed class AppSettings
     public bool VideoLoop { get; set; }
     public FeatherView.Core.Video.RepeatMode VideoRepeat { get; set; } = FeatherView.Core.Video.RepeatMode.Off;   // play once / repeat all / repeat one
     public bool VideoShuffle { get; set; }
+    public int VideoQuality { get; set; } = 1;              // 0 fast, 1 balanced, 2 high quality scaling (extended engine)
     public string AudioEqPreset { get; set; } = "flat";     // equalizer preset (extended engine)
     public bool AlwaysOnTop { get; set; }                   // keep the window above other windows
     // subtitle download (OpenSubtitles): the user's own free API key and account

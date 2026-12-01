@@ -1,0 +1,11 @@
+PackageIdentifier: akshsim1991.FeatherView
+PackageVersion: 2026.12.01
+InstallerType: inno
+Scope: user
+InstallModes: [interactive, silent, silentWithProgress]
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/akshsim1991/Application_Development/releases/download/featherview-v2026.12.01/FeatherView-Setup-2026.12.01.exe
+    InstallerSha256: <SHA-256 from latest.json>
+ManifestType: installer
+ManifestVersion: 1.6.0

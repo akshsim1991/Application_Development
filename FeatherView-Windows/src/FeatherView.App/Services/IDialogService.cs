@@ -20,6 +20,9 @@ public interface IDialogService
     void ShowMerge(FeatherView.ViewModels.MergeViewModel vm);
     void ShowConvert(FeatherView.ViewModels.ConvertViewModel vm);
     void ShowShortcuts();
+    void ShowVideoTools(FeatherView.ViewModels.VideoToolsViewModel vm);
+    void ShowDuplicates(FeatherView.ViewModels.DuplicatesViewModel vm);
+    void ShowBatchRename(FeatherView.ViewModels.BatchRenameViewModel vm);
     IProgress<double> ShowDownloadProgress(string title, Action cancel);
     void CloseDownloadProgress();
 }

@@ -184,7 +184,7 @@ public sealed class VideoMerger
             {
                 list = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "fv-merge-" + Guid.NewGuid().ToString("N") + ".txt");
                 await File.WriteAllTextAsync(list, BuildConcatList(inputs), new UTF8Encoding(false), ct).ConfigureAwait(false);
-                var r = await RunFfmpegAsync(CopyArgs(list, output), total, progress, ct).ConfigureAwait(false);
+                var r = await RunFfmpegAsync(_ffmpeg, CopyArgs(list, output), total, progress, ct).ConfigureAwait(false);
                 if (r.Ok) return new MergeResult(true, output, null, false);
                 TryDelete(output);
                 if (r.Cancelled) return new MergeResult(false, output, null, false, true);
@@ -192,7 +192,7 @@ public sealed class VideoMerger
                 // Auto: the container could not take the streams as they are -> re-encode below
             }
             var enc = await ChooseEncoderAsync(ct).ConfigureAwait(false);
-            var re = await RunFfmpegAsync(ReencodeArgs(probes, output, enc), total, progress, ct).ConfigureAwait(false);
+            var re = await RunFfmpegAsync(_ffmpeg, ReencodeArgs(probes, output, enc), total, progress, ct).ConfigureAwait(false);
             if (re.Ok) return new MergeResult(true, output, null, true);
             TryDelete(output);
             return re.Cancelled ? new MergeResult(false, output, null, true, true) : new MergeResult(false, output, re.Error, true);
@@ -200,11 +200,11 @@ public sealed class VideoMerger
         finally { if (list != null) TryDelete(list); }
     }
 
-    private async Task<(bool Ok, bool Cancelled, string? Error)> RunFfmpegAsync(string[] args, double totalSeconds, IProgress<double>? progress, CancellationToken ct)
+    internal static async Task<(bool Ok, bool Cancelled, string? Error)> RunFfmpegAsync(string ffmpeg, string[] args, double totalSeconds, IProgress<double>? progress, CancellationToken ct)
     {
         try
         {
-            var (code, _, err) = await RunAsync(_ffmpeg, args, line =>
+            var (code, _, err) = await RunAsync(ffmpeg, args, line =>
             {
                 // -progress prints "out_time_us=123456" (microseconds) about twice a second
                 if (line.StartsWith("out_time_us=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(12), out var us) && us > 0)
@@ -216,7 +216,7 @@ public sealed class VideoMerger
         catch (OperationCanceledException) { return (false, true, null); }
     }
 
-    private static async Task<(int Code, string Output, string Error)> RunAsync(string exe, string[] args, Action<string>? onLine, CancellationToken ct)
+    internal static async Task<(int Code, string Output, string Error)> RunAsync(string exe, string[] args, Action<string>? onLine, CancellationToken ct)
     {
         var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         foreach (var a in args) psi.ArgumentList.Add(a);
@@ -232,8 +232,8 @@ public sealed class VideoMerger
         return (p.ExitCode, so.ToString(), se.ToString());
     }
 
-    private static string Tail(string s) { s = s.Trim(); var lines = s.Split('\n'); return string.Join(" ", lines.TakeLast(3)).Trim(); }
-    private static void TryDelete(string p) { try { if (File.Exists(p)) File.Delete(p); } catch { } }
+    internal static string Tail(string s) { s = s.Trim(); var lines = s.Split('\n'); return string.Join(" ", lines.TakeLast(3)).Trim(); }
+    internal static void TryDelete(string p) { try { if (File.Exists(p)) File.Delete(p); } catch { } }
 }
 
 /// <summary>Finds ffmpeg: next to the app, in the per-user tools folder, or on the PATH.</summary>

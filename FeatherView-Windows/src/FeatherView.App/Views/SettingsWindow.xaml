@@ -36,6 +36,7 @@
                     <RadioButton Content="Forest green" IsChecked="{Binding Theme, Converter={StaticResource EnumEq}, ConverterParameter=Forest}" />
                     <RadioButton Content="Sepia (warm paper)" IsChecked="{Binding Theme, Converter={StaticResource EnumEq}, ConverterParameter=Sepia}" />
                     <RadioButton Content="Glass (translucent, Windows 11)" IsChecked="{Binding Theme, Converter={StaticResource EnumEq}, ConverterParameter=Glass}" />
+                    <RadioButton Content="High contrast (black, white and yellow)" IsChecked="{Binding Theme, Converter={StaticResource EnumEq}, ConverterParameter=HighContrast}" />
                 </WrapPanel>
 
                 <TextBlock Text="Tabs" Style="{StaticResource SectionTitle}" />
@@ -196,6 +197,11 @@
                 <TextBlock Text="File associations" Style="{StaticResource SectionTitle}" />
                 <TextBlock Text="The installer adds Feather View to the 'Open with' list. Windows lets only you choose the default app." TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" FontSize="12" Margin="0,0,0,8" />
                 <CheckBox Content="List Feather View in the Windows &quot;Open with&quot; menu for pictures and videos" IsChecked="{Binding RegisterOpenWith}" />
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                    <Button Content="Export settings..." Style="{StaticResource TextButton}" Click="ExportSettings_Click" Margin="0,0,8,0" />
+                    <Button Content="Import settings..." Style="{StaticResource TextButton}" Click="ImportSettings_Click" />
+                </StackPanel>
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" FontSize="12" Margin="0,0,0,8" Text="Export saves your settings to a file (for a new PC or a backup; saved passwords are left out). Import loads them, then press Save. Portable mode: put an empty file named portable.txt next to FeatherView.exe and settings, history, ratings and logs are kept in a data folder beside it." />
                 <Button Content="Open Windows default apps" Style="{StaticResource TextButton}" HorizontalAlignment="Left" Click="DefaultApps_Click" />
                     </StackPanel>
                 </ScrollViewer>

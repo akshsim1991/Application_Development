@@ -1,0 +1,41 @@
+<Window x:Class="FeatherView.Views.VideoToolsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Video tools" Width="540" SizeToContent="Height" Background="{DynamicResource BgBrush}" FontFamily="Segoe UI Variable, Segoe UI" FontSize="13"
+        UseLayoutRounding="True" ShowInTaskbar="False" ResizeMode="NoResize" WindowStartupLocation="CenterOwner">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="B2V" />
+        <Style TargetType="RadioButton"><Setter Property="Foreground" Value="{DynamicResource TextBrush}" /><Setter Property="Margin" Value="0,3,16,3" /></Style>
+    </Window.Resources>
+    <StackPanel Margin="22,18,22,16">
+        <TextBlock Text="Video tools" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding VideoName}" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,2,0,12" TextTrimming="CharacterEllipsis" />
+        <StackPanel IsEnabled="{Binding CanEdit}">
+            <WrapPanel Margin="0,0,0,8">
+                <RadioButton GroupName="mode" Content="Cut a part" IsChecked="True" Checked="Cut_Checked" />
+                <RadioButton GroupName="mode" Content="Extract the sound" Checked="Sound_Checked" />
+                <RadioButton GroupName="mode" Content="Make an animated GIF" Checked="Gif_Checked" />
+            </WrapPanel>
+            <Grid x:Name="TimesPanel" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="60" /><ColumnDefinition Width="110" /><ColumnDefinition Width="40" /><ColumnDefinition Width="60" /><ColumnDefinition Width="110" /></Grid.ColumnDefinitions>
+                <TextBlock Text="From" VerticalAlignment="Center" /><TextBox Grid.Column="1" Text="{Binding StartText, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" />
+                <TextBlock Grid.Column="3" Text="To" VerticalAlignment="Center" /><TextBox Grid.Column="4" Text="{Binding EndText, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" />
+            </Grid>
+            <StackPanel x:Name="CutPanel"><CheckBox Content="Fast cut without re-encoding (instant; the start snaps to the nearest earlier key frame)" IsChecked="{Binding FastCut}" /></StackPanel>
+            <StackPanel x:Name="SoundPanel" Visibility="Collapsed"><CheckBox Content="Convert to MP3 (off: keep the original sound track untouched)" IsChecked="{Binding Mp3}" /></StackPanel>
+            <StackPanel x:Name="GifPanel" Visibility="Collapsed">
+                <DockPanel Margin="0,2"><TextBlock DockPanel.Dock="Right" Width="50" TextAlignment="Right" Text="{Binding GifWidth}" Foreground="{DynamicResource SubtleTextBrush}" /><TextBlock Text="Width (pixels)" Width="110" /><Slider Minimum="160" Maximum="1280" TickFrequency="40" IsSnapToTickEnabled="True" Value="{Binding GifWidth}" /></DockPanel>
+                <DockPanel Margin="0,2"><TextBlock DockPanel.Dock="Right" Width="50" TextAlignment="Right" Text="{Binding GifFps}" Foreground="{DynamicResource SubtleTextBrush}" /><TextBlock Text="Frames per second" Width="110" /><Slider Minimum="5" Maximum="25" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding GifFps}" /></DockPanel>
+            </StackPanel>
+            <TextBlock Text="The result is a new file next to the video; the video itself is never changed." TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" FontSize="12" Margin="0,8,0,0" />
+        </StackPanel>
+        <ProgressBar Height="8" Minimum="0" Maximum="1" Value="{Binding Progress}" Visibility="{Binding Running, Converter={StaticResource B2V}}" Margin="0,12,0,0" />
+        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,10,0,0" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="Cancel" Style="{StaticResource TextButton}" Command="{Binding CancelCommand}" Visibility="{Binding Running, Converter={StaticResource B2V}}" Margin="0,0,8,0" />
+            <Button Content="Show in Explorer" Style="{StaticResource TextButton}" Click="Show_Click" Visibility="{Binding Done, Converter={StaticResource B2V}}" Margin="0,0,8,0" />
+            <Button Content="Start" Style="{StaticResource PrimaryButton}" Command="{Binding StartCommand}" IsEnabled="{Binding CanEdit}" Margin="0,0,8,0" />
+            <Button Content="Close" Style="{StaticResource TextButton}" IsCancel="True" Click="Close_Click" />
+        </StackPanel>
+    </StackPanel>
+</Window>

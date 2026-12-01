@@ -325,7 +325,7 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     // ---- preview pictures on the seek bar ----
     public string? FfmpegPath { get; set; }
     public bool SeekPreviewsEnabled => _settings().SeekPreviews;
-    public bool CanPreview => !IsStream && _file != null && FfmpegPath != null && _settings().SeekPreviews;
+    public bool CanPreview => !IsStream && _file != null && _settings().SeekPreviews;
     private readonly Dictionary<int, System.Windows.Media.Imaging.BitmapSource> _previewCache = new();
     private CancellationTokenSource? _previewCts;
     public event Action? PreviewToolRequested;
@@ -344,6 +344,14 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         int bucket = (int)Math.Round(seconds / step);
         if (_previewCache.TryGetValue(bucket, out var hit)) return hit;
         _previewCts?.Cancel(); var cts = _previewCts = new CancellationTokenSource();
+        if (FfmpegPath == null)
+        {
+            // No ffmpeg yet: use Windows' own decoder so the pictures work straight away.
+            var pic = await ScrubPreviewAsync(bucket * step, cts.Token);
+            if (pic != null) { if (_previewCache.Count > 120) _previewCache.Clear(); _previewCache[bucket] = pic; return pic; }
+            if (!cts.IsCancellationRequested && !_askedPreviewTool) { _askedPreviewTool = true; PreviewToolRequested?.Invoke(); }   // a format Windows can't decode: offer the one-time ffmpeg download
+            return null;
+        }
         var path = _file.Path; var ff = FfmpegPath!;
         var bytes = await FramePreview.ExtractAsync(ff, path, bucket * step, 256, cts.Token);
         if (bytes == null || cts.IsCancellationRequested || _file?.Path != path) return null;
@@ -357,6 +365,51 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
         catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or IOException) { return null; }
     }
     public void CancelPreview() => _previewCts?.Cancel();
+
+    private bool _askedPreviewTool;
+    private System.Windows.Media.MediaPlayer? _scrub; private string? _scrubPath; private bool _scrubOpen, _scrubBusy;
+    private TaskCompletionSource<bool>? _scrubOpened;
+
+    /// <summary>One frame through a separate, silent Windows MediaPlayer (works for the formats Windows decodes; null otherwise).</summary>
+    private async Task<System.Windows.Media.Imaging.BitmapSource?> ScrubPreviewAsync(double seconds, CancellationToken ct)
+    {
+        if (_file == null || _scrubBusy) return null;
+        _scrubBusy = true;
+        try
+        {
+            var path = _file.Path;
+            if (_scrub == null || _scrubPath != path)
+            {
+                _scrub?.Close();
+                _scrub = new System.Windows.Media.MediaPlayer { ScrubbingEnabled = true, Volume = 0 };
+                _scrubPath = path; _scrubOpen = false;
+                var opened = _scrubOpened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _scrub.MediaOpened += (_, _) => opened.TrySetResult(true);
+                _scrub.MediaFailed += (_, _) => opened.TrySetResult(false);
+                _scrub.Open(new Uri(path));
+                _scrub.Pause();
+            }
+            if (!_scrubOpen)
+            {
+                var done = await Task.WhenAny(_scrubOpened!.Task, Task.Delay(2500, ct));
+                if (done != _scrubOpened.Task || !_scrubOpened.Task.Result) return null;
+                _scrubOpen = true;
+            }
+            var p = _scrub; int w = p.NaturalVideoWidth, h = p.NaturalVideoHeight;
+            if (w <= 0 || h <= 0) return null;
+            p.Position = TimeSpan.FromSeconds(Math.Max(0, seconds));
+            await Task.Delay(220, ct);                      // the decoder needs a moment to deliver the frame at the new position
+            if (ct.IsCancellationRequested || _file?.Path != path) return null;
+            int tw = 256, th = Math.Max(1, (int)Math.Round(256.0 * h / w));
+            var dv = new System.Windows.Media.DrawingVisual();
+            using (var dc = dv.RenderOpen()) dc.DrawVideo(p, new System.Windows.Rect(0, 0, tw, th));
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(tw, th, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(dv); rtb.Freeze();
+            return rtb;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or UriFormatException or System.ComponentModel.Win32Exception) { return null; }
+        finally { _scrubBusy = false; }
+    }
 
     public int Quality => _settings().VideoQuality;
     public void SetQuality(int level) { _settings().VideoQuality = level; _engine?.SetQuality(level); OnPropertyChanged(nameof(Quality)); Toast(level == 0 ? "Picture quality: fast" : level == 2 ? "Picture quality: high" : "Picture quality: balanced"); }

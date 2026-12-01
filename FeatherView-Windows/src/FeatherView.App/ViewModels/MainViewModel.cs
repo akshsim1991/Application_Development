@@ -91,7 +91,7 @@ public sealed class MainViewModel : ObservableObject
         Video.InfoReady += lines => { Info.Clear(); foreach (var (l, v) in lines) Info.Add(new InfoLine(l, v)); };
         Video.ToggleFullscreenRequested += () => IsFullscreen = !IsFullscreen;
         Video.SettingsChanged += () => SaveSettings();
-        Video.PreviewToolRequested += async () => { var f = await EnsureFfmpegAsync(); if (f != null) Video.FfmpegPath = f; else Video.SetSeekPreviews(false); };
+        Video.PreviewToolRequested += async () => { var f = await EnsureFfmpegAsync(); if (f != null) Video.FfmpegPath = f; };
         Video.VideoToolsRequested += () => _ = OpenVideoToolsAsync();
         Video.FolderVideosProvider = () => _files.Where(f => f.Kind == MediaKind.Video).ToList();
         Video.PlaylistItemStarted += OnPlaylistItemStarted;
@@ -522,8 +522,8 @@ public sealed class MainViewModel : ObservableObject
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var found = FfmpegLocator.Find(AppContext.BaseDirectory, local);
         if (found != null) return found;
-        if (!_dialogs.Confirm("Merge videos needs a free video tool",
-                "Merging and editing videos uses ffmpeg, a free open-source program. It is about 30 MB and is downloaded once from this project's own releases page, checked against its fingerprint, and kept in your user profile. Download it now?", "Download"))
+        if (!_dialogs.Confirm("Video tool needed",
+                "Preview pictures on the seek bar (for this video format), merging and editing videos use ffmpeg, a free open-source program. It is about 30 MB and is downloaded once from this project's own releases page, checked against its fingerprint, and kept in your user profile. Download it now?", "Download"))
             return null;
         var cts = new CancellationTokenSource();
         var progress = _dialogs.ShowDownloadProgress("Downloading ffmpeg", () => cts.Cancel());

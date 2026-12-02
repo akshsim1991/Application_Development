@@ -36,11 +36,17 @@ std::wstring ExpandEnv(const std::wstring& s) {
     o.resize(n - 1);
     return o;
 }
-bool FileExistsExpanded(const std::wstring& p) {
-    if (p.empty()) return false;
-    if (p.size() > 1 && p[0] == L'\\' && p[1] == L'\\') return true;   // strict local mode: never touch network paths
-    return GetFileAttributesW(ExpandEnv(p).c_str()) != INVALID_FILE_ATTRIBUTES;
+std::wstring ResolveExe(const std::wstring& p) {   // full path of a program: as given, or found the way Windows finds it (System32, PATH, App Paths); empty when it truly does not exist
+    if (p.empty()) return L"";
+    if (p.size() > 1 && p[0] == L'\\' && p[1] == L'\\') return p;   // strict local mode: never touch network paths
+    std::wstring e = ExpandEnv(p); if (GetFileAttributesW(e.c_str()) != INVALID_FILE_ATTRIBUTES) return e;
+    if (e.find_first_of(L"\\/:") != std::wstring::npos) return L"";   // a path was given and it is not there
+    wchar_t b[MAX_PATH]; if (SearchPathW(nullptr, e.c_str(), e.find(L'.') == std::wstring::npos ? L".exe" : nullptr, MAX_PATH, b, nullptr)) return b;
+    std::wstring nm = e; if (nm.find(L'.') == std::wstring::npos) nm += L".exe"; std::wstring key = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + nm;
+    for (HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) { HKEY k; if (RegOpenKeyExW(root, key.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k) == ERROR_SUCCESS) { wchar_t v[MAX_PATH]{}; DWORD n = sizeof v - 2, t = 0; bool ok = RegQueryValueExW(k, nullptr, nullptr, &t, (LPBYTE)v, &n) == ERROR_SUCCESS && (t == REG_SZ || t == REG_EXPAND_SZ); RegCloseKey(k); if (ok) { std::wstring r = ExpandEnv(v); if (r.size() > 1 && r.front() == L'"') { r.erase(0, 1); size_t q = r.find(L'"'); if (q != std::wstring::npos) r.erase(q); } if (GetFileAttributesW(r.c_str()) != INVALID_FILE_ATTRIBUTES) return r; } } }
+    return L"";
 }
+bool FileExistsExpanded(const std::wstring& p) { return !ResolveExe(p).empty(); }
 std::wstring Win32Err(DWORD e) {
     wchar_t* buf = nullptr;
     FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, e, 0, (LPWSTR)&buf, 0, nullptr);

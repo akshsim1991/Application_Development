@@ -1,5 +1,15 @@
 [
  {
+  "version": "3.11.1",
+  "date": "December 2026",
+  "items": [
+   "App updates: select several apps and update them all silently, one after another, with a summary at the end.",
+   "Right-click menu: new Delete button and 'Select all with missing file'; no more duplicate entries or false 'file missing' for programs found on PATH.",
+   "Drivers: Windows built-in drivers (dated 2006 by design) are no longer flagged as old; new Deep search queries Microsoft's servers for driver updates.",
+   "Security: Defender shows 'Passive' when another antivirus is active. Dark theme switches are easier to read."
+  ]
+ },
+ {
   "version": "3.11.0",
   "date": "November 2026",
   "items": [

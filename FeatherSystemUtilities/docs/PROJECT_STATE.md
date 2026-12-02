@@ -52,3 +52,6 @@ Remaining from the list: #1 maintenance plan, #5 per-process network/disk, #6 wi
 ## 3.11.0 (roadmap "Important" list, part 4)
 Done: #13 driver store cleanup (phase4.cpp ListDriverStore/RemoveDriverPkg via SetupUninstallOEMInfW without force; backup copies in DataDir\driverbackups; restore via SetupCopyOEMInfW; helper-whitelisted), #6 winget (RunCapture of winget.exe; table parsed by column positions; one-at-a-time upgrade; ids validated), #5 per-process activity (IO counters, TCP/UDP owner tables, TCP EStats bytes when elevated; UI polls procs.activity every 2 s).
 Remaining from the list: #1 maintenance plan (3.12).
+
+## 3.11.1 (fix round)
+Multi-select silent winget updates; shell Delete + select-missing; ResolveExe (PATH/App Paths) for missing-file checks; built-in drivers (`inboxDrv`) excluded from age flags; driver Deep search (WUA ssWindowsUpdate); Defender passive mode; dark switch contrast; dead code removed; winget parse/WMI queries hardened. Not verified on real Windows (see KI40).

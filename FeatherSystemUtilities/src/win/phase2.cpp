@@ -198,7 +198,9 @@ std::vector<PrivacyItem> SecurityChecklist() {
     auto add = [&](const wchar_t* id, const wchar_t* title, const wchar_t* state, const wchar_t* detail, const wchar_t* why, bool good) { PrivacyItem p; p.id = id; p.title = title; p.state = state; p.detail = detail; p.why = why; p.good = good; v.push_back(p); };
     // Microsoft Defender
     { int av = -1, rt = -1, age = -1; bool ok = WmiBool(L"root\\Microsoft\\Windows\\Defender", L"SELECT AntivirusEnabled FROM MSFT_MpComputerStatus", L"AntivirusEnabled", av);
-      if (ok) { WmiBool(L"root\\Microsoft\\Windows\\Defender", L"SELECT RealTimeProtectionEnabled FROM MSFT_MpComputerStatus", L"RealTimeProtectionEnabled", rt); WmiBool(L"root\\Microsoft\\Windows\\Defender", L"SELECT AntivirusSignatureAge FROM MSFT_MpComputerStatus", L"AntivirusSignatureAge", age);
+      wstring mode; { wstring e0; Wmi(L"root\\Microsoft\\Windows\\Defender", L"SELECT AMRunningMode FROM MSFT_MpComputerStatus", [&](IWbemClassObject* o) { mode = Get(o, L"AMRunningMode"); }, e0); }
+      if (ok && (_wcsicmp(mode.c_str(), L"Passive") == 0 || _wcsicmp(mode.c_str(), L"SxS Passive Mode") == 0)) add(L"sec-defender", L"Microsoft Defender antivirus", L"Passive (another antivirus is active)", L"Windows Defender steps aside because another antivirus is registered as the active protection.", L"This is normal when you run another antivirus. Make sure that product is up to date.", true);
+      else if (ok) { WmiBool(L"root\\Microsoft\\Windows\\Defender", L"SELECT RealTimeProtectionEnabled FROM MSFT_MpComputerStatus", L"RealTimeProtectionEnabled", rt); WmiBool(L"root\\Microsoft\\Windows\\Defender", L"SELECT AntivirusSignatureAge FROM MSFT_MpComputerStatus", L"AntivirusSignatureAge", age);
         wchar_t b[160]; swprintf(b, 160, L"Real-time protection %ls; virus definitions %d day(s) old.", rt == 1 ? L"on" : L"off", age < 0 ? 0 : age);
         bool good = av == 1 && rt == 1 && (age < 0 || age <= 7); add(L"sec-defender", L"Microsoft Defender antivirus", av != 1 ? L"Off" : (rt != 1 ? L"Real-time off" : (age > 7 ? L"Out of date" : L"On")), b, L"Real-time protection and fresh definitions are the main defence against malware. If you use another antivirus, Defender normally turns itself off.", good); }
       else add(L"sec-defender", L"Microsoft Defender antivirus", L"Unknown", L"Windows did not report Defender status. Another antivirus may be managing protection, or this Windows version has no Defender service.", L"Open Windows Security to confirm that some antivirus is active.", true); }
@@ -245,12 +247,12 @@ static double WNum(IWbemClassObject* o, const wchar_t* name) { VARIANT v; Varian
 DiskReport ReadDiskHealth() {
     DiskReport rep; rep.admin = IsElevated(); wstring e;
     std::map<wstring, DiskInfo> by; std::vector<wstring> order;
-    Wmi(L"root\\Microsoft\\Windows\\Storage", L"SELECT DeviceId, FriendlyName, MediaType, BusType, HealthStatus, Size FROM MSFT_PhysicalDisk", [&](IWbemClassObject* o) {
+    Wmi(L"root\\Microsoft\\Windows\\Storage", L"SELECT * FROM MSFT_PhysicalDisk", [&](IWbemClassObject* o) {
         DiskInfo d; wstring id = Get(o, L"DeviceId"); d.name = Get(o, L"FriendlyName"); int mt = (int)WNum(o, L"MediaType"), bt = (int)WNum(o, L"BusType"), hs = (int)WNum(o, L"HealthStatus");
         d.media = mt == 3 ? L"HDD" : mt == 4 ? L"SSD" : mt == 5 ? L"Storage class memory" : L"Unknown"; d.bus = bt == 17 ? L"NVMe" : bt == 11 ? L"SATA" : bt == 7 ? L"USB" : bt == 3 ? L"ATA" : bt == 8 ? L"RAID" : bt == 10 ? L"SAS" : bt == 16 ? L"Storage Spaces" : L"";
         d.health = hs == 0 ? L"Healthy" : hs == 1 ? L"Warning" : hs == 2 ? L"Unhealthy" : L"Unknown"; d.healthCode = hs; d.size = (ULONGLONG)std::max(0.0, WNum(o, L"Size")); by[id] = d; order.push_back(id); }, e);
     if (order.empty()) rep.error = e.empty() ? L"Windows did not report any physical disks." : L"Disk health is not available on this version of Windows (needs Windows 8 or later).";
-    Wmi(L"root\\Microsoft\\Windows\\Storage", L"SELECT DeviceId, Temperature, Wear, PowerOnHours, ReadErrorsTotal, WriteErrorsTotal FROM MSFT_StorageReliabilityCounter", [&](IWbemClassObject* o) {
+    Wmi(L"root\\Microsoft\\Windows\\Storage", L"SELECT * FROM MSFT_StorageReliabilityCounter", [&](IWbemClassObject* o) {
         auto it = by.find(Get(o, L"DeviceId")); if (it == by.end()) return; auto& d = it->second; d.temp = (int)WNum(o, L"Temperature"); d.wear = (int)WNum(o, L"Wear"); d.hours = (long long)WNum(o, L"PowerOnHours"); d.readErr = (long long)WNum(o, L"ReadErrorsTotal"); d.writeErr = (long long)WNum(o, L"WriteErrorsTotal"); }, e);
     for (auto& id : order) rep.disks.push_back(by[id]);
     { int any = -1; Wmi(L"root\\wmi", L"SELECT PredictFailure FROM MSStorageDriver_FailurePredictStatus", [&](IWbemClassObject* o) { double p = WNum(o, L"PredictFailure"); if (p >= 0) any = std::max(any, p > 0 ? 1 : 0); }, e); rep.predictFail = any; }

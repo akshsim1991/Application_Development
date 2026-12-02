@@ -96,7 +96,7 @@ ServiceScan ScanServices(bool drivers) {
             if (e.startType == SERVICE_BOOT_START || e.startType == SERVICE_SYSTEM_START) e.notes = L"Boot-critical class: read-only here";
         }
         // evidence about the executable (never loaded or run)
-        auto pc = ParseCommand(ExpandEnv(e.path), FileExistsExpanded);
+        auto pc = ParseCommand(ExpandEnv(e.path), FileExistsExpanded); { wstring full = ResolveExe(pc.exe); if (!full.empty()) pc.exe = full; }
         e.program = pc.exe;
         bool firstTokenIsExe = true;
         if (!e.path.empty() && e.path[0] != L'"') { size_t sp = e.path.find(L' '); wstring tok = sp == wstring::npos ? e.path : e.path.substr(0, sp); firstTokenIsExe = Lower(tok) == Lower(pc.exe); }

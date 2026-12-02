@@ -13,7 +13,7 @@
 #include <functional>
 #include <atomic>
 
-#define FSU_VERSION L"3.11.0"
+#define FSU_VERSION L"3.11.1"
 
 namespace fsu {
 
@@ -25,6 +25,7 @@ std::wstring DataDir();                        // %LOCALAPPDATA%\FeatherSystemUt
 std::wstring SubDir(const wchar_t* name);      // DataDir()\name (created)
 std::wstring Win32Err(DWORD e);                // text + numeric code (F185)
 std::wstring NowIsoUtc();
+std::wstring ResolveExe(const std::wstring& p);   // finds a bare program name the way Windows does (PATH, System32, App Paths)
 bool FileExistsExpanded(const std::wstring& p);
 bool IsElevated();
 
@@ -189,7 +190,7 @@ struct WingetPkg { std::wstring name, id, version, available, source; };
 bool WingetPresent(std::wstring& version);
 bool WingetUpgradable(std::vector<WingetPkg>& out, std::wstring& err);
 bool WingetShow(const std::wstring& id, std::wstring& text, std::wstring& err);
-bool WingetUpgrade(const std::wstring& id, std::wstring& text, int& exitCode, std::wstring& err);
+bool WingetUpgrade(const std::wstring& id, const std::wstring& source, std::wstring& text, int& exitCode, std::wstring& err);
 struct ProcAct { DWORD pid = 0; std::wstring name; ULONGLONG rd = 0, wr = 0, netIn = 0, netOut = 0; int tcp = 0, udp = 0; };
 std::vector<ProcAct> SampleProcActivity(bool& netBytes);
 struct DiskInfo { std::wstring name, media, bus, health; int healthCode = -1, temp = -1, wear = -1; long long hours = -1, readErr = -1, writeErr = -1; ULONGLONG size = 0; };

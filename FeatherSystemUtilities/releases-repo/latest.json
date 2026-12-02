@@ -1,16 +1,16 @@
 {
-  "version": "3.11.0",
-  "date": "24 November 2026",
-  "notes": "Driver store cleanup, winget app updates, per-process disk and network activity.",
+  "version": "3.11.1",
+  "date": "02 December 2026",
+  "notes": "Multi-app silent updates, right-click delete, driver deep search, bug fixes",
   "windows": {
+    "url": "https://raw.githubusercontent.com/akshsim1991/FeatherSystemUtilities-releases/main/FeatherSystemUtilities-Setup-3.11.1.exe",
+    "size": 2622258,
+    "sha256": "388d271a8cd4b3f63db8969df0b66d524cdcf59c75a5cb85e6dff821ddadcbfc"
+  },
+  "previous": {
+    "version": "3.11.0",
     "url": "https://raw.githubusercontent.com/akshsim1991/FeatherSystemUtilities-releases/main/FeatherSystemUtilities-Setup-3.11.0.exe",
     "size": 2619220,
     "sha256": "843a57d81972fe6ab52daed6edfb7827943c9c6c3875465cc3756b791a7dcc40"
-  },
-  "previous": {
-    "version": "3.10.0",
-    "url": "https://raw.githubusercontent.com/akshsim1991/FeatherSystemUtilities-releases/main/FeatherSystemUtilities-Setup-3.10.0.exe",
-    "size": 2527846,
-    "sha256": "019646f77309874764b818c08aab8932f7b5a2c8d0704f00a2625e73a7a9b9f2"
   }
 }

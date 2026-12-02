@@ -801,7 +801,6 @@ static void SaveProfileFlow(bool snapshot) {
     if (!FormDialog(g_main, snapshot ? L"Save a snapshot of all start types" : L"Save selected services as a profile", L"Save", f, L"Saves service names and start types only. No passwords or other settings are stored. Applying it later always shows a review first.")) return;
     wstring path, err; if (SaveProfile(f[0].value, items, path, err)) SetMsg(L"Saved " + Plural(items.size(), L"service", L"services") + L" to \"" + f[0].value + L"\"."); else Warn(err);
 }
-static void CleanSelectAll() { ListView_SetItemState(g_list, -1, LVIS_SELECTED, LVIS_SELECTED); UpdateStatus(); UpdateToolbar(); }
 struct CleanJob { std::vector<CleanItem> items; bool keep; };
 static DWORD WINAPI CleanThread(LPVOID p) {
     std::unique_ptr<CleanJob> j((CleanJob*)p); CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); CleanResult r; RunClean(j->items, j->keep, r);

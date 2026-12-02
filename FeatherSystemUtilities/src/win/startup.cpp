@@ -75,6 +75,7 @@ static bool IsMicrosoft(const wstring& pub) { return Lower(pub).find(L"microsoft
 
 static void Finish(StartupEntry& e) {   // inspect target, build warnings
     auto pc = ParseCommand(ExpandEnv(e.command), FileExistsExpanded);
+    { wstring full = ResolveExe(pc.exe); if (!full.empty()) pc.exe = full; }   // bare names such as powershell.exe resolve through PATH, so they are not reported as missing
     e.program = pc.exe;
     wstring warn;
     FileInfo fi;
@@ -279,6 +280,7 @@ static void ScanShell(std::vector<StartupEntry>& out, int& scanned, int& denied)
         {L"Software\\Classes\\*\\shellex\\PropertySheetHandlers", false}, {L"Software\\Classes\\Directory\\shellex\\PropertySheetHandlers", false}};
     std::set<wstring> seen;
     for (REGSAM view : {KEY_WOW64_64KEY, KEY_WOW64_32KEY}) for (auto& s : srcs) {
+        if (view == KEY_WOW64_32KEY && !s.overlay) continue;   // Classes\\*\\shellex is one shared key; reading it twice listed every handler twice
         auto subs = RegSubKeys(HKEY_LOCAL_MACHINE, view, s.path); ++scanned;
         for (auto& sk : subs) {
             wstring full = wstring(s.path) + L"\\" + sk, id = RegStr(HKEY_LOCAL_MACHINE, view, full);
@@ -306,7 +308,7 @@ static void ScanShell(std::vector<StartupEntry>& out, int& scanned, int& denied)
 static wstring RegDefault(HKEY root, REGSAM view, const wstring& sub, const wchar_t* val = nullptr) { return RegStr(root, view, sub, val); }
 static void ScanVerbs(std::vector<StartupEntry>& out, int& scanned, int& denied) {   // static right-click commands: HKCR\<type>\shell\<verb>; hidden by the LegacyDisable value
     static const wchar_t* types[] = {L"*", L"AllFilesystemObjects", L"Directory", L"Directory\\Background", L"Folder", L"Drive"};
-    for (HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) for (REGSAM view : {KEY_WOW64_64KEY, KEY_WOW64_32KEY}) { if (root == HKEY_CURRENT_USER && view == KEY_WOW64_32KEY) continue;
+    for (HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) for (REGSAM view : {KEY_WOW64_64KEY}) {   // the shell verbs are not redirected, so one view covers them
         for (auto* t : types) { wstring base = wstring(L"Software\\Classes\\") + t + L"\\shell"; auto subs = RegSubKeys(root, view, base); ++scanned;
             for (auto& sk : subs) { wstring full = base + L"\\" + sk; wstring cmd = RegDefault(root, view, full + L"\\command"); if (cmd.empty()) continue;   // submenu or DelegateExecute verb: shown by name only if it has a plain command
                 wstring nm = RegStr(root, view, full, L"MUIVerb"); if (nm.empty() || nm[0] == L'@') nm = RegDefault(root, view, full); if (nm.empty() || nm[0] == L'@') nm = sk; nm.erase(std::remove(nm.begin(), nm.end(), L'&'), nm.end());

@@ -147,28 +147,14 @@ static ULONGLONG TreeSize(const wstring& dir, ULONGLONG& files, int gen, int dep
 
 // ---------- drivers (read via WMI) and driver updates (via the Windows Update Agent) ----------
 static wstring VStr(VARIANT& v) { return v.vt == VT_BSTR && v.bstrVal ? wstring(v.bstrVal) : wstring(); }
-static string DriversListJson(wstring& err) {
-    IWbemLocator* loc = nullptr; IWbemServices* svc = nullptr; IEnumWbemClassObject* en = nullptr; js::Arr arr;
-    if (FAILED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, (void**)&loc)) || !loc) { err = L"WMI is not available."; return ""; }
-    BSTR ns = SysAllocString(L"ROOT\\CIMV2"); HRESULT hr = loc->ConnectServer(ns, nullptr, nullptr, nullptr, 0, nullptr, nullptr, &svc); SysFreeString(ns);
-    if (FAILED(hr) || !svc) { loc->Release(); err = L"Could not connect to WMI."; return ""; }
-    CoSetProxyBlanket(svc, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE);
-    BSTR ql = SysAllocString(L"WQL"), q = SysAllocString(L"SELECT DeviceName,Manufacturer,DriverVersion,DriverDate,DriverProviderName,InfName,IsSigned,DeviceClass FROM Win32_PnPSignedDriver");
-    hr = svc->ExecQuery(ql, q, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, nullptr, &en); SysFreeString(ql); SysFreeString(q);
-    if (SUCCEEDED(hr) && en) { IWbemClassObject* o = nullptr; ULONG n = 0; int i = 0;
-        while (en->Next(WBEM_INFINITE, 1, &o, &n) == S_OK && n) { VARIANT v[8]; const wchar_t* names[8] = {L"DeviceName", L"Manufacturer", L"DriverVersion", L"DriverDate", L"DriverProviderName", L"InfName", L"IsSigned", L"DeviceClass"}; for (int k = 0; k < 8; ++k) { VariantInit(&v[k]); o->Get(names[k], 0, &v[k], nullptr, nullptr); }
-            wstring name = VStr(v[0]); if (!name.empty()) { wstring d = VStr(v[3]); if (d.size() >= 8) d = d.substr(0, 4) + L"-" + d.substr(4, 2) + L"-" + d.substr(6, 2);
-                arr.add(js::Obj().num("i", i++).str("name", U(name)).str("maker", U(VStr(v[1]))).str("version", U(VStr(v[2]))).str("date", U(d)).str("provider", U(VStr(v[4]))).str("inf", U(VStr(v[5]))).boolean("signed", v[6].vt == VT_BOOL ? v[6].boolVal != 0 : true).str("class", U(VStr(v[7]))).done()); }
-            for (int k = 0; k < 8; ++k) VariantClear(&v[k]); o->Release(); } en->Release(); }
-    svc->Release(); loc->Release(); return arr.done();
-}
 static const GUID kClsidUpdateSession = {0x4cb43d7f, 0x7eee, 0x4906, {0x86, 0x98, 0x60, 0xda, 0x1c, 0x38, 0xf2, 0xfe}}, kIidUpdateSession = {0x816858a4, 0x260d, 0x4260, {0x93, 0x3a, 0x25, 0x85, 0xf1, 0xab, 0xc7, 0x6b}}, kIidUpdateCollection = {0x07f7438c, 0x7709, 0x4ca5, {0xb5, 0x18, 0x91, 0x27, 0x92, 0x88, 0x13, 0x4e}};
 static const GUID kClsidUpdateColl = {0x13639463, 0x00DB, 0x4646, {0x80, 0x3D, 0x52, 0x80, 0x26, 0x14, 0x0D, 0x88}};   // missing from MinGW wuapi.h
 static BSTR B(const wchar_t* s) { return SysAllocString(s); }
 static IUpdateSearcher* NewSearcher(IUpdateSession** ses) { if (FAILED(CoCreateInstance(kClsidUpdateSession, nullptr, CLSCTX_INPROC_SERVER, kIidUpdateSession, (void**)ses)) || !*ses) return nullptr; IUpdateSearcher* s = nullptr; (*ses)->CreateUpdateSearcher(&s); if (s) s->put_Online(VARIANT_TRUE); return s; }
 static wstring TakeBstr(BSTR b) { wstring w = b ? wstring(b) : wstring(); if (b) SysFreeString(b); return w; }
-static bool SearchDriverUpdates(IUpdateSession** ses, IUpdateSearcher** srch, IUpdateCollection** col, wstring& err) {
+static bool SearchDriverUpdates(IUpdateSession** ses, IUpdateSearcher** srch, IUpdateCollection** col, wstring& err, bool deep = false) {
     *srch = NewSearcher(ses); if (!*srch) { err = L"The Windows Update Agent is not available."; return false; }
+    if (deep) { (*srch)->put_ServerSelection(ssWindowsUpdate); (*srch)->put_IncludePotentiallySupersededUpdates(VARIANT_TRUE); }   // user-requested: ask Microsoft's own update servers directly, even when a local update server or policy would normally answer
     BSTR crit = B(L"IsInstalled=0 and Type='Driver' and IsHidden=0"); ISearchResult* r = nullptr; HRESULT hr = (*srch)->Search(crit, &r); SysFreeString(crit);
     if (FAILED(hr) || !r) { char b[40]; snprintf(b, sizeof b, " (0x%08lX)", (unsigned long)hr); err = L"Windows Update could not be searched. Check your internet connection and that the Windows Update service is not disabled" + FromUtf8(b) + L"."; return false; }
     hr = r->get_Updates(col); r->Release(); if (FAILED(hr) || !*col) { err = L"No update list was returned."; return false; } return true;
@@ -242,7 +228,6 @@ static string Ok(const char* k = nullptr, const string& raw = "") { js::Obj o; o
 static int SafeModeKind() { int k = 0; InSafeMode(&k); return k; }
 static bool StartWithWindows() { HKEY k; bool on = false; if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_READ, &k) == ERROR_SUCCESS) { on = RegQueryValueExW(k, L"FeatherSystemUtilities", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS; RegCloseKey(k); } return on; }
 static bool SetStartWithWindows(bool on) { HKEY k; if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, nullptr, 0, KEY_SET_VALUE, nullptr, &k, nullptr) != ERROR_SUCCESS) return false; bool ok; if (on) { wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH); wstring v = L"\"" + wstring(exe) + L"\""; ok = RegSetValueExW(k, L"FeatherSystemUtilities", 0, REG_SZ, (const BYTE*)v.c_str(), (DWORD)((v.size() + 1) * 2)) == ERROR_SUCCESS; } else { LONG r = RegDeleteValueW(k, L"FeatherSystemUtilities"); ok = r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND; } RegCloseKey(k); return ok; }
-static string ExeDir() { wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH); PathRemoveFileSpecW(p); return U(p); }
 static bool Newer(const wstring& v) { return CompareVersions(v, FSU_VERSION) > 0; }
 
 static std::map<string, Fn>& Handlers() {
@@ -499,7 +484,7 @@ static std::map<string, Fn>& Handlers() {
     h["winget.status"] = [](const js::V&) { wstring v; bool p = WingetPresent(v); return js::Obj().boolean("ok", true).boolean("present", p).str("version", U(v)).done(); };
     h["winget.list"] = [](const js::V&) { std::vector<WingetPkg> v; wstring err; bool ok = WingetUpgradable(v, err); if (!ok && v.empty()) return Err(err.empty() ? L"winget could not list updates." : err); js::Arr a; for (auto& p : v) a.add(js::Obj().str("name", U(p.name)).str("id", U(p.id)).str("version", U(p.version)).str("available", U(p.available)).str("source", U(p.source)).done()); return js::Obj().boolean("ok", true).raw("items", a.done()).str("note", U(err)).done(); };
     h["winget.show"] = [](const js::V& a) { wstring t, err; if (!WingetShow(W(a.str("id")), t, err)) return Err(err); return js::Obj().boolean("ok", true).str("text", U(t)).done(); };
-    h["winget.upgrade"] = [](const js::V& a) { wstring id = W(a.str("id")), t, err; int code = 0; bool ran = WingetUpgrade(id, t, code, err); bool ok = ran && code == 0; WriteJournal(id, L"winget", W(a.str("from")), ok ? W(a.str("to")) : L"unchanged", ok ? L"ok" : L"failed: " + (ran ? L"winget exit code " + std::to_wstring(code) : err), false); return js::Obj().boolean("ok", ok).num("code", code).str("text", U(t)).str("error", U(ok ? L"" : (ran ? L"winget exit code " + std::to_wstring(code) : err))).done(); };
+    h["winget.upgrade"] = [](const js::V& a) { wstring id = W(a.str("id")), t, err; int code = 0; bool ran = WingetUpgrade(id, W(a.str("source")), t, code, err); bool restart = ran && code == 3010, uptodate = ran && (unsigned)code == 0x8A15002Bu; bool ok = ran && (code == 0 || restart || uptodate); WriteJournal(id, L"winget", W(a.str("from")), ok ? W(a.str("to")) : L"unchanged", ok ? L"ok" : L"failed: " + (ran ? L"winget exit code " + std::to_wstring(code) : err), false); return js::Obj().boolean("ok", ok).num("code", code).str("text", U(t)).str("error", U(ok ? L"" : (ran ? L"winget exit code " + std::to_wstring(code) + L" (0x" + [&] { wchar_t b[16]; swprintf(b, 16, L"%08X", (unsigned)code); return wstring(b); }() + L")" : err))).boolean("restart", restart).boolean("uptodate", uptodate).done(); };
     h["procs.activity"] = [](const js::V&) { bool nb = false; auto v = SampleProcActivity(nb); js::Arr a; for (auto& p : v) a.add(js::Obj().num("pid", p.pid).str("name", U(p.name)).num("rd", (double)p.rd).num("wr", (double)p.wr).num("netIn", (double)p.netIn).num("netOut", (double)p.netOut).num("tcp", p.tcp).num("udp", p.udp).done()); return js::Obj().boolean("ok", true).boolean("netBytes", nb).num("t", (double)GetTickCount64()).raw("items", a.done()).done(); };
     h["disks.health"] = [](const js::V&) { DiskReport r = ReadDiskHealth(); js::Arr d, v; for (auto& x : r.disks) d.add(js::Obj().str("name", U(x.name)).str("media", U(x.media)).str("bus", U(x.bus)).str("health", U(x.health)).num("healthCode", x.healthCode).num("temp", x.temp).num("wear", x.wear).num("hours", (double)x.hours).num("readErr", (double)x.readErr).num("writeErr", (double)x.writeErr).num("size", (double)x.size).done());
         for (auto& x : r.vols) v.add(js::Obj().str("path", U(x.path)).str("label", U(x.label)).str("fs", U(x.fs)).num("total", (double)x.total).num("free", (double)x.free).done());
@@ -658,11 +643,11 @@ static std::map<string, Fn>& Handlers() {
         wstring err; auto inst = ListDrivers(err); auto& pv = Cfg().pendingVerify; js::Arr out; std::vector<wstring> keep; for (auto& x : pv) { string u = U(x); size_t p1 = u.find('|'), p2 = u.find('|', p1 + 1); string hw = u.substr(0, p1), title = u.substr(p1 + 1, p2 - p1 - 1); const DriverRec* m = nullptr; for (auto& d : inst) if (HwidMatch(d.hwid, W(hw))) { m = &d; break; }
             bool healthy = m && m->problem == 0; out.add(js::Obj().str("title", title).boolean("found", m != nullptr).boolean("healthy", healthy).num("problem", m ? m->problem : -1).str("text", U(m ? (m->problem ? ProblemText(m->problem) : L"Working properly") : L"Device not found (it may be unplugged)")).str("version", U(m ? m->version : L"")).done()); if (!healthy) keep.push_back(x); }
         pv = keep; SaveSettings(); return js::Obj().boolean("ok", true).raw("items", out.done()).done(); };
-    h["drivers.check"] = [](const js::V&) {
-        IUpdateSession* ses = nullptr; IUpdateSearcher* sr = nullptr; IUpdateCollection* col = nullptr; wstring err; if (!SearchDriverUpdates(&ses, &sr, &col, err)) { if (sr) sr->Release(); if (ses) ses->Release(); return Err(err); }
+    h["drivers.check"] = [](const js::V& a0) {
+        IUpdateSession* ses = nullptr; IUpdateSearcher* sr = nullptr; IUpdateCollection* col = nullptr; wstring err; if (!SearchDriverUpdates(&ses, &sr, &col, err, a0.boolean("deep"))) { if (sr) sr->Release(); if (ses) ses->Release(); return Err(err); }
         wstring e2; auto installed = ListDrivers(e2); LONG n = 0; col->get_Count(&n); js::Arr arr; for (LONG i = 0; i < n; ++i) { IUpdate* u = nullptr; if (FAILED(col->get_Item(i, &u)) || !u) continue; BSTR t = nullptr; u->get_Title(&t); wstring title = TakeBstr(t); DECIMAL sz{}; double bytes = 0; if (SUCCEEDED(u->get_MaxDownloadSize(&sz))) { VarR8FromDec(&sz, &bytes); }
             wstring maker, model, cls, ver, hw, prov; { void* dv = nullptr; if (SUCCEEDED(u->QueryInterface(kIidWinDriverUpdate, &dv)) && dv) { IDispatch* dd = (IDispatch*)dv; maker = DispStr(dd, L"DriverManufacturer"); model = DispStr(dd, L"DriverModel"); cls = DispStr(dd, L"DriverClass"); hw = DispStr(dd, L"DriverHardwareID"); prov = DispStr(dd, L"DriverProvider"); ((IUnknown*)dv)->Release(); } }
-            BSTR dsc = nullptr; u->get_Description(&dsc); wstring desc = TakeBstr(dsc); DATE ld = 0; u->get_LastDeploymentChangeTime(&ld); ver = DateText(ld); VARIANT_BOOL reboot = VARIANT_FALSE;
+            BSTR dsc = nullptr; u->get_Description(&dsc); wstring desc = TakeBstr(dsc); DATE ld = 0; u->get_LastDeploymentChangeTime(&ld); ver = DateText(ld);
             string instJson = "null"; { for (auto& d : installed) if (HwidMatch(d.hwid, hw)) { instJson = DriverJson(d); break; } }
             if (IsIgnored("driver", UpdId(u))) { u->Release(); continue; }
             arr.add(js::Obj().str("id", U(UpdId(u))).str("title", U(title)).str("desc", U(desc)).str("date", U(ver)).num("size", bytes).str("maker", U(maker)).str("model", U(model)).str("class", U(cls)).str("hwid", U(hw)).str("provider", U(prov)).raw("installed", instJson).boolean("higherRisk", HigherRiskClass(cls)).done()); u->Release(); }

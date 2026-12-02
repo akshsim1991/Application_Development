@@ -82,7 +82,11 @@ bool WingetUpgradable(std::vector<WingetPkg>& out, wstring& err) {
     std::string o; DWORD code = 1; if (!RunCapture(L"winget.exe upgrade --accept-source-agreements --disable-interactivity", o, 180000, &code)) { err = L"winget did not answer in time."; return false; }
     wstring t = CleanOut(o); std::vector<wstring> lines; { wstring cur; for (wchar_t c : t) { if (c == L'\n') { lines.push_back(cur); cur.clear(); } else cur += c; } if (!cur.empty()) lines.push_back(cur); }
     int sep = -1; for (size_t i = 1; i < lines.size(); ++i) { wstring l = Trim(lines[i]); if (l.size() >= 8 && l.find_first_not_of(L'-') == wstring::npos) { sep = (int)i; break; } }
-    if (sep < 1) { if (t.find(L"upgrades available") == wstring::npos && code != 0 && lines.size() > 0) err = L"winget reported: " + Trim(lines.back().empty() && lines.size() > 1 ? lines[lines.size() - 2] : lines.back()); return code == 0 || sep < 1 ? (err.empty()) : false; }   // no table = nothing to update
+    if (sep < 1) {   // no table: either nothing to update (exit 0), or winget failed
+        if (code == 0) return true;
+        wstring last; for (size_t i = lines.size(); i-- > 0;) { wstring l = Trim(lines[i]); if (!l.empty()) { last = l; break; } }
+        err = last.empty() ? L"winget failed (exit code " + std::to_wstring(code) + L")." : L"winget reported: " + last; return false;
+    }
     const wstring& hd = lines[sep - 1]; std::vector<int> starts; { int w = 0; bool inWord = false; int spaces = 2; for (wchar_t c : hd) { int cw = CharW(c); if (c == L' ') { ++spaces; inWord = false; } else { if (!inWord && spaces >= 2) starts.push_back(w); inWord = true; spaces = 0; } w += cw; } }
     if (starts.size() < 4) { err = L"The winget table could not be read (unexpected layout)."; return false; }
     for (size_t i = sep + 1; i < lines.size(); ++i) { wstring l = lines[i]; if (Trim(l).empty()) break; if (iswdigit(Trim(l)[0]) && Trim(l).find(L' ') != wstring::npos && Trim(l).find(L"upgrade") != wstring::npos) break;
@@ -92,9 +96,9 @@ bool WingetUpgradable(std::vector<WingetPkg>& out, wstring& err) {
 static bool IdOk(const wstring& id) { if (id.empty() || id.size() > 128) return false; for (wchar_t c : id) if (!(iswalnum(c) && c < 128) && !wcschr(L"._-+", c)) return false; return true; }
 static wstring Tail(const wstring& t, size_t n) { return t.size() > n ? L"…" + t.substr(t.size() - n) : t; }
 bool WingetShow(const wstring& id, wstring& text, wstring& err) { if (!IdOk(id)) { err = L"Invalid package id."; return false; } std::string o; DWORD code = 1; if (!RunCapture(L"winget.exe show --id " + id + L" --exact --accept-source-agreements --disable-interactivity", o, 90000, &code)) { err = L"winget did not answer in time."; return false; } text = CleanOut(o); if (text.size() > 6000) text.resize(6000); return true; }
-bool WingetUpgrade(const wstring& id, wstring& text, int& exitCode, wstring& err) {
-    if (!IdOk(id)) { err = L"Invalid package id."; return false; } std::string o; DWORD code = 1;
-    if (!RunCapture(L"winget.exe upgrade --id " + id + L" --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity", o, 1800000, &code)) { err = L"winget did not finish within 30 minutes."; text = Tail(CleanOut(o), 3000); return false; }
+bool WingetUpgrade(const wstring& id, const wstring& source, wstring& text, int& exitCode, wstring& err) {
+    if (!IdOk(id)) { err = L"Invalid package id."; return false; } if (!source.empty() && !IdOk(source)) { err = L"Invalid source."; return false; } std::string o; DWORD code = 1;
+    if (!RunCapture(L"winget.exe upgrade --id " + id + (source.empty() ? L"" : L" --source " + source) + L" --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity", o, 1800000, &code)) { err = L"winget did not finish within 30 minutes."; text = Tail(CleanOut(o), 3000); return false; }
     text = Tail(CleanOut(o), 3000); exitCode = (int)code; return true;
 }
 

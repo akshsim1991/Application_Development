@@ -13,7 +13,6 @@
 namespace fsu {
 using std::wstring;
 
-static wstring Hex32(unsigned v) { wchar_t b[16]; swprintf(b, 16, L"0x%08X", v); return b; }
 const wchar_t* NtStatusText(unsigned s) {
     switch (s) { case 0: return L"No failure status was recorded.";
     case 0xC0000001: return L"STATUS_UNSUCCESSFUL: the driver reported a general failure without a specific reason.";

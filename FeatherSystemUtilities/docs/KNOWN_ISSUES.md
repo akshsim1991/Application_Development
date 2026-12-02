@@ -38,3 +38,6 @@
 - KI37 (3.9.0): new cleaner categories and files.archive are compile-checked only. t.patchcache is High risk by design; check the preview before cleaning.
 - KI38 (3.10.0): Disk health values depend on what the drive/driver reports (USB and some RAID report nothing; temperature/SMART often need administrator). Boot history needs the Diagnostics-Performance log enabled. Context-menu verbs from the Windows 11 modern menu (packaged apps) are not listed.
 - KI39 (3.11.0): driver store, winget and process activity are compile-checked and mock-tested only. winget output is parsed by column position, so unusual layouts can fail with a clear message. Per-app network speed covers established IPv4 TCP only and needs administrator rights. Disk figures are Windows' per-process I/O counters (include some non-disk I/O).
+
+## KI40 – 3.11.1 unverified on Windows
+Deep driver search, winget silent batch and the shell-verb scan were compile-checked and mock-UI tested only. Run the self-test on Windows and review selftest.txt.

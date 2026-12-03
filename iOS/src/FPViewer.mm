@@ -1,9 +1,11 @@
+#import "FPScan.h"
 #import "FPViewer.h"
 #import "FPSettings.h"
 #import "FPSheets.h"
 #import "FPSettingsController.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <algorithm>
 #include <cmath>
 
 /** A document open in a tab. */
@@ -17,6 +19,57 @@
 @property(nonatomic) CGFloat zoom;
 @end
 @implementation FPTab
+@end
+
+// The findings of "Find sensitive information", each to tick or untick, then marked for redaction.
+@interface FPChoiceList : UITableViewController
+- (instancetype)initWithTitle:(NSString*)title rows:(NSArray<NSString*>*)rows details:(NSArray<NSString*>*)details action:(NSString*)action
+                         done:(void (^)(NSIndexSet* chosen))done;
+@end
+
+@implementation FPChoiceList {
+    NSArray<NSString*>* _rows;
+    NSArray<NSString*>* _details;
+    NSMutableIndexSet* _chosen;
+    void (^_done)(NSIndexSet*);
+}
+
+- (instancetype)initWithTitle:(NSString*)title rows:(NSArray<NSString*>*)rows details:(NSArray<NSString*>*)details action:(NSString*)action
+                         done:(void (^)(NSIndexSet*))done {
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
+        self.title = title;
+        _rows = rows; _details = details; _done = [done copy];
+        _chosen = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(0, rows.count)];
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel)];
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:action style:UIBarButtonItemStyleDone target:self action:@selector(finish)];
+    }
+    return self;
+}
+- (void)cancel { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)finish {
+    NSIndexSet* chosen = [_chosen copy];
+    void (^done)(NSIndexSet*) = _done;
+    [self dismissViewControllerAnimated:YES completion:^{ if (chosen.count) done(chosen); }];
+}
+- (NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s { return _rows.count; }
+- (NSString*)tableView:(UITableView*)t titleForFooterInSection:(NSInteger)s {
+    return @"The ticked ones are marked in dark boxes; Redact removes what is under the marks for good (those pages become pictures).";
+}
+- (UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)ip {
+    UITableViewCell* c = [t dequeueReusableCellWithIdentifier:@"row"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"row"];
+    c.textLabel.text = _rows[ip.row];
+    c.textLabel.numberOfLines = 2;
+    c.detailTextLabel.text = _details[ip.row];
+    c.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    c.accessoryType = [_chosen containsIndex:ip.row] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    return c;
+}
+- (void)tableView:(UITableView*)t didSelectRowAtIndexPath:(NSIndexPath*)ip {
+    if ([_chosen containsIndex:ip.row]) [_chosen removeIndex:ip.row]; else [_chosen addIndex:ip.row];
+    [t reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
+    [t deselectRowAtIndexPath:ip animated:YES];
+    self.navigationItem.rightBarButtonItem.enabled = _chosen.count > 0;
+}
 @end
 
 @interface FPViewer () <FPPagesDelegate, UISearchBarDelegate, UITableViewDataSource, UITableViewDelegate, UIDocumentPickerDelegate>
@@ -52,6 +105,7 @@
     BOOL _fullScreen;
     BOOL _opening;
     NSMutableArray<NSURL*>* _waiting;
+    NSInteger _working;   // background jobs going on (the busy circle)
 }
 
 - (instancetype)init {
@@ -190,7 +244,7 @@
     tools.spacing = 4;
     tools.translatesAutoresizingMaskIntoConstraints = NO;
     [_toolScroll addSubview:tools];
-    NSArray* names = @[@"Read", @"Edit text", @"Add text", @"Highlight", @"Draw", @"Note", @"Erase"];
+    NSArray* names = @[@"Read", @"Edit text", @"Add text", @"Highlight", @"Draw", @"Note", @"Erase", @"Blur"];   // (as FPTool)
     for (NSInteger i = 0; i < (NSInteger)names.count; ++i) {
         UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
         [b setTitle:names[i] forState:UIControlStateNormal];
@@ -301,7 +355,8 @@
     __weak FPViewer* me = self;
     UIAction* (^act)(NSString*, NSString*, void (^)(void)) = ^UIAction*(NSString* title, NSString* icon, void (^run)(void)) {
         UIAction* a = [UIAction actionWithTitle:title image:icon ? [UIImage systemImageNamed:icon] : nil identifier:nil handler:^(UIAction*) { run(); }];
-        if (!d && ![title isEqualToString:@"Open another PDF…"] && ![title isEqualToString:@"Settings"]) a.attributes = UIMenuElementAttributesDisabled;
+        if (!d && ![title isEqualToString:@"Open another PDF…"] && ![title isEqualToString:@"Settings"] && ![title isEqualToString:@"Scan with the camera…"])
+            a.attributes = UIMenuElementAttributesDisabled;
         return a;
     };
     NSMutableArray* colours = [NSMutableArray array];
@@ -312,11 +367,29 @@
         if (FPSettings.pageColours == i) a.state = UIMenuElementStateOn;
         [colours addObject:a];
     }
+    NSMutableArray* exports = [NSMutableArray array];
+    NSArray* exportNames = @[@"PowerPoint slides (.pptx)", @"Word document (.docx)", @"Excel, the tables (.xlsx)", @"Text (.txt)", @"Markdown (.md)",
+                             @"Pictures of the pages (PNG)", @"Pictures of the pages (JPEG)"];
+    const FPExport exportKinds[] = {FPExportPowerPoint, FPExportWord, FPExportExcel, FPExportText, FPExportMarkdown, FPExportPNG, FPExportJPEG};
+    NSArray* exportExts = @[@"pptx", @"docx", @"xlsx", @"txt", @"md", @"png", @"jpg"];
+    for (NSUInteger i = 0; i < exportNames.count; ++i) {
+        const FPExport k = exportKinds[i];
+        NSString* ext = exportExts[i];
+        [exports addObject:act(exportNames[i], nil, ^{ [me exportAs:k ext:ext then:nil]; })];
+    }
+    UIAction* redact = act(@"Redact the marked areas…", @"rectangle.fill", ^{ [me applyRedactionsAsking:YES]; });
+    if (!d || [FPEngine redactionMarks:d].count == 0) redact.attributes = UIMenuElementAttributesDisabled;
     UIMenu* menu = [UIMenu menuWithTitle:@"" children:@[
         [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
             act(@"Save", @"square.and.arrow.down", ^{ [me save:nil]; }),
             act(@"Save a copy…", @"doc.on.doc", ^{ [me saveCopy]; }),
             act(@"Share…", @"square.and.arrow.up", ^{ [me share]; }),
+            [UIMenu menuWithTitle:@"Export as" image:[UIImage systemImageNamed:@"square.and.arrow.up.on.square"] identifier:nil options:0 children:exports],
+        ]],
+        [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
+            act(@"Find and blur out…", @"eye.slash", ^{ [me findAndBlur]; }),
+            act(@"Find sensitive information…", @"person.text.rectangle", ^{ [me findSensitive]; }),
+            redact,
         ]],
         [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
             act(@"Redo", @"arrow.uturn.forward", ^{ [me redo]; }),
@@ -331,6 +404,7 @@
         ]],
         [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
             act(@"Open another PDF…", @"plus.rectangle.on.rectangle", ^{ [me pickDocument]; }),
+            act(@"Scan with the camera…", @"doc.viewfinder", ^{ [me scanWithCamera]; }),
             act(@"Close this tab", @"xmark.rectangle", ^{ [me closeTab:me.currentTab]; }),
             act(@"Settings", @"gear", ^{ [me showSettings]; }),
         ]],
@@ -487,6 +561,7 @@
     FPTab* t = _tabs[i];
     [self closeSearch];
     [_pages setDocument:t.doc page:t.page];
+    _pages.redactions = [FPEngine redactionMarks:t.doc];
     if (t.zoom > 1.001) {
         const CGPoint off = t.offset; const CGFloat z = t.zoom;
         dispatch_async(dispatch_get_main_queue(), ^{ [self->_pages restoreViewState:off zoom:z]; });
@@ -796,6 +871,7 @@
         case FPToolAddText: [self addTextAt:page point:p]; break;
         case FPToolNote: [self addNoteAt:page point:p]; break;
         case FPToolErase: [self eraseAt:page point:p]; break;
+        case FPToolBlur: [self blurObjectAt:page point:p]; break;
         default: if (![self showAnnotationAt:page point:p] && _pages.tool == FPToolRead) [self setFullScreen:!_fullScreen]; break;
     }
 }
@@ -808,6 +884,7 @@
         if ([FPEngine addMarkup:d page:page kind:FPMarkupHighlight rects:rects color:FPSettings.highlightColour]) [self changedDocument];
         return;
     }
+    if (_pages.tool == FPToolBlur) { [self blurOut:[self areasOf:rects page:page] what:@"the selected text"]; return; }
     NSString* text = [FPEngine selectionText:d page:page from:a to:b];
     UIAlertController* s = [UIAlertController alertControllerWithTitle:nil message:text.length > 80 ? [[text substringToIndex:80] stringByAppendingString:@"…"] : text
                                                         preferredStyle:UIAlertControllerStyleActionSheet];
@@ -820,6 +897,13 @@
             if ([FPEngine addMarkup:d page:page kind:(FPMarkup)k rects:rects color:c]) [self changedDocument];
             [self->_pages clearSelection]; }]];
     }
+    [s addAction:[UIAlertAction actionWithTitle:@"Blur out" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        [self blurOut:[self areasOf:rects page:page] what:@"the selected text"]; }]];
+    [s addAction:[UIAlertAction actionWithTitle:@"Mark to redact" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        [FPEngine markRedaction:d areas:[self areasOf:rects page:page]];
+        [self->_pages clearSelection];
+        [self changedDocument];
+        [self tell:@"Marked to redact" message:@"More > Redact the marked areas removes what is under the marks for good."]; }]];
     [s addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) { [self->_pages clearSelection]; }]];
     [self present:s from:_pages];
 }
@@ -830,6 +914,7 @@
 
 - (void)changedDocument {
     [_pages documentChanged];
+    _pages.redactions = self.document ? [FPEngine redactionMarks:self.document] : @[];
     _matches = @[]; _pages.matches = @[]; _matchIndex = -1; _searchCount.text = @"";
     [self sidebarDocumentChanged];
     [self updateMenus];
@@ -947,6 +1032,180 @@
         if (![t isEqualToString:comment] && [FPEngine setAnnotText:d page:page index:i text:t]) [self changedDocument]; }]];
     [self presentViewController:a animated:YES completion:nil];
     return YES;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Blur out, sensitive information, redaction, export, scanning (the desktop apps' tools, the same engine)
+
+- (BOOL)busyNow { return _working > 0; }
+
+/** `work` off the screen's thread with the busy circle, then `done` with its result on it. */
+- (void)inBackground:(id _Nullable (^)(void))work then:(void (^)(id _Nullable result))done {
+    if (_working++ == 0) [_busy startAnimating];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        id r = work();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (--self->_working == 0) [self->_busy stopAnimating];
+            done(r);
+        });
+    });
+}
+
+/** Selected lines as areas, a little larger than the letters. */
+- (NSArray<FPArea*>*)areasOf:(NSArray<NSValue*>*)rects page:(int)page {
+    NSMutableArray* out = [NSMutableArray array];
+    for (NSValue* v in rects) {
+        const CGRect r = v.CGRectValue;
+        const CGFloat pad = std::max<CGFloat>(1, r.size.height * 0.12);
+        [out addObject:[FPArea page:page box:CGRectInset(r, -pad, -pad)]];
+    }
+    return out;
+}
+
+- (void)blurOut:(NSArray<FPArea*>*)areas what:(NSString*)what {
+    FPDoc d = self.document;
+    if (!d || areas.count == 0) return;
+    [self inBackground:^id { return [FPEngine blurOut:d areas:areas]; } then:^(id why) {
+        [self->_pages clearSelection];
+        if (why) { [self tell:@"Blur out" message:why]; return; }
+        if (d == self.document) [self changedDocument];
+        [self toast:[NSString stringWithFormat:@"Blurred out %@. It is gone from the file once saved; Undo brings it back.", what]];
+    }];
+}
+
+/** A short message over the page that goes by itself. */
+- (void)toast:(NSString*)text {
+    UILabel* l = [UILabel new];
+    l.text = text;
+    l.numberOfLines = 0;
+    l.textAlignment = NSTextAlignmentCenter;
+    l.font = [UIFont systemFontOfSize:15];
+    l.textColor = UIColor.whiteColor;
+    l.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.85];
+    l.layer.cornerRadius = 10;
+    l.clipsToBounds = YES;
+    const CGFloat w = std::min<CGFloat>(self.view.bounds.size.width - 40, 420);
+    const CGSize fit = [l sizeThatFits:CGSizeMake(w - 24, 400)];
+    l.frame = CGRectMake((self.view.bounds.size.width - w) / 2, self.view.bounds.size.height - self.view.safeAreaInsets.bottom - fit.height - 100, w, fit.height + 20);
+    [self.view addSubview:l];
+    [UIView animateWithDuration:0.4 delay:3.5 options:0 animations:^{ l.alpha = 0; } completion:^(BOOL) { [l removeFromSuperview]; }];
+}
+
+/** The Blur tool's tap: the picture (or paragraph, table, drawing) there, blurred out after a yes. */
+- (void)blurObjectAt:(int)page point:(CGPoint)p {
+    int kind = 0;
+    FPArea* a = [FPEngine objectAt:self.document page:page point:p kind:&kind];
+    if (!a) { [self tell:@"Nothing to blur here" message:@"Tap a picture or a paragraph to blur it, or hold and drag over words."]; return; }
+    NSString* what = @[@"the picture", @"the paragraph", @"the table", @"the drawing"][std::clamp(kind, 0, 3)];
+    UIAlertController* c = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Blur out %@?", what]
+        message:@"It is blurred on the page and what is under it is taken out of the file. Undo brings it back until you save." preferredStyle:UIAlertControllerStyleAlert];
+    [c addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [c addAction:[UIAlertAction actionWithTitle:@"Blur out" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+        [self blurOut:@[[FPArea page:page box:CGRectInset(a.box, -0.5, -0.5)]] what:what]; }]];
+    [self presentViewController:c animated:YES completion:nil];
+}
+
+- (void)findAndBlur {
+    FPDoc d = self.document;
+    if (!d) return;
+    UIAlertController* c = [UIAlertController alertControllerWithTitle:@"Find and blur out" message:@"Every place these words appear is blurred and taken out of the file."
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+    [c addTextFieldWithConfigurationHandler:^(UITextField* f) { f.placeholder = @"Words to blur out"; }];
+    [c addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [c addAction:[UIAlertAction actionWithTitle:@"Find" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        NSString* words = [c.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if (words.length == 0) return;
+        NSArray<FPArea*>* areas = [FPEngine blurFind:d words:words];
+        if (areas.count == 0) { [self tell:[NSString stringWithFormat:@"\u201C%@\u201D is not in the document.", words] message:nil]; return; }
+        UIAlertController* q = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Blur out %lu place%@?", (unsigned long)areas.count, areas.count == 1 ? @"" : @"s"]
+                                                                   message:nil preferredStyle:UIAlertControllerStyleAlert];
+        [q addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [q addAction:[UIAlertAction actionWithTitle:@"Blur out" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+            [self blurOut:areas what:[NSString stringWithFormat:@"\u201C%@\u201D", words]]; }]];
+        [self presentViewController:q animated:YES completion:nil];
+    }]];
+    [self presentViewController:c animated:YES completion:nil];
+}
+
+/** E-mail addresses, phone numbers, ID and card numbers, names, addresses...: found, the chosen ones marked, then redacted. */
+- (void)findSensitive {
+    FPDoc d = self.document;
+    if (!d) return;
+    [self inBackground:^id { return [FPEngine findSensitive:d]; } then:^(id result) {
+        NSArray<NSString*>* found = result;
+        if (found.count == 0) { [self tell:@"Find sensitive information" message:@"Nothing sensitive was found in the text of this document."]; return; }
+        NSMutableArray* rows = [NSMutableArray array];
+        NSMutableArray* details = [NSMutableArray array];
+        for (NSString* f in found) {
+            NSArray* parts = [f componentsSeparatedByString:@"\t"];
+            [rows addObject:parts.count > 2 ? parts[2] : f];
+            [details addObject:[NSString stringWithFormat:@"%@, page %d", parts.count > 0 ? parts[0] : @"", (parts.count > 1 ? [parts[1] intValue] : 0) + 1]];
+        }
+        FPChoiceList* list = [[FPChoiceList alloc] initWithTitle:[NSString stringWithFormat:@"%lu found", (unsigned long)found.count] rows:rows details:details action:@"Mark"
+                                                            done:^(NSIndexSet* chosen) {
+            const int n = [FPEngine markSensitive:d chosen:chosen];
+            [self changedDocument];
+            UIAlertController* q = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"%d marked", n]
+                message:@"They are marked in dark boxes. Redact them now? The text under the marks is removed for good; those pages become pictures." preferredStyle:UIAlertControllerStyleAlert];
+            [q addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
+            [q addAction:[UIAlertAction actionWithTitle:@"Redact now" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) { [self applyRedactionsAsking:NO]; }]];
+            [self presentViewController:q animated:YES completion:nil];
+        }];
+        [self presentViewController:[[UINavigationController alloc] initWithRootViewController:list] animated:YES completion:nil];
+    }];
+}
+
+- (void)applyRedactionsAsking:(BOOL)ask {
+    FPDoc d = self.document;
+    const NSUInteger n = d ? [FPEngine redactionMarks:d].count : 0;
+    if (n == 0) return;
+    void (^go)(void) = ^{
+        __block int pages = 0;
+        [self inBackground:^id { return [FPEngine applyRedactions:d pages:&pages]; } then:^(id why) {
+            if (why) { [self tell:@"Redact" message:why]; return; }
+            if (d == self.document) [self changedDocument];
+            [self toast:[NSString stringWithFormat:@"Redacted on %d page%@. Save to keep it; Undo brings it back until then.", pages, pages == 1 ? @"" : @"s"]];
+        }];
+    };
+    if (!ask) { go(); return; }
+    UIAlertController* q = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Redact %lu marked area%@?", (unsigned long)n, n == 1 ? @"" : @"s"]
+        message:@"Everything under the marks is removed for good; those pages become pictures." preferredStyle:UIAlertControllerStyleAlert];
+    [q addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [q addAction:[UIAlertAction actionWithTitle:@"Clear the marks" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        [FPEngine clearRedactionMarks:d]; [self changedDocument]; }]];
+    [q addAction:[UIAlertAction actionWithTitle:@"Redact" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) { go(); }]];
+    [self presentViewController:q animated:YES completion:nil];
+}
+
+- (void)exportAs:(FPExport)format ext:(NSString*)ext then:(nullable void (^)(NSArray<NSURL*>*))then {
+    if (_current < 0) return;
+    FPDoc d = self.document;
+    NSString* dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"export"];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    [fm removeItemAtPath:dir error:nil];
+    [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString* base = [_tabs[_current].name stringByDeletingPathExtension];
+    base = [[base componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/\\:"]] componentsJoinedByString:@"_"];
+    if (base.length == 0) base = @"Document";
+    NSString* path = [dir stringByAppendingPathComponent:[base stringByAppendingPathExtension:ext]];
+    [self inBackground:^id { return [FPEngine exportTo:d format:format path:path dpi:150]; } then:^(id why) {
+        if (why) { [self tell:@"Export" message:why]; return; }
+        NSMutableArray<NSURL*>* files = [NSMutableArray array];
+        NSArray* names = [[fm contentsOfDirectoryAtPath:dir error:nil] sortedArrayUsingComparator:^NSComparisonResult(NSString* a, NSString* b) {
+            if (a.length != b.length) return a.length < b.length ? NSOrderedAscending : NSOrderedDescending;   // page 2 before page 10
+            return [a compare:b];
+        }];
+        for (NSString* n in names) [files addObject:[NSURL fileURLWithPath:[dir stringByAppendingPathComponent:n]]];
+        if (then) { then(files); return; }
+        if (files.count == 0) return;
+        UIActivityViewController* a = [[UIActivityViewController alloc] initWithActivityItems:files applicationActivities:nil];
+        a.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItems.firstObject;
+        [self presentViewController:a animated:YES completion:nil];
+    }];
+}
+
+- (void)scanWithCamera {
+    [FPScan scanFrom:self done:^(NSURL* pdf) { if (pdf) [self openURL:pdf]; }];
 }
 
 // ---------------------------------------------------------------------------------------------------------------

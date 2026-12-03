@@ -7,6 +7,8 @@
 #import "FPUpdater.h"
 #import "FPViewer.h"
 #import "FPFiles.h"
+#import "FPScan.h"
+#include <cmath>
 
 // ---------------------------------------------------------------------------------------------------------------
 // The start screen
@@ -60,6 +62,20 @@
     UIButton* files = [UIButton buttonWithConfiguration:fc primaryAction:[UIAction actionWithHandler:^(UIAction*) { [self showFiles]; }]];
     files.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:files];
+    // Scan to PDF: Apple's document camera; the PDF is made on the iPhone and opened (FPScan)
+    UIButtonConfiguration* sc = [UIButtonConfiguration tintedButtonConfiguration];
+    sc.title = @"Scan with the camera";
+    sc.image = [UIImage systemImageNamed:@"doc.viewfinder"];
+    sc.imagePadding = 10;
+    sc.cornerStyle = UIButtonConfigurationCornerStyleLarge;
+    sc.contentInsets = NSDirectionalEdgeInsetsMake(12, 20, 12, 20);
+    __weak FPStart* weakSelf = self;
+    UIButton* scan = [UIButton buttonWithConfiguration:sc primaryAction:[UIAction actionWithHandler:^(UIAction*) {
+        FPStart* me = weakSelf;
+        if (me) [FPScan scanFrom:me done:^(NSURL* pdf) { if (pdf) [weakSelf openURL:pdf]; }];
+    }]];
+    scan.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:scan];
 
     _list = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     _list.dataSource = self; _list.delegate = self;
@@ -79,7 +95,10 @@
         [files.topAnchor constraintEqualToAnchor:open.bottomAnchor constant:10],
         [files.leadingAnchor constraintEqualToAnchor:self.view.readableContentGuide.leadingAnchor],
         [files.trailingAnchor constraintEqualToAnchor:self.view.readableContentGuide.trailingAnchor],
-        [_list.topAnchor constraintEqualToAnchor:files.bottomAnchor constant:8],
+        [scan.topAnchor constraintEqualToAnchor:files.bottomAnchor constant:10],
+        [scan.leadingAnchor constraintEqualToAnchor:self.view.readableContentGuide.leadingAnchor],
+        [scan.trailingAnchor constraintEqualToAnchor:self.view.readableContentGuide.trailingAnchor],
+        [_list.topAnchor constraintEqualToAnchor:scan.bottomAnchor constant:8],
         [_list.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor], [_list.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [_list.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
         [_empty.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
@@ -226,7 +245,10 @@
 // ---------------------------------------------------------------------------------------------------------------
 // The build check on a simulator (.github/workflows/ios.yml): opens Documents/in.pdf and goes through the screen as a
 // person would (edit mode, a paragraph changed, a highlight, a note, a pen stroke, finding, night colours, undo and redo,
-// tabs, the sidebar, full screen, saving), writing report.txt, pictures of the screen and saved.pdf into Documents/selftest.
+// tabs, the sidebar, full screen, saving; exporting as PowerPoint and pictures, blurring out words, a heading swept with
+// the Blur tool and a chart, finding sensitive information and redacting it, Scan to PDF with a picture in place of the
+// camera's), writing report.txt, pictures of the screen and saved.pdf, export.pptx, after.pdf and scan.pdf into
+// Documents/selftest.
 
 @interface FPSelfTest : NSObject
 - (instancetype)initWithStart:(FPStart*)start window:(UIWindow*)window;
@@ -280,7 +302,7 @@
 - (void)next:(NSUInteger)i waited:(double)waited {
     if (i >= _steps.count) { [self finish]; return; }
     FPViewer* v = _start.viewer;
-    if (v.document && !v.pagesView.settled && waited < 8) {
+    if ((v.busyNow || (v.document && !v.pagesView.settled)) && waited < (v.busyNow ? 30 : 8)) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self next:i waited:waited + 0.2]; });
         return;
     }
@@ -395,6 +417,97 @@
         [bytes writeToFile:[self->_out stringByAppendingPathComponent:@"saved.pdf"] atomically:YES];
         [FPEngine markSaved:doc];
         [me check:@"then it is not modified" ok:![FPEngine isModified:doc]];
+    }];
+    // ---- as on Windows, macOS and Android: export, Blur out, sensitive information and redaction, Scan to PDF ----
+    __block NSArray<NSURL*>* exported = @[];
+    [self step:@"export as PowerPoint" do:^{ [v exportAs:FPExportPowerPoint ext:@"pptx" then:^(NSArray<NSURL*>* f) { exported = f; }]; }];
+    [self step:@"exported PowerPoint" do:^{
+        NSURL* f = exported.firstObject;
+        NSNumber* size = nil;
+        [f getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+        [me check:[NSString stringWithFormat:@"export as PowerPoint makes a .pptx (%@, %@ bytes)", f.lastPathComponent, size] ok:exported.count == 1 && [f.pathExtension isEqualToString:@"pptx"] && size.longLongValue > 3000];
+        if (f) [NSFileManager.defaultManager copyItemAtURL:f toURL:[NSURL fileURLWithPath:[self->_out stringByAppendingPathComponent:@"export.pptx"]] error:nil];
+        [v exportAs:FPExportJPEG ext:@"jpg" then:^(NSArray<NSURL*>* f2) { exported = f2; }];
+    }];
+    [self step:@"exported pictures" do:^{
+        BOOL jpgs = exported.count == (NSUInteger)[FPEngine pageCount:doc];
+        for (NSURL* u in exported) jpgs = jpgs && [u.pathExtension isEqualToString:@"jpg"];
+        [me check:[NSString stringWithFormat:@"export as pictures: one JPEG for each page (%lu)", (unsigned long)exported.count] ok:jpgs];
+    }];
+    [self step:@"find and blur out" do:^{
+        NSArray<FPArea*>* areas = [FPEngine blurFind:doc words:@"new shop"];
+        [me check:[NSString stringWithFormat:@"the words to blur out are found (%lu)", (unsigned long)areas.count] ok:areas.count == 1];
+        [v blurOut:areas what:@"new shop"];
+    }];
+    [self step:@"blurred words" do:^{
+        [me check:@"the blurred words are gone from the text" ok:[FPEngine find:doc text:@"new shop"].count == 0];
+        [me check:@"the rest of that line is still text" ok:[FPEngine find:doc text:@"opened in March"].count > 0];
+        [v chooseTool:FPToolBlur];
+        [(id<FPPagesDelegate>)v pagesSwept:0 from:CGPointMake(72, 765) to:CGPointMake(250, 765)];   // the heading, with the Blur tool
+    }];
+    [self step:@"blur tool" do:^{
+        const NSUInteger left = [FPEngine find:doc text:@"Quarterly Report"].count;
+        [me check:[NSString stringWithFormat:@"the heading swept with the Blur tool is blurred out (%lu left: the footer's)", (unsigned long)left] ok:left == 1];
+        int kind = -1;
+        FPArea* chart = [FPEngine objectAt:doc page:0 point:CGPointMake(110, 500) kind:&kind];
+        [me check:[NSString stringWithFormat:@"a tap on the chart finds the drawing (kind %d)", kind] ok:chart != nil];
+        if (chart) [v blurOut:@[[FPArea page:0 box:CGRectInset(chart.box, -0.5, -0.5)]] what:@"the chart"];
+    }];
+    [self step:@"blurred picture" do:^{
+        [me shot:@"15-blurred"];
+        [v chooseTool:FPToolRead];
+        [me check:@"a text box with an e-mail address and a phone number is added"
+               ok:[FPEngine addText:doc page:1 point:CGPointMake(72, 600) text:@"Write to asha.rao@example.com or call +91 98450 12345." size:12 color:0]];
+        [v changedDocument];
+    }];
+    [self step:@"sensitive information" do:^{
+        NSArray<NSString*>* found = [FPEngine findSensitive:doc];
+        [me note:[@"found: " stringByAppendingString:[[found componentsJoinedByString:@" | "] stringByReplacingOccurrencesOfString:@"\t" withString:@" "]]];
+        BOOL mail = NO, phone = NO;
+        for (NSString* f in found) { mail = mail || [f containsString:@"asha.rao@example.com"]; phone = phone || [f containsString:@"98450"]; }
+        [me check:@"the e-mail address is found" ok:mail];
+        [me check:@"the phone number is found" ok:phone];
+        const int n = [FPEngine markSensitive:doc chosen:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, found.count)]];
+        [me check:[NSString stringWithFormat:@"each finding is marked (%d)", n] ok:n == (int)found.count];
+        [v changedDocument];
+        [v.pagesView goToPage:1];
+    }];
+    [self step:@"marked" do:^{
+        [me check:[NSString stringWithFormat:@"the marks are shown on the page (%lu)", (unsigned long)v.pagesView.redactions.count] ok:v.pagesView.redactions.count >= 2];
+        [me shot:@"16-marked"];
+        [v applyRedactionsAsking:NO];
+    }];
+    [self step:@"redacted" do:^{
+        [me check:@"redacted: the e-mail address is gone" ok:[FPEngine find:doc text:@"example.com"].count == 0];
+        [me check:@"redacted: the phone number is gone" ok:[FPEngine find:doc text:@"98450"].count == 0];
+        [me check:@"and the marks are cleared" ok:[FPEngine redactionMarks:doc].count == 0 && v.pagesView.redactions.count == 0];
+        [me shot:@"17-redacted"];
+        [[FPEngine bytesToSave:doc] writeToFile:[self->_out stringByAppendingPathComponent:@"after.pdf"] atomically:YES];
+        // Scan to PDF, the document camera's pages given as pictures (the simulator has no camera): a page, a little dim
+        UIGraphicsImageRendererFormat* f = [UIGraphicsImageRendererFormat defaultFormat];
+        f.scale = 1; f.opaque = YES;
+        UIImage* page = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(1240, 1754) format:f] imageWithActions:^(UIGraphicsImageRendererContext* c) {
+            [[UIColor colorWithRed:0.96 green:0.95 blue:0.93 alpha:1] setFill];
+            UIRectFill(CGRectMake(0, 0, 1240, 1754));
+            [@"Delivery note 4471" drawAtPoint:CGPointMake(110, 120) withAttributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:60]}];
+            [[UIColor colorWithWhite:0.3 alpha:1] setFill];
+            for (int i = 0; i < 14; ++i) UIRectFill(CGRectMake(110, 280 + i * 90, 280 + (i * 67) % 700, 30));
+        }];
+        [FPScan makePdf:@[page] done:^(NSURL* pdf, NSString* why) {
+            [me check:[NSString stringWithFormat:@"the scanned page is made a PDF (%@)", why ?: pdf.lastPathComponent] ok:pdf != nil];
+            if (pdf) [v openURL:pdf];
+        }];
+    }];
+    for (int k = 0; k < 5; ++k) [self step:@"scan: opening" do:^{}];   // (made and read in the background, then opened)
+    [self step:@"scan to PDF" do:^{
+        FPDoc scan = v.document;
+        const CGSize size = scan ? [FPEngine pageSize:scan page:0] : CGSizeZero;
+        [me check:[NSString stringWithFormat:@"the scan opens in a new tab: one page (%d)", scan ? [FPEngine pageCount:scan] : 0] ok:v.tabCount == 2 && scan != doc && [FPEngine pageCount:scan] == 1];
+        [me check:[NSString stringWithFormat:@"the page is the size of A4 (%@)", NSStringFromCGSize(size)] ok:std::fabs(size.height - 842) < 12 && std::fabs(size.width - 595) < 40];
+        [me check:[NSString stringWithFormat:@"its name says it is a scan (%@)", v.title] ok:[v.title containsString:@"Scan "]];
+        [[FPEngine bytesToSave:scan] writeToFile:[self->_out stringByAppendingPathComponent:@"scan.pdf"] atomically:YES];
+        [me shot:@"18-scan"];
+        if (v.tabCount == 2) [v closeTab:1];
     }];
     [self step:@"settings" do:^{
         UINavigationController* n = [[UINavigationController alloc] initWithRootViewController:[FPSettingsController new]];

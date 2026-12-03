@@ -79,36 +79,7 @@ ok = "Edited on Android." in text and {"/Highlight", "/Text", "/Ink"} <= set(kin
 print(("  ok   " if ok else "  FAIL ") + f"the saved file, read by other tools: {len(p.pages)} pages, annotations {kinds}, edit {'found' if 'Edited on Android.' in text else 'missing'}")
 sys.exit(0 if ok else 1)
 PY
-python3 - "$out/selftest" <<'PY' || fail=1
-import os, sys, zipfile, pikepdf
-from pdfminer.high_level import extract_text
-d = sys.argv[1]; bad = 0
-def check(what, ok):
-    global bad
-    print(("  ok   " if ok else "  FAIL ") + what); bad += 0 if ok else 1
-try:
-    z = zipfile.ZipFile(os.path.join(d, "export.pptx"))
-    slides = sorted(n for n in z.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml"))
-    words = "".join(z.read(n).decode("utf-8") for n in slides)
-    check(f"the exported PowerPoint opens: {len(slides)} slides, the edited words on them", len(slides) == 3 and "Edited on Android." in words and "Quarterly Report" in words)
-except Exception as e:
-    check(f"the exported PowerPoint opens ({e})", False)
-try:
-    text = extract_text(os.path.join(d, "after.pdf"))
-    check("blurred out and redacted, read by other tools: the words, the heading, the e-mail address and the phone number gone; the rest kept",
-          "new shop" not in text and "example.com" not in text and "98450" not in text and text.count("Quarterly Report") == 1 and "opened in March" in text)
-except Exception as e:
-    check(f"the blurred and redacted file opens ({e})", False)
-try:
-    p = pikepdf.open(os.path.join(d, "scan.pdf"))
-    box = [float(v) for v in p.pages[0].mediabox]
-    pics = [k for k, v in p.pages[0].images.items()]
-    check(f"the scan: one page, A4 ({box[2] - box[0]:.0f} x {box[3] - box[1]:.0f} pt), the photograph straightened in it ({len(pics)} picture)",
-          len(p.pages) == 1 and abs(box[3] - box[1] - 842) < 12 and abs(box[2] - box[0] - 595) < 40 and len(pics) == 1)
-except Exception as e:
-    check(f"the scan opens ({e})", False)
-sys.exit(1 if bad else 0)
-PY
+python3 "$root/tests/android/files_check.py" "$out/selftest" "Edited on Android." || fail=1
 echo "Settings (each group's page, settings changed and kept, reset)"
 adb shell rm -rf "$dir/settings"
 adb shell am start -W -n $pkg/.SettingsActivity --es com.featherpdf.settings.selftest "$dir/settings" >/dev/null

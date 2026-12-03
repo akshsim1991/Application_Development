@@ -26,6 +26,18 @@ typedef struct {
 @property(nonatomic) CGRect box;
 @end
 
+/** A part of a page to blur out or redact: its page and box (page points). */
+@interface FPArea : NSObject
+@property(nonatomic) int page;
+@property(nonatomic) CGRect box;
++ (instancetype)page:(int)page box:(CGRect)box;
+@end
+
+/** What Export makes, every page: pictures of the pages, text, Markdown, a Word document, the tables as Excel or CSV,
+ *  PowerPoint slides. */
+typedef NS_ENUM(int, FPExport) { FPExportPNG = 0, FPExportJPEG = 1, FPExportText = 2, FPExportMarkdown = 3, FPExportWord = 4,
+                                 FPExportExcel = 5, FPExportCSV = 6, FPExportPowerPoint = 7 };
+
 /** A bookmark: how deep it is, its page (-1: none) and title. */
 @interface FPBookmark : NSObject
 @property(nonatomic) int depth, page;
@@ -84,6 +96,30 @@ typedef struct {
 + (BOOL)isModified:(FPDoc)doc;
 + (nullable NSData*)bytesToSave:(FPDoc)doc;
 + (void)markSaved:(FPDoc)doc;
+
+// ---- blur out, export, sensitive information, redaction, scanning (the desktop apps' tools, shared/blur.cpp,
+// exporter.cpp, sensitive.cpp, redact.cpp, topdf.cpp)
+/** Blurs the areas out for good: a blurred picture over each, what was under it taken out of the file (one undo
+ *  step). Nil when done, else why not. */
++ (nullable NSString*)blurOut:(FPDoc)doc areas:(NSArray<FPArea*>*)areas;
+/** Every place the words appear, as areas to blur. */
++ (NSArray<FPArea*>*)blurFind:(FPDoc)doc words:(NSString*)words;
+/** The picture, paragraph, table or drawing at a point (kind: 0 picture, 1 paragraph, 2 table, 3 drawing); nil: none. */
++ (nullable FPArea*)objectAt:(FPDoc)doc page:(int)page point:(CGPoint)p kind:(int*)kind;
+/** Every page exported to `path` (pictures: "<path without extension>-<page>.<ext>"). Nil when done, else why not. */
++ (nullable NSString*)exportTo:(FPDoc)doc format:(FPExport)format path:(NSString*)path dpi:(int)dpi;
+/** E-mail addresses, phone numbers, ID, card and account numbers, names, addresses...: "kind<TAB>page<TAB>text" each. */
++ (NSArray<NSString*>*)findSensitive:(FPDoc)doc;
+/** Marks the chosen findings (their numbers in the last findSensitive) for redaction; how many marks were added. */
++ (int)markSensitive:(FPDoc)doc chosen:(NSIndexSet*)chosen;
++ (void)markRedaction:(FPDoc)doc areas:(NSArray<FPArea*>*)areas;
++ (NSArray<FPArea*>*)redactionMarks:(FPDoc)doc;
++ (void)clearRedactionMarks:(FPDoc)doc;
+/** Applies the marks for good (those pages become pictures with black boxes). Nil when done, else why not. */
++ (nullable NSString*)applyRedactions:(FPDoc)doc pages:(int* _Nullable)pages;
+/** Pages photographed (pictures in order; dpi: each one's resolution, so the page comes out the size of the paper) as
+ *  a new PDF at `path`. Nil when done, else why not. */
++ (nullable NSString*)scansToPdf:(NSArray<NSString*>*)files dpi:(NSArray<NSNumber*>*)dpi path:(NSString*)path;
 
 + (NSString*)aboutCredits;
 + (NSString*)feedbackAddress;

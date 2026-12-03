@@ -120,7 +120,7 @@ static const CGFloat kGap = 10, kMargin = 6;
 
 - (void)setDocument:(FPDoc)doc page:(int)page {
     _doc = doc;
-    _matches = @[]; _currentMatch = -1;
+    _matches = @[]; _currentMatch = -1; _redactions = @[];
     _selRects = nil; _selPage = -1; _stroke = nil;
     [_blocks removeAllObjects];
     _scroll.zoomScale = 1;
@@ -227,7 +227,7 @@ static const CGFloat kGap = 10, kMargin = 6;
     const BOOL oneFinger = t == FPToolDraw || t == FPToolHighlight;
     _toolPan.enabled = oneFinger;
     _scroll.panGestureRecognizer.minimumNumberOfTouches = oneFinger ? 2 : 1;
-    _press.enabled = t == FPToolRead;
+    _press.enabled = t == FPToolRead || t == FPToolBlur;
     for (UIView* o in _overlays) [o setNeedsDisplay];
 }
 
@@ -378,6 +378,11 @@ static const CGFloat kGap = 10, kMargin = 6;
     for (UIView* o in _overlays) [o setNeedsDisplay];
 }
 
+- (void)setRedactions:(NSArray<FPArea*>*)r {
+    _redactions = [r copy] ?: @[];
+    for (UIView* o in _overlays) [o setNeedsDisplay];
+}
+
 - (void)setCurrentMatch:(NSInteger)i {
     _currentMatch = i;
     for (UIView* o in _overlays) [o setNeedsDisplay];
@@ -412,6 +417,16 @@ static const CGFloat kGap = 10, kMargin = 6;
         if (m.page != page) continue;
         [(i == _currentMatch ? [UIColor colorWithRed:1 green:0.44 blue:0 alpha:0.5] : [UIColor colorWithRed:1 green:0.76 blue:0.03 alpha:0.35]) setFill];
         UIRectFillUsingBlendMode([self viewRect:page of:m.box size:size], kCGBlendModeNormal);
+    }
+    for (FPArea* a in _redactions) {   // marked to redact: dark, edged in red
+        if (a.page != page) continue;
+        const CGRect r = [self viewRect:page of:a.box size:size];
+        [[UIColor colorWithWhite:0 alpha:0.6] setFill];
+        UIRectFillUsingBlendMode(r, kCGBlendModeNormal);
+        UIBezierPath* edge = [UIBezierPath bezierPathWithRect:r];
+        edge.lineWidth = 1.5;
+        [[UIColor colorWithRed:0.9 green:0.22 blue:0.21 alpha:1] setStroke];
+        [edge stroke];
     }
     if (page == _selPage && _selRects) {
         [[UIColor colorWithRed:0.24 green:0.55 blue:0.99 alpha:0.33] setFill];

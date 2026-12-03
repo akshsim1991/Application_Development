@@ -7,7 +7,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef NS_ENUM(NSInteger, FPTool) { FPToolRead, FPToolEditText, FPToolAddText, FPToolHighlight, FPToolDraw, FPToolNote, FPToolErase };
+typedef NS_ENUM(NSInteger, FPTool) { FPToolRead, FPToolEditText, FPToolAddText, FPToolHighlight, FPToolDraw, FPToolNote, FPToolErase,
+                                     FPToolBlur };   // Blur: hold and drag over words, or tap a picture
 
 @protocol FPPagesDelegate <NSObject>
 - (void)pagesTapped:(int)page at:(CGPoint)point;              // page point
@@ -29,6 +30,7 @@ typedef NS_ENUM(NSInteger, FPTool) { FPToolRead, FPToolEditText, FPToolAddText, 
 @property(nonatomic, readonly) BOOL settled;   // every page on screen has been drawn
 @property(nonatomic, copy) NSArray<FPMatch*>* matches;
 @property(nonatomic) NSInteger currentMatch;
+@property(nonatomic, copy) NSArray<FPArea*>* redactions;   // the areas marked to redact, shown in dark boxes
 
 - (void)setDocument:(FPDoc _Nullable)doc page:(int)page;
 - (void)documentChanged;                 // an edit, undo, a page turned or deleted

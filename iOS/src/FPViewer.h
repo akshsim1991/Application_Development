@@ -31,6 +31,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)runSearch:(NSString*)text;
 - (void)changedDocument;
 - (nullable NSString*)editParagraphAt:(int)page point:(CGPoint)p appending:(NSString*)more;   // the build check's edit
+// the desktop apps' tools: Blur out, Export, sensitive information and redaction, Scan to PDF
+- (void)blurOut:(NSArray<FPArea*>*)areas what:(NSString*)what;
+- (void)applyRedactionsAsking:(BOOL)ask;
+/** Every page exported (to a folder of its own), then handed to Share, or to `then` (the build check). */
+- (void)exportAs:(FPExport)format ext:(NSString*)ext then:(nullable void (^)(NSArray<NSURL*>* files))then;
+- (void)scanWithCamera;
+@property(nonatomic, readonly) BOOL busyNow;   // work going on in the background
 @end
 
 NS_ASSUME_NONNULL_END

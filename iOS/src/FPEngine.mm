@@ -8,17 +8,25 @@
 #include <vector>
 #include "about.hpp"
 #include "annot.hpp"
+#include "blur.hpp"
 #include "document.hpp"
 #include "equation.hpp"
+#include "exporter.hpp"
 #include "pageobjects.hpp"
 #include "pagecolours.hpp"
 #include "pdfium_api.hpp"
 #include "platform.hpp"
+#include "redact.hpp"
 #include "search.hpp"
+#include "sensitive.hpp"
+#include "topdf.hpp"
 
 @implementation FPMatch
 @end
 @implementation FPBookmark
+@end
+@implementation FPArea
++ (instancetype)page:(int)page box:(CGRect)box { FPArea* a = [FPArea new]; a.page = page; a.box = box; return a; }
 @end
 
 namespace {
@@ -29,6 +37,7 @@ struct Doc {
     Document d;
     pageobj::ParagraphHit hit;   // the paragraph found by the last paragraphAt
     equation::Found eq;          // the equation found by the last equationAt
+    std::vector<sensitive::Hit> hits;   // found by the last findSensitive
 };
 Doc* docOf(FPDoc h) { return static_cast<Doc*>(h); }
 
@@ -400,6 +409,115 @@ NSValue* box(double l, double b, double r, double t) { return [NSValue valueWith
 }
 
 + (void)markSaved:(FPDoc)doc { LOCK; if (doc) docOf(doc)->d.savedAs(docOf(doc)->d.path()); }
+
+// ---- blur out, export, sensitive information, redaction, scanning
+
++ (NSString*)blurOut:(FPDoc)doc areas:(NSArray<FPArea*>*)areas {
+    LOCK;
+    if (!doc) return @"No document is open.";
+    std::vector<blur::Area> list;
+    for (FPArea* a in areas) list.push_back({a.page, CGRectGetMinX(a.box), CGRectGetMinY(a.box), CGRectGetMaxX(a.box), CGRectGetMaxY(a.box)});
+    const blur::Result r = blur::apply(docOf(doc)->d, list);
+    docOf(doc)->hit = pageobj::ParagraphHit{};
+    if (r.areas) return nil;
+    return r.error.empty() ? @"Nothing could be blurred there." : ns(r.error);
+}
+
++ (NSArray<FPArea*>*)blurFind:(FPDoc)doc words:(NSString*)words {
+    LOCK;
+    NSMutableArray* out = [NSMutableArray array];
+    if (doc)
+        for (const blur::Area& a : blur::findText(docOf(doc)->d, ws(words), false))
+            [out addObject:[FPArea page:a.page box:CGRectMake(a.left, a.bottom, a.right - a.left, a.top - a.bottom)]];
+    return out;
+}
+
++ (FPArea*)objectAt:(FPDoc)doc page:(int)page point:(CGPoint)p kind:(int*)kind {
+    LOCK;
+    if (!doc) return nil;
+    const pageobj::GroupHit g = pageobj::groupAt(docOf(doc)->d, page, p.x, p.y);
+    if (!g.found) return nil;
+    if (kind) *kind = static_cast<int>(g.kind);
+    return [FPArea page:page box:CGRectMake(g.left, g.bottom, g.right - g.left, g.top - g.bottom)];
+}
+
++ (NSString*)exportTo:(FPDoc)doc format:(FPExport)format path:(NSString*)path dpi:(int)dpi {
+    LOCK;
+    if (!doc) return @"No document is open.";
+    static const exporter::Format kFormats[] = {exporter::Format::Png, exporter::Format::Jpeg, exporter::Format::Text, exporter::Format::Markdown,
+                                                exporter::Format::Word, exporter::Format::ExcelXlsx, exporter::Format::Csv, exporter::Format::PowerPoint};
+    if (format < 0 || format > 7) return @"That kind of file cannot be made.";
+    Document& d = docOf(doc)->d;
+    std::vector<int> pages;
+    for (int i = 0; i < d.pageCount(); ++i) pages.push_back(i);
+    const exporter::Result r = exporter::run(d, pages, kFormats[format], ws(path), std::clamp(dpi, 36, 600));
+    if (r.ok) return nil;
+    return r.error.empty() ? @"The file could not be made." : ns(r.error);
+}
+
++ (NSArray<NSString*>*)findSensitive:(FPDoc)doc {
+    LOCK;
+    NSMutableArray* out = [NSMutableArray array];
+    if (!doc) return out;
+    Doc& d = *docOf(doc);
+    d.hits = sensitive::scan(d.d, sensitive::All);
+    for (const auto& h : d.hits)
+        [out addObject:ns(std::wstring(sensitive::name(h.kind)) + L"\t" + std::to_wstring(h.page) + L"\t" + h.text)];
+    return out;
+}
+
++ (int)markSensitive:(FPDoc)doc chosen:(NSIndexSet*)chosen {
+    LOCK;
+    if (!doc) return 0;
+    Doc& d = *docOf(doc);
+    std::vector<sensitive::Hit> pick;
+    for (NSUInteger i = chosen.firstIndex; i != NSNotFound; i = [chosen indexGreaterThanIndex:i])
+        if (i < d.hits.size()) pick.push_back(d.hits[i]);
+    return sensitive::mark(d.d, pick);
+}
+
++ (void)markRedaction:(FPDoc)doc areas:(NSArray<FPArea*>*)areas {
+    LOCK;
+    if (!doc) return;
+    for (FPArea* a in areas)
+        docOf(doc)->d.redactions.push_back({a.page, CGRectGetMinX(a.box), CGRectGetMinY(a.box), CGRectGetMaxX(a.box), CGRectGetMaxY(a.box)});
+}
+
++ (NSArray<FPArea*>*)redactionMarks:(FPDoc)doc {
+    LOCK;
+    NSMutableArray* out = [NSMutableArray array];
+    if (doc)
+        for (const RedactMark& m : docOf(doc)->d.redactions)
+            [out addObject:[FPArea page:m.page box:CGRectMake(m.left, m.bottom, m.right - m.left, m.top - m.bottom)]];
+    return out;
+}
+
++ (void)clearRedactionMarks:(FPDoc)doc { LOCK; if (doc) docOf(doc)->d.redactions.clear(); }
+
++ (NSString*)applyRedactions:(FPDoc)doc pages:(int*)pages {
+    LOCK;
+    if (!doc) return @"No document is open.";
+    if (docOf(doc)->d.redactions.empty()) return @"Nothing is marked to redact.";
+    const int n = redact::apply(docOf(doc)->d, 200);
+    docOf(doc)->hit = pageobj::ParagraphHit{};
+    if (pages) *pages = n;
+    return n > 0 ? nil : @"The redactions could not be applied.";
+}
+
++ (NSString*)scansToPdf:(NSArray<NSString*>*)files dpi:(NSArray<NSNumber*>*)dpi path:(NSString*)path {
+    LOCK;
+    std::vector<std::wstring> f;
+    for (NSString* s in files) f.push_back(ws(s));
+    std::vector<double> dd;
+    for (NSNumber* n in dpi) dd.push_back(n.doubleValue);
+    Document doc;
+    const topdf::Result r = topdf::fromScans(f, dd, doc);
+    if (!r.ok) return ns(r.error);
+    std::vector<unsigned char> bytes;
+    if (!doc.bytesToSave(bytes) || bytes.empty()) return @"The new PDF could not be written.";
+    if (Document::writeFile(ws(path), bytes) != SaveResult::Ok) return @"The new PDF could not be saved.";
+    return nil;
+}
 
 + (NSString*)aboutCredits {
     const std::wstring body = about::body(L"iPhone and iPad", L"your iPhone or iPad");

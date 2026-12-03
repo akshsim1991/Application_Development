@@ -1,12 +1,13 @@
 # Builds Feather PDF for iPhone and iPad on a Mac: the app for the phone (an unsigned .ipa, installed from a Mac with
 # Sideloadly, AltStore or Xcode, which sign it with the user's Apple ID), and the same app for the simulator, where its
 # build check runs (FPApp.mm: open, edit, highlight, note, draw, find, night colours, undo, tabs, sidebar, full screen,
-# save) and the saved file is checked from outside. The .ipa is committed to releases/ next to the other downloads.
+# save, export as PowerPoint and pictures, Blur out, sensitive information and redaction, Scan to PDF) and the files it
+# writes are checked from outside. The .ipa is committed to releases/ next to the other downloads.
 name: iOS build
 
 on:
   push:
-    paths: ["iOS/**", "shared/**", "CMakeLists.txt", "cmake/**", "scripts/fetch-pdfium.sh", "tests/android/make_test_pdf.py", ".github/workflows/ios.yml"]
+    paths: ["iOS/**", "shared/**", "CMakeLists.txt", "cmake/**", "scripts/fetch-pdfium.sh", "tests/android/make_test_pdf.py", "tests/android/files_check.py", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:
@@ -92,6 +93,7 @@ jobs:
           print(("  ok   " if ok else "  FAIL ") + f"the saved file, read by other tools: {len(p.pages)} pages, annotations {kinds}, edit {'found' if 'Edited on iPhone.' in text else 'missing'}")
           sys.exit(0 if ok else 1)
           PY
+          python3 tests/android/files_check.py sim-check "Edited on iPhone."
 
       - uses: actions/upload-artifact@v4
         if: always()

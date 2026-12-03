@@ -39,6 +39,8 @@
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
   <!-- new versions installed by AltStore or SideStore when the iPhone has one (FPUpdater) -->
   <key>LSApplicationQueriesSchemes</key><array><string>altstore</string><string>sidestore</string></array>
+  <!-- Scan to PDF: the document camera (FPScan); the pages stay on the device -->
+  <key>NSCameraUsageDescription</key><string>Feather PDF uses the camera to scan pages into a PDF. The pictures stay on your device.</string>
   <key>UIFileSharingEnabled</key><true/>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict>

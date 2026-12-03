@@ -16,6 +16,7 @@ add_executable(FeatherPDFiOS MACOSX_BUNDLE
   src/FPEngine.mm
   src/FPFiles.mm
   src/FPPagesView.mm
+  src/FPScan.mm
   src/FPSettings.mm
   src/FPSettingsController.mm
   src/FPSheets.mm
@@ -34,7 +35,8 @@ target_compile_definitions(FeatherPDFiOS PRIVATE FEATHER_VERSION="${IOS_VERSION}
 target_compile_options(FeatherPDFiOS PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc> -ffp-contract=off)
 add_dependencies(FeatherPDFiOS buildinfo)
 target_link_libraries(FeatherPDFiOS PRIVATE "-framework UIKit" "-framework Foundation" "-framework CoreGraphics" "-framework QuartzCore"
-  "-framework ImageIO" "-framework CoreFoundation" "-framework CoreText" "-framework Security" "-framework UniformTypeIdentifiers")
+  "-framework ImageIO" "-framework CoreFoundation" "-framework CoreText" "-framework Security" "-framework UniformTypeIdentifiers"
+  "-framework VisionKit")   # (Scan to PDF: Apple's document camera)
 
 # PDFium goes inside the app as a framework (iOS loads libraries only from the app's Frameworks folder, inside a
 # framework): Frameworks/pdfium.framework/pdfium, its install name changed to match, with its own Info.plist. The

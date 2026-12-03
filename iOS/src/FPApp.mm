@@ -297,6 +297,8 @@
 }
 
 - (void)step:(NSString*)name do:(void (^)(void))block { [_steps addObject:@[name, [block copy]]]; }
+/** A step run once `ready` says so (or after 30 seconds: it then checks what it finds). */
+- (void)step:(NSString*)name when:(BOOL (^)(void))ready do:(void (^)(void))block { [_steps addObject:@[name, [block copy], [ready copy]]]; }
 
 /** The steps one after another, each once the pages on screen are drawn (or after a few seconds). */
 - (void)next:(NSUInteger)i waited:(double)waited {
@@ -305,6 +307,13 @@
     if ((v.busyNow || (v.document && !v.pagesView.settled)) && waited < (v.busyNow ? 30 : 8)) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self next:i waited:waited + 0.2]; });
         return;
+    }
+    if ([_steps[i] count] > 2 && waited < 30) {
+        BOOL (^ready)(void) = _steps[i][2];
+        if (!ready()) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self next:i waited:waited + 0.2]; });
+            return;
+        }
     }
     NSString* name = _steps[i][0];
     void (^block)(void) = _steps[i][1];
@@ -498,8 +507,8 @@
             if (pdf) [v openURL:pdf];
         }];
     }];
-    for (int k = 0; k < 5; ++k) [self step:@"scan: opening" do:^{}];   // (made and read in the background, then opened)
-    [self step:@"scan to PDF" do:^{
+    // (made and read in the background, then opened in a tab of its own)
+    [self step:@"scan to PDF" when:^BOOL { return v.tabCount == 2 && v.document != doc && v.pagesView.settled; } do:^{
         FPDoc scan = v.document;
         const CGSize size = scan ? [FPEngine pageSize:scan page:0] : CGSizeZero;
         [me check:[NSString stringWithFormat:@"the scan opens in a new tab: one page (%d)", scan ? [FPEngine pageCount:scan] : 0] ok:v.tabCount == 2 && scan != doc && [FPEngine pageCount:scan] == 1];

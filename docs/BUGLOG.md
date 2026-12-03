@@ -1958,3 +1958,33 @@ driven by a fake Word, Excel and PowerPoint, the 32-bit add-in, PowerPoint with 
 build check (the same turns) passed. Android stays at 2026.11.27 and the iPhone at 2.28.0. Every download matches
 latest.json.
 
+
+### B-148 The phone apps lacked Scan to PDF, Blur out, Export and sensitive information - Medium (Android, iPhone)
+- **Reported by the user** (3 December), asked whether the phone apps needed the desktop's new tools: "Do all." Android
+  and the iPhone had none of the four: no camera scanning, no blur, no export to Office or pictures, no sensitive
+  information or redaction.
+- **Fix:** the same engine (shared/blur.cpp, exporter.cpp, sensitive.cpp, redact.cpp, topdf.cpp) reached from the
+  phones: the Android JNI bridge and FPEngine.mm gain blurOut, blurFind, objectAt, exportTo, findSensitive,
+  markSensitive, markRedaction, redactionMarks, applyRedactions and scansToPdf. Both apps: a Blur tool (hold and drag
+  over words, or tap a picture, paragraph or drawing), Blur out and Mark to redact for a selection, menu items Export
+  as (PowerPoint, Word, Excel, text, Markdown, pictures, to Share), Find and blur out, Find sensitive information (the
+  findings to tick, marked in dark boxes, then redacted), Redact the marked areas, Scan with the camera (also on the
+  start screen); the marks are drawn over the page. Android: ScanActivity takes each page with the camera app (written
+  through the app's own share provider), then four corner marks are dragged onto the paper and it is straightened
+  (EXIF rotation honoured). iPhone: Apple's document camera (VisionKit), which finds the edges itself; the camera
+  permission text is in Info.plist and in AltStore's source. The pages become an A4 PDF in the app's Scans folder.
+- **Tests:** the Android bridge check (desktop JNI) calls every new function: blur of words and of a picture, export of
+  each kind, sensitive findings marked and redacted, scans from PNG and JPEG. The Android emulator check and the iPhone
+  simulator check export as PowerPoint and pictures, blur out words found, a heading swept with the Blur tool and a
+  chart tapped, find an e-mail address and a phone number added to a page, mark and redact them, and scan a picture of
+  a page (Android: a photograph turned 7 degrees, its corners given) into a PDF that opens in a new tab; then
+  tests/android/files_check.py reads the PowerPoint, the blurred and redacted document and the scan with other tools.
+
+### B-149 An iPhone app version with four numbers (a second release the same day) - Low (iPhone)
+- **Found:** while setting 2026.12.03.1: Apple's version fields (CFBundleShortVersionString, CFBundleVersion) take at
+  most three numbers, and installing or updating through AltStore compares the app's version with its source's.
+- **Fix:** iOS/CMakeLists.txt folds the day's release into the day (2026.12.03.1 is 2026.12.31, 2026.12.04 is
+  2026.12.40: still in order); the full version is FPVersion, which About and the updater use; the release script lists
+  the same three numbers in AltStore's source.
+- **Tests:** the folding was run for 2026.12.03.1, 2026.12.03 and a single-digit day; the simulator check installs and
+  runs the app built with it.

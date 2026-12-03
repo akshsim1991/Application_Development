@@ -14,7 +14,9 @@ namespace FeatherView.Views;
 /// <summary>Crop editor: drag a frame over the picture, pick a shape, turn the picture, save the result as a new file.</summary>
 public partial class CropWindow : Window
 {
-    private readonly MediaFile _file;
+    private readonly MediaFile _file = null!;
+    private readonly bool _pick;           // "choose the area" mode used by the video editor: no saving, the frame is returned
+    public CropBox? Result { get; private set; }
     private BitmapSource _original = null!, _shown = null!;
     private CropBox _box = CropMath.Full;
     private int _quarter;
@@ -38,6 +40,24 @@ public partial class CropWindow : Window
         catch (Exception) { _original = new WriteableBitmap(2, 2, 96, 96, PixelFormats.Bgr32, null); StatusText.Text = "This picture could not be opened."; }
         var ext = System.IO.Path.GetExtension(file.Name).ToLowerInvariant();
         if (ext is ".png" or ".gif" or ".bmp") FmtPng.IsChecked = true;
+        for (int i = 0; i < Shapes.Length; i++)
+        {
+            int idx = i;
+            var r = new RadioButton { Content = Shapes[i].Label, GroupName = "shape", IsChecked = i == 0 };
+            r.Checked += (_, _) => SetShape(idx);
+            ShapePanel.Children.Add(r);
+        }
+        ShowPicture();
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { Save_Click(this, e); e.Handled = true; } };
+    }
+
+    /// <summary>Choose-an-area mode for videos: shows one frame, the person draws the crop, <see cref="Result"/> holds it.</summary>
+    public CropWindow(BitmapSource frame, string title)
+    {
+        InitializeComponent();
+        _pick = true; _original = frame; Title = "Choose the crop area"; FileText.Text = title;
+        RotLabel.Visibility = RotPanel.Visibility = FmtJpeg.Visibility = FmtPng.Visibility = Visibility.Collapsed;
+        SaveButton.Content = "Use this area";
         for (int i = 0; i < Shapes.Length; i++)
         {
             int idx = i;
@@ -140,6 +160,7 @@ public partial class CropWindow : Window
     // ---- save ----
     private void Save_Click(object sender, RoutedEventArgs e)
     {
+        if (_pick) { Result = _box; Close(); return; }
         try
         {
             SavedPath = ImageExport.ExportCrop(_file.Path, _box, _quarter, FmtPng.IsChecked == true ? ExportFormat.Png : ExportFormat.Jpeg, 95, System.IO.Path.GetDirectoryName(_file.Path)!);

@@ -233,6 +233,7 @@ public partial class VideoPlayerView : UserControl
         foreach (var (lvl, label) in new[] { (0, "Fast (lowest load)"), (1, "Balanced"), (2, "High quality (sharper scaling, HDR peak detection, debanding)") })
             { var l = lvl; quality.Items.Add(Item(label, () => vm.SetQuality(l), check: vm.Quality == l)); }
         menu.Items.Add(quality);
+        menu.Items.Add(Item("Trim and crop video... (C)", () => vm.RequestVideoEdit()));
         menu.Items.Add(Item("Video tools: cut a part, extract the sound, make a GIF...", () => vm.RequestVideoTools()));
         menu.Items.Add(Item("Preview pictures on the seek bar", () => vm.SetSeekPreviews(!vm.SeekPreviewsEnabled), check: vm.SeekPreviewsEnabled));
         var marks = new MenuItem { Header = "Bookmarks" };

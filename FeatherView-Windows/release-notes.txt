@@ -1,3 +1,9 @@
+Feather View 2026.12.09
+- Trim and crop for videos (key C, right-click > Trim and crop video): mark as many parts as you like on a timeline (Start / End or the I and O keys), see the scene at the marker, then save each part as its own file, all parts joined into one, or everything except the marked parts
+- Video crop: choose the area on a picture of the video; the new video keeps only that area
+- Pictures can be cropped as before (key C)
+- Results are always new files; the original is never changed
+
 Feather View 2026.12.08
 - Seek-bar preview pictures now appear straight away when you point at the seek bar (no download needed for formats Windows plays; for other formats such as MKV/HEVC the free ffmpeg tool is offered once)
 

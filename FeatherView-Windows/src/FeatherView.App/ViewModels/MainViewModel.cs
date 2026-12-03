@@ -93,6 +93,7 @@ public sealed class MainViewModel : ObservableObject
         Video.SettingsChanged += () => SaveSettings();
         Video.PreviewToolRequested += async () => { var f = await EnsureFfmpegAsync(); if (f != null) Video.FfmpegPath = f; };
         Video.VideoToolsRequested += () => _ = OpenVideoToolsAsync();
+        Video.VideoEditRequested += () => _ = OpenVideoEditAsync();
         Video.FolderVideosProvider = () => _files.Where(f => f.Kind == MediaKind.Video).ToList();
         Video.PlaylistItemStarted += OnPlaylistItemStarted;
         Video.PropertyChanged += (_, e) =>
@@ -410,7 +411,8 @@ public sealed class MainViewModel : ObservableObject
     public void CropPicture()
     {
         var f = Current;
-        if (Mode != ViewMode.Photo || f == null || f.Kind != MediaKind.Image) { _dialogs.Info("Crop", "Open a picture first, then press C."); return; }
+        if (Mode == ViewMode.Video && Video.CurrentFile != null) { Video.RequestVideoEdit(); return; }          // C on a video: trim and crop editor
+        if (Mode != ViewMode.Photo || f == null || f.Kind != MediaKind.Image) { _dialogs.Info("Crop", "Open a picture or a video first, then press C."); return; }
         var saved = _dialogs.ShowCrop(f);
         if (saved != null) { StatusText = "Saved " + Path.GetFileName(saved) + " (the original was not changed)"; Reload(); }
     }
@@ -504,6 +506,18 @@ public sealed class MainViewModel : ObservableObject
         var vm = new MergeViewModel(ffmpeg, videos, _log);
         _dialogs.ShowMerge(vm);
         if (vm.Done) Reload();   // the new file appears in the folder
+    }
+
+    private async Task OpenVideoEditAsync()
+    {
+        var file = Video.CurrentFile;
+        if (file == null) return;
+        var ffmpeg = await EnsureFfmpegAsync();
+        if (ffmpeg == null) return;
+        Video.FfmpegPath ??= ffmpeg;
+        Video.Pause();
+        _dialogs.ShowVideoEdit(new VideoEditViewModel(ffmpeg, file, Video.CurrentPosition, Video.CurrentDuration, _dialogs, _log));
+        Reload();
     }
 
     private async Task OpenVideoToolsAsync()

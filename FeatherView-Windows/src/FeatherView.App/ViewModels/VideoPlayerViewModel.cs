@@ -416,6 +416,8 @@ public sealed class VideoPlayerViewModel : ObservableObject, IDisposable
     public IReadOnlyList<(string Id, string Label)> AudioDevices => _engine?.AudioDevices ?? Array.Empty<(string, string)>();
     public string AudioDeviceId { get; private set; } = "auto";
     public void SetAudioDevice(string id) { AudioDeviceId = id; _engine?.SetAudioDevice(id); OnPropertyChanged(nameof(AudioDeviceId)); Toast("Sound output changed"); }
+    public event Action? VideoEditRequested;
+    public void RequestVideoEdit() { if (_file != null) VideoEditRequested?.Invoke(); }
     public event Action? VideoToolsRequested;
     public void RequestVideoTools() { if (_file != null) VideoToolsRequested?.Invoke(); }
     public double CurrentPosition => _engine?.Position ?? 0;

@@ -27,7 +27,7 @@ public partial class ShortcutsWindow : Window
             new ShortcutGroup("Pictures", new ShortcutItem[]
             {
                 new("+ / - / mouse wheel", "Zoom"), new("0 / 1", "Fit to window / actual size"), new("R / L", "Rotate right / left"), new("Ctrl+C", "Copy the picture"),
-                new("C", "Crop (opens the crop editor)"), new("Ctrl+Shift+S", "Save a copy with the current rotation / flip"), new("Ctrl+D", "Add to favorites"), new("Alt+1 ... Alt+5, Alt+0", "Rate 1-5 stars / clear the rating"), new("Ctrl+K", "Keywords"), new("Ctrl+P", "Print"), new("S", "Slideshow"), new("I", "Details panel"), new("T", "Thumbnail strip"), new("Ctrl+B", "Sidebar"), new("F / F11", "Full screen"),
+                new("C", "Crop a picture, or trim and crop a video (opens the editor)"), new("Ctrl+Shift+S", "Save a copy with the current rotation / flip"), new("Ctrl+D", "Add to favorites"), new("Alt+1 ... Alt+5, Alt+0", "Rate 1-5 stars / clear the rating"), new("Ctrl+K", "Keywords"), new("Ctrl+P", "Print"), new("S", "Slideshow"), new("I", "Details panel"), new("T", "Thumbnail strip"), new("Ctrl+B", "Sidebar"), new("F / F11", "Full screen"),
             }),
             new ShortcutGroup("Videos", new ShortcutItem[]
             {

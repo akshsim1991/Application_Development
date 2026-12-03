@@ -13,11 +13,11 @@ public sealed class VideoTools
     // ---------- argument builders (unit tested) ----------
 
     /// <summary>Cut [start, end]. copy = no re-encoding (instant, but the start snaps to the nearest earlier key frame); otherwise frame-exact re-encode.</summary>
-    public static string[] TrimArgs(string input, string output, double start, double end, bool copy)
+    public static string[] TrimArgs(string input, string output, double start, double end, bool copy, string? cropFilter = null)
     {
         var a = new List<string> { "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-n", "-ss", T(start), "-i", input, "-t", T(end - start) };
-        if (copy) a.AddRange(new[] { "-map", "0:v:0?", "-map", "0:a?", "-c", "copy", "-avoid_negative_ts", "make_zero" });
-        else a.AddRange(new[] { "-map", "0:v:0?", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k" });
+        if (copy && cropFilter == null) a.AddRange(new[] { "-map", "0:v:0?", "-map", "0:a?", "-c", "copy", "-avoid_negative_ts", "make_zero" });
+        else a.AddRange(new[] { "-map", "0:v:0?", "-map", "0:a?" }.Concat(cropFilter != null ? new[] { "-vf", cropFilter } : Array.Empty<string>()).Concat(new[] { "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k" }));
         a.AddRange(new[] { "-movflags", "+faststart", output });
         return a.ToArray();
     }

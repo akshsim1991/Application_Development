@@ -21,6 +21,8 @@ public interface IDialogService
     void ShowConvert(FeatherView.ViewModels.ConvertViewModel vm);
     void ShowShortcuts();
     string? ShowCrop(FeatherView.Core.Media.MediaFile file);
+    void ShowVideoEdit(FeatherView.ViewModels.VideoEditViewModel vm);
+    FeatherView.Core.Imaging.CropBox? PickCrop(System.Windows.Media.Imaging.BitmapSource frame, string title);
     void ShowVideoTools(FeatherView.ViewModels.VideoToolsViewModel vm);
     void ShowDuplicates(FeatherView.ViewModels.DuplicatesViewModel vm);
     void ShowBatchRename(FeatherView.ViewModels.BatchRenameViewModel vm);

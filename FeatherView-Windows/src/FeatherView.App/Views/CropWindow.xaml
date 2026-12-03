@@ -13,8 +13,8 @@
             <TextBlock Text="Shape" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,0,0,4" />
             <StackPanel x:Name="ShapePanel" />
             <Button Content="Turn the shape (wide / tall)" Style="{StaticResource TextButton}" Click="Swap_Click" HorizontalAlignment="Left" Margin="0,6,0,0" />
-            <TextBlock Text="Turn the picture" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,12,0,4" />
-            <StackPanel Orientation="Horizontal">
+            <TextBlock x:Name="RotLabel" Text="Turn the picture" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,12,0,4" />
+            <StackPanel x:Name="RotPanel" Orientation="Horizontal">
                 <Button Content="Left" Style="{StaticResource TextButton}" Click="RotL_Click" Margin="0,0,6,0" />
                 <Button Content="Right" Style="{StaticResource TextButton}" Click="RotR_Click" Margin="0,0,6,0" />
                 <Button Content="Reset crop" Style="{StaticResource TextButton}" Click="Reset_Click" />
@@ -25,7 +25,7 @@
             <RadioButton x:Name="FmtPng" Content="Save as PNG" />
             <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" Margin="0,12,0,0" />
             <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                <Button Content="Save a copy" Style="{StaticResource PrimaryButton}" Click="Save_Click" IsDefault="True" Margin="0,0,8,0" />
+                <Button x:Name="SaveButton" Content="Save a copy" Style="{StaticResource PrimaryButton}" Click="Save_Click" IsDefault="True" Margin="0,0,8,0" />
                 <Button Content="Close" Style="{StaticResource TextButton}" IsCancel="True" Click="Close_Click" />
             </StackPanel>
             <TextBlock Text="The original picture is never changed." Foreground="{DynamicResource SubtleTextBrush}" FontSize="12" Margin="0,10,0,0" />

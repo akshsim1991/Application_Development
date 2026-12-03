@@ -441,6 +441,7 @@ public partial class MainWindow : Window
             menu.Items.Add(Item("Download subtitles...", () => _vm.Video.RequestSubtitleDownload()));
             menu.Items.Add(Item("Video adjustments...", () => _vm.Video.RequestAdjust(), enabled: _vm.Video.CanAdjust));
             menu.Items.Add(Item("Add bookmark here", () => _vm.Video.AddBookmark()));
+            menu.Items.Add(Item("Trim and crop video...", () => _vm.Video.RequestVideoEdit(), gesture: "C"));
             menu.Items.Add(Item("Video tools: cut a part, extract the sound, make a GIF...", () => _vm.Video.RequestVideoTools()));
             menu.Items.Add(new Separator());
         }

@@ -63,6 +63,14 @@ public sealed class WpfDialogService : IDialogService
     }
 
     public void ShowConvert(FeatherView.ViewModels.ConvertViewModel vm) => Prepare(new ConvertWindow(vm)).ShowDialog();
+    public void ShowVideoEdit(FeatherView.ViewModels.VideoEditViewModel vm) => Prepare(new VideoEditWindow(vm)).ShowDialog();
+    public FeatherView.Core.Imaging.CropBox? PickCrop(System.Windows.Media.Imaging.BitmapSource frame, string title)
+    {
+        var w = Prepare(new CropWindow(frame, title));
+        w.Owner = System.Windows.Application.Current.Windows.OfType<Window>().FirstOrDefault(x => x.IsActive) ?? Owner;   // above the video editor that asked
+        w.ShowDialog();
+        return w.Result;
+    }
     public void ShowVideoTools(FeatherView.ViewModels.VideoToolsViewModel vm) => Prepare(new VideoToolsWindow(vm)).ShowDialog();
     public void ShowDuplicates(FeatherView.ViewModels.DuplicatesViewModel vm) => Prepare(new DuplicatesWindow(vm)).ShowDialog();
     public void ShowBatchRename(FeatherView.ViewModels.BatchRenameViewModel vm) => Prepare(new BatchRenameWindow(vm)).ShowDialog();

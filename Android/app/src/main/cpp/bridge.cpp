@@ -12,15 +12,20 @@
 #include <vector>
 #include "about.hpp"
 #include "annot.hpp"
+#include "blur.hpp"
 #include "crypto.hpp"
 #include "document.hpp"
 #include "equation.hpp"
+#include "exporter.hpp"
 #include "image.hpp"
 #include "pageobjects.hpp"
 #include "pagecolours.hpp"
 #include "pdfium_api.hpp"
 #include "platform.hpp"
+#include "redact.hpp"
 #include "search.hpp"
+#include "sensitive.hpp"
+#include "topdf.hpp"
 
 namespace {
 
@@ -32,6 +37,7 @@ struct Doc {
     Document d;
     pageobj::ParagraphHit hit;   // the paragraph found by the last paragraphAt()
     equation::Found eq;          // the equation found by the last equationAt()
+    std::vector<sensitive::Hit> hits;   // what the last findSensitive() found
 };
 
 Doc* docOf(jlong h) { return reinterpret_cast<Doc*>(h); }
@@ -653,6 +659,155 @@ JNIEXPORT jbyteArray FN(bytesToSave)(JNIEnv* env, jclass, jlong h) {
 JNIEXPORT void FN(markSaved)(JNIEnv*, jclass, jlong h) {
     LOCK;
     if (h) docOf(h)->d.savedAs(docOf(h)->d.path());
+}
+
+// ---- blur out (shared/blur.cpp): areas made unreadable for good, the rest of the page left as it is
+std::vector<float> floatsOf(JNIEnv* env, jfloatArray a) {
+    std::vector<float> v;
+    if (!a) return v;
+    v.resize(static_cast<size_t>(env->GetArrayLength(a)));
+    if (!v.empty()) env->GetFloatArrayRegion(a, 0, static_cast<jsize>(v.size()), v.data());
+    return v;
+}
+
+// areas: page, left, bottom, right, top for each. Null when done (counts: areas, text removed, redrawn, removed), else why not.
+JNIEXPORT jstring FN(blurOut)(JNIEnv* env, jclass, jlong h, jfloatArray areas, jintArray counts) {
+    LOCK;
+    if (!h) return jstr(env, L"No document is open.");
+    const std::vector<float> v = floatsOf(env, areas);
+    std::vector<blur::Area> list;
+    for (size_t i = 0; i + 5 <= v.size(); i += 5) list.push_back({static_cast<int>(v[i]), v[i + 1], v[i + 2], v[i + 3], v[i + 4]});
+    const blur::Result r = blur::apply(docOf(h)->d, list);
+    if (counts && env->GetArrayLength(counts) >= 4) {
+        const jint c[4] = {r.areas, r.textRemoved, r.redrawn, r.removed};
+        env->SetIntArrayRegion(counts, 0, 4, c);
+    }
+    return r.areas ? nullptr : jstr(env, r.error.empty() ? std::wstring(L"Nothing could be blurred there.") : r.error);
+}
+
+// Every place the words appear, as blur areas: page, left, bottom, right, top each.
+JNIEXPORT jfloatArray FN(blurFind)(JNIEnv* env, jclass, jlong h, jstring words, jboolean matchCase) {
+    LOCK;
+    std::vector<float> v;
+    if (h)
+        for (const blur::Area& a : blur::findText(docOf(h)->d, wstr(env, words), matchCase))
+            v.insert(v.end(), {static_cast<float>(a.page), static_cast<float>(a.left), static_cast<float>(a.bottom), static_cast<float>(a.right), static_cast<float>(a.top)});
+    return floats(env, v);
+}
+
+// The picture (or paragraph, table, drawn shape) at a point: kind (0 picture, 1 paragraph, 2 table, 3 shape), left,
+// bottom, right, top; null when there is none.
+JNIEXPORT jfloatArray FN(objectAt)(JNIEnv* env, jclass, jlong h, jint page, jfloat x, jfloat y) {
+    LOCK;
+    if (!h) return nullptr;
+    const pageobj::GroupHit g = pageobj::groupAt(docOf(h)->d, page, x, y);
+    if (!g.found) return nullptr;
+    return floats(env, {static_cast<float>(g.kind), static_cast<float>(g.left), static_cast<float>(g.bottom), static_cast<float>(g.right), static_cast<float>(g.top)});
+}
+
+// ---- export (shared/exporter.cpp): format 0 PNG, 1 JPEG, 2 text, 3 Markdown, 4 Word, 5 Excel tables, 6 CSV tables,
+// 7 PowerPoint; every page. Pictures go to "<path without extension>-<page>.<ext>". Null when done (made[0]: pages,
+// tables or pictures written; first[0]: the first file), else why not.
+JNIEXPORT jstring FN(exportTo)(JNIEnv* env, jclass, jlong h, jint format, jstring path, jint dpi, jintArray made, jobjectArray first) {
+    LOCK;
+    if (!h) return jstr(env, L"No document is open.");
+    static const exporter::Format kFormats[] = {exporter::Format::Png, exporter::Format::Jpeg, exporter::Format::Text, exporter::Format::Markdown,
+                                                exporter::Format::Word, exporter::Format::ExcelXlsx, exporter::Format::Csv, exporter::Format::PowerPoint};
+    if (format < 0 || format > 7) return jstr(env, L"That kind of file cannot be made.");
+    Document& d = docOf(h)->d;
+    std::vector<int> pages(static_cast<size_t>(d.pageCount()));
+    for (int i = 0; i < d.pageCount(); ++i) pages[static_cast<size_t>(i)] = i;
+    const exporter::Result r = exporter::run(d, pages, kFormats[format], wstr(env, path), std::clamp(static_cast<int>(dpi), 36, 600));
+    if (made && env->GetArrayLength(made) >= 1) { const jint n = r.items; env->SetIntArrayRegion(made, 0, 1, &n); }
+    if (first && env->GetArrayLength(first) >= 1) { jstring f = jstr(env, r.firstFile); env->SetObjectArrayElement(first, 0, f); env->DeleteLocalRef(f); }
+    return r.ok ? nullptr : jstr(env, r.error.empty() ? std::wstring(L"The file could not be made.") : r.error);
+}
+
+// ---- sensitive information (shared/sensitive.cpp) and redaction (shared/redact.cpp)
+// Every finding of the chosen kinds (sensitive::Kind bits; 0: all): "kind name<TAB>page<TAB>text" each, in page order.
+// Kept for markSensitive().
+JNIEXPORT jobjectArray FN(findSensitive)(JNIEnv* env, jclass, jlong h, jint kinds) {
+    LOCK;
+    std::vector<std::wstring> rows;
+    if (h) {
+        Doc* doc = docOf(h);
+        doc->hits = sensitive::scan(doc->d, kinds ? static_cast<unsigned>(kinds) : sensitive::All);
+        for (const auto& hit : doc->hits) rows.push_back(std::wstring(sensitive::name(hit.kind)) + L"\t" + std::to_wstring(hit.page) + L"\t" + hit.text);
+    }
+    jclass str = env->FindClass("java/lang/String");
+    jobjectArray a = env->NewObjectArray(static_cast<jsize>(rows.size()), str, nullptr);
+    for (size_t i = 0; i < rows.size(); ++i) {
+        jstring t = jstr(env, rows[i]);
+        env->SetObjectArrayElement(a, static_cast<jsize>(i), t);
+        env->DeleteLocalRef(t);
+    }
+    return a;
+}
+
+// Marks the chosen findings (their numbers in the last findSensitive()) for redaction; how many boxes were added.
+JNIEXPORT jint FN(markSensitive)(JNIEnv* env, jclass, jlong h, jintArray chosen) {
+    LOCK;
+    if (!h || !chosen) return 0;
+    Doc* doc = docOf(h);
+    std::vector<jint> idx(static_cast<size_t>(env->GetArrayLength(chosen)));
+    if (!idx.empty()) env->GetIntArrayRegion(chosen, 0, static_cast<jsize>(idx.size()), idx.data());
+    std::vector<sensitive::Hit> pick;
+    for (jint i : idx) if (i >= 0 && i < static_cast<jint>(doc->hits.size())) pick.push_back(doc->hits[static_cast<size_t>(i)]);
+    return sensitive::mark(doc->d, pick);
+}
+
+// Marks areas for redaction (page, left, bottom, right, top each), as a box drawn or selected text.
+JNIEXPORT void FN(markRedaction)(JNIEnv* env, jclass, jlong h, jfloatArray areas) {
+    LOCK;
+    if (!h) return;
+    const std::vector<float> v = floatsOf(env, areas);
+    for (size_t i = 0; i + 5 <= v.size(); i += 5) docOf(h)->d.redactions.push_back({static_cast<int>(v[i]), v[i + 1], v[i + 2], v[i + 3], v[i + 4]});
+}
+
+// The marks waiting to be applied: page, left, bottom, right, top each.
+JNIEXPORT jfloatArray FN(redactionMarks)(JNIEnv* env, jclass, jlong h) {
+    LOCK;
+    std::vector<float> v;
+    if (h)
+        for (const RedactMark& m : docOf(h)->d.redactions)
+            v.insert(v.end(), {static_cast<float>(m.page), static_cast<float>(m.left), static_cast<float>(m.bottom), static_cast<float>(m.right), static_cast<float>(m.top)});
+    return floats(env, v);
+}
+
+JNIEXPORT void FN(clearRedactionMarks)(JNIEnv*, jclass, jlong h) { LOCK; if (h) docOf(h)->d.redactions.clear(); }
+
+// Applies the marks for good (the marked pages become pictures with black boxes). Null when done (pages[0]: pages
+// changed), else why not.
+JNIEXPORT jstring FN(applyRedactions)(JNIEnv* env, jclass, jlong h, jintArray pages) {
+    LOCK;
+    if (!h) return jstr(env, L"No document is open.");
+    if (docOf(h)->d.redactions.empty()) return jstr(env, L"Nothing is marked to redact.");
+    const int n = redact::apply(docOf(h)->d, 200);
+    if (pages && env->GetArrayLength(pages) >= 1) { const jint c = n; env->SetIntArrayRegion(pages, 0, 1, &c); }
+    return n > 0 ? nullptr : jstr(env, L"The redactions could not be applied.");
+}
+
+// ---- scanning: pictures taken with the camera (pages in order) as a new PDF at outPath. dpi: each picture's
+// resolution (the app works it out so the page comes out the size of the paper). Null when done (pages[0]), else why not.
+JNIEXPORT jstring FN(scansToPdf)(JNIEnv* env, jclass, jobjectArray files, jfloatArray dpi, jstring outPath, jintArray pages) {
+    LOCK;
+    std::vector<std::wstring> f;
+    const jsize n = files ? env->GetArrayLength(files) : 0;
+    for (jsize i = 0; i < n; ++i) {
+        jstring s = static_cast<jstring>(env->GetObjectArrayElement(files, i));
+        f.push_back(wstr(env, s));
+        env->DeleteLocalRef(s);
+    }
+    std::vector<float> fd = floatsOf(env, dpi);
+    std::vector<double> dd(fd.begin(), fd.end());
+    Document doc;
+    const topdf::Result r = topdf::fromScans(f, dd, doc);
+    if (!r.ok) return jstr(env, r.error);
+    std::vector<unsigned char> bytes;
+    if (!doc.bytesToSave(bytes) || bytes.empty()) return jstr(env, L"The new PDF could not be written.");
+    if (Document::writeFile(wstr(env, outPath), bytes) != SaveResult::Ok) return jstr(env, L"The new PDF could not be saved.");
+    if (pages && env->GetArrayLength(pages) >= 1) { const jint c = r.pages; env->SetIntArrayRegion(pages, 0, 1, &c); }
+    return nullptr;
 }
 
 // The About text the desktop apps show, from "Created by" on (who made it, its history, credits, feedback): the same

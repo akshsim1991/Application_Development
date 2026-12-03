@@ -426,7 +426,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         val tools = listOf(
             DocumentView.Tool.READ to "Read", DocumentView.Tool.EDIT_TEXT to "Edit text", DocumentView.Tool.ADD_TEXT to "Add text",
             DocumentView.Tool.HIGHLIGHT to "Highlight", DocumentView.Tool.DRAW to "Draw", DocumentView.Tool.NOTE to "Note",
-            DocumentView.Tool.ERASE to "Erase")
+            DocumentView.Tool.ERASE to "Erase", DocumentView.Tool.BLUR to "Blur")
         for ((t, label) in tools) {
             val b = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
                 text = label
@@ -721,6 +721,11 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         menu.add(0, M_GOTO, 6, "Go to page…")
         menu.add(0, M_PAGES, 7, "Pages")
         menu.add(0, M_BOOKMARKS, 7, "Bookmarks")
+        menu.add(0, M_EXPORT, 5, "Export as PowerPoint, Word, pictures…")
+        menu.add(0, M_BLUR_FIND, 9, "Find and blur out…")
+        menu.add(0, M_SENSITIVE, 9, "Find sensitive information…")
+        menu.add(0, M_REDACT, 9, "Redact the marked areas…")
+        menu.add(0, M_SCAN, 13, "Scan with the camera…")
         menu.add(0, M_OPEN, 13, "Open another PDF…")
         menu.add(0, M_CLOSE_TAB, 14, "Close this tab")
         menu.add(0, M_COLOURS, 8, "Page colours…")
@@ -735,7 +740,9 @@ class ViewerActivity : Activity(), DocumentView.Listener {
     private fun updateMenus() {
         val m = menuRef ?: return
         val open = doc != 0L
-        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB)) m.findItem(id)?.isEnabled = open
+        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_EXPORT, M_BLUR_FIND, M_SENSITIVE))
+            m.findItem(id)?.isEnabled = open
+        m.findItem(M_REDACT)?.isEnabled = open && Engine.redactionMarks(doc).isNotEmpty()
         m.findItem(M_UNDO)?.isEnabled = open && Engine.canUndo(doc)
         m.findItem(M_REDO)?.isEnabled = open && Engine.canRedo(doc)
         title = if (open && Engine.isModified(doc)) "• $name" else name
@@ -758,6 +765,11 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             M_COLOURS -> chooseColours()
             M_ROTATE -> if (Engine.rotatePages(doc, intArrayOf(view.currentPage), 1)) changedDocument()
             M_DELETE -> deletePage()
+            M_EXPORT -> exportAs()
+            M_BLUR_FIND -> findAndBlur()
+            M_SENSITIVE -> findSensitive()
+            M_REDACT -> applyRedactions()
+            M_SCAN -> startScan()
             M_SETTINGS -> Settings.show(this)
             M_ABOUT -> About.show(this)
             else -> return super.onOptionsItemSelected(item)
@@ -767,6 +779,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
 
     fun changedDocument() {
         view.documentChanged()
+        view.redactions = if (doc != 0L) Engine.redactionMarks(doc) else FloatArray(0)
         hits = FloatArray(0); view.marks = hits; hitIndex = -1; searchCount.text = ""
         sidebarDocumentChanged()   // (pages turned, deleted or edited: their thumbnails again)
         updateMenus()
@@ -848,6 +861,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             DocumentView.Tool.ADD_TEXT -> addText(page, x, y)
             DocumentView.Tool.NOTE -> addNote(page, x, y)
             DocumentView.Tool.ERASE -> erase(page, x, y)
+            DocumentView.Tool.BLUR -> blurObjectAt(page, x, y)
             else -> if (!showAnnotation(page, x, y) && view.tool == DocumentView.Tool.READ) setFullScreen(!fullScreen)
         }
     }
@@ -1089,14 +1103,21 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             if (Engine.addMarkup(doc, page, Engine.MARKUP_HIGHLIGHT, rects, Settings.highlightColour(this))) changedDocument()
             return
         }
+        if (view.tool == DocumentView.Tool.BLUR) { blurOut(areasOf(page, rects), "the selected text"); return }
         val text = Engine.selectionText(doc, page, x1, y1, x2, y2)
-        val actions = arrayOf("Copy", "Highlight", "Underline", "Strike out")
+        val actions = arrayOf("Copy", "Highlight", "Underline", "Strike out", "Blur out", "Mark to redact")
         AlertDialog.Builder(this).setTitle(text.take(80) + if (text.length > 80) "…" else "")
             .setItems(actions) { _, i ->
                 when (i) {
                     0 -> {
                         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PDF text", text))
                         Toast.makeText(this, "Copied.", Toast.LENGTH_SHORT).show()
+                    }
+                    4 -> blurOut(areasOf(page, rects), "the selected text")
+                    5 -> {
+                        Engine.markRedaction(doc, areasOf(page, rects))
+                        changedDocument()
+                        Toast.makeText(this, "Marked. Menu > Redact the marked areas removes them for good.", Toast.LENGTH_LONG).show()
                     }
                     else -> {
                         val kind = intArrayOf(Engine.MARKUP_HIGHLIGHT, Engine.MARKUP_UNDERLINE, Engine.MARKUP_STRIKEOUT)[i - 1]
@@ -1113,6 +1134,171 @@ class ViewerActivity : Activity(), DocumentView.Listener {
     override fun onStroke(page: Int, points: FloatArray) {
         if (Engine.addInk(doc, page, arrayOf(points), view.penColor, view.penWidthPt)) changedDocument()
     }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Blur out, sensitive information, redaction, export, scanning (the desktop apps' tools, the same engine)
+
+    /** Selected lines (left, bottom, right, top each) as areas (page, left, bottom, right, top), a little larger than the letters. */
+    private fun areasOf(page: Int, rects: FloatArray): FloatArray {
+        val out = ArrayList<Float>()
+        var j = 0
+        while (j + 3 < rects.size) {
+            val pad = maxOf(1f, (rects[j + 3] - rects[j + 1]) * 0.12f)
+            out.addAll(listOf(page.toFloat(), rects[j] - pad, rects[j + 1] - pad, rects[j + 2] + pad, rects[j + 3] + pad))
+            j += 4
+        }
+        return out.toFloatArray()
+    }
+
+    /** Runs `work` off the screen's thread with the busy circle, then `done` with its result on it. */
+    private fun <T> busyWork(work: () -> T, done: (T) -> Unit) {
+        busy.visibility = View.VISIBLE
+        io.execute {
+            val r = work()
+            main.post { busy.visibility = View.GONE; done(r) }
+        }
+    }
+
+    /** Blurs out the areas for good (what is under them taken out of the file); Undo brings them back until saved. */
+    fun blurOut(areas: FloatArray, what: String) {
+        if (doc == 0L || areas.isEmpty()) return
+        val d = doc
+        val counts = IntArray(4)
+        busyWork({ Engine.blurOut(d, areas, counts) }) { why ->
+            view.clearSelection()
+            if (why != null) { AlertDialog.Builder(this).setTitle("Blur out").setMessage(why).setPositiveButton("OK", null).show(); return@busyWork }
+            changedDocument()
+            Toast.makeText(this, "Blurred out $what. It is gone from the file once saved; Undo brings it back.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** The Blur tool's tap: the picture (or paragraph) there, blurred out after a yes. */
+    private fun blurObjectAt(page: Int, x: Float, y: Float) {
+        val o = Engine.objectAt(doc, page, x, y) ?: run {
+            Toast.makeText(this, "Tap a picture or a paragraph to blur it, or hold and drag over words.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val what = arrayOf("the picture", "the paragraph", "the table", "the drawing")[o[0].toInt().coerceIn(0, 3)]
+        AlertDialog.Builder(this).setTitle("Blur out $what?")
+            .setMessage("It is blurred on the page and what is under it is taken out of the file. Undo brings it back until you save.")
+            .setPositiveButton("Blur out") { _, _ -> blurOut(floatArrayOf(page.toFloat(), o[1] - 0.5f, o[2] - 0.5f, o[3] + 0.5f, o[4] + 0.5f), what) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun findAndBlur() {
+        val field = EditText(this).apply { hint = "Words to blur out everywhere"; isSingleLine = true }
+        AlertDialog.Builder(this).setTitle("Find and blur out").setView(padded(field))
+            .setPositiveButton("Find") { _, _ ->
+                val words = field.text.toString().trim()
+                if (words.isEmpty()) return@setPositiveButton
+                val areas = Engine.blurFind(doc, words, false)
+                if (areas.isEmpty()) { Toast.makeText(this, "\u201C$words\u201D is not in the document.", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                AlertDialog.Builder(this).setTitle("Blur out ${areas.size / 5} place${if (areas.size == 5) "" else "s"}?")
+                    .setMessage("Every \u201C$words\u201D is blurred and taken out of the file.")
+                    .setPositiveButton("Blur out") { _, _ -> blurOut(areas, "\u201C$words\u201D") }
+                    .setNegativeButton("Cancel", null).show()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Names, addresses, card and ID numbers, e-mail addresses, phone numbers...: found, the chosen ones marked, then redacted. */
+    private fun findSensitive() {
+        val d = doc
+        busyWork({ Engine.findSensitive(d, 0) }) { found ->
+            if (found.isEmpty()) {
+                AlertDialog.Builder(this).setTitle("Find sensitive information").setMessage("Nothing sensitive was found in the text of this document.")
+                    .setPositiveButton("OK", null).show()
+                return@busyWork
+            }
+            val labels = found.map { row ->
+                val f = row.split('\t', limit = 3)
+                "${f.getOrElse(0) { "" }}: ${f.getOrElse(2) { "" }} (page ${(f.getOrElse(1) { "0" }.toIntOrNull() ?: 0) + 1})"
+            }.toTypedArray()
+            val chosen = BooleanArray(found.size) { true }
+            AlertDialog.Builder(this).setTitle("${found.size} found: mark which to redact")
+                .setMultiChoiceItems(labels, chosen) { _, i, on -> chosen[i] = on }
+                .setPositiveButton("Mark") { _, _ ->
+                    val pick = chosen.indices.filter { chosen[it] }.toIntArray()
+                    if (pick.isEmpty()) return@setPositiveButton
+                    Engine.markSensitive(d, pick)
+                    changedDocument()
+                    AlertDialog.Builder(this).setTitle("${pick.size} marked")
+                        .setMessage("They are marked in dark boxes. Redact them now? The text under the marks is removed for good; those pages become pictures.")
+                        .setPositiveButton("Redact now") { _, _ -> applyRedactions(false) }
+                        .setNegativeButton("Later", null).show()
+                }
+                .setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    fun applyRedactions(ask: Boolean = true) {
+        val d = doc
+        val n = Engine.redactionMarks(d).size / 5
+        if (n == 0) return
+        fun go() {
+            val pages = IntArray(1)
+            busyWork({ Engine.applyRedactions(d, pages) }) { why ->
+                if (why != null) { AlertDialog.Builder(this).setTitle("Redact").setMessage(why).setPositiveButton("OK", null).show(); return@busyWork }
+                changedDocument()
+                Toast.makeText(this, "Redacted on ${pages[0]} page${if (pages[0] == 1) "" else "s"}. Save to keep it; Undo brings it back until then.", Toast.LENGTH_LONG).show()
+            }
+        }
+        if (!ask) { go(); return }
+        AlertDialog.Builder(this).setTitle("Redact $n marked area${if (n == 1) "" else "s"}?")
+            .setMessage("Everything under the marks is removed for good; those pages become pictures.")
+            .setPositiveButton("Redact") { _, _ -> go() }
+            .setNeutralButton("Clear the marks") { _, _ -> Engine.clearRedactionMarks(d); changedDocument() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Every page as PowerPoint slides, a Word document, Excel tables, text, Markdown or pictures, handed to Share. */
+    private fun exportAs() {
+        val kinds = arrayOf("PowerPoint slides (.pptx)", "Word document (.docx)", "Excel, the tables (.xlsx)", "Text (.txt)", "Markdown (.md)",
+                            "Pictures of the pages (PNG)", "Pictures of the pages (JPEG)")
+        val formats = intArrayOf(Engine.EXPORT_POWERPOINT, Engine.EXPORT_WORD, Engine.EXPORT_EXCEL, Engine.EXPORT_TEXT, Engine.EXPORT_MARKDOWN,
+                                 Engine.EXPORT_PNG, Engine.EXPORT_JPEG)
+        val exts = arrayOf("pptx", "docx", "xlsx", "txt", "md", "png", "jpg")
+        AlertDialog.Builder(this).setTitle("Export as").setItems(kinds) { _, i -> export(formats[i], exts[i]) }.show()
+    }
+
+    fun export(format: Int, ext: String, then: ((List<File>) -> Unit)? = null) {
+        val d = doc
+        val dir = File(cacheDir, "share").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        val base = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N} ._()-]"), "_").ifBlank { "Document" }
+        val path = File(dir, "$base.$ext").path
+        val made = IntArray(1)
+        val first = arrayOfNulls<String>(1)
+        busyWork({ Engine.exportTo(d, format, path, 150, made, first) }) { why ->
+            if (why != null) { AlertDialog.Builder(this).setTitle("Export").setMessage(why).setPositiveButton("OK", null).show(); return@busyWork }
+            val files = dir.listFiles()?.filter { it.isFile }?.sortedWith(compareBy({ it.name.length }, { it.name })) ?: emptyList()   // page 2 before page 10
+            if (then != null) { then(files); return@busyWork }
+            shareFiles(files)
+        }
+    }
+
+    private fun shareFiles(files: List<File>) {
+        if (files.isEmpty()) return
+        val uris = ArrayList(files.map { Uri.parse("content://${ShareProvider.AUTHORITY}/${Uri.encode(it.name)}") })
+        val type = contentResolver.getType(uris[0]) ?: "*/*"
+        val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uris[0])
+                   else Intent(Intent.ACTION_SEND_MULTIPLE).setType(type).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(files[0].name, uris[0]).apply { for (k in 1 until uris.size) addItem(ClipData.Item(uris[k])) }
+        startActivity(Intent.createChooser(send, if (files.size == 1) "Share ${files[0].name}" else "Share ${files.size} pictures"))
+    }
+
+    private fun startScan() {
+        @Suppress("DEPRECATION") startActivityForResult(Intent(this, ScanActivity::class.java), REQ_SCAN)
+    }
+
+    /** The build check: Scan to PDF with `image` as the camera's photograph, its paper's corners given; the PDF opens in a tab. */
+    fun scanForTest(image: String, corners: String) {
+        @Suppress("DEPRECATION") startActivityForResult(Intent(this, ScanActivity::class.java)
+            .putExtra(ScanActivity.EXTRA_TEST_IMAGE, image).putExtra(ScanActivity.EXTRA_TEST_CORNERS, corners), REQ_SCAN)
+    }
+
+    /** Work going on in the background (the busy circle shown). */
+    val busyNow get() = busy.visibility == View.VISIBLE
 
     // ---------------------------------------------------------------------------------------------------------------
     // Saving
@@ -1163,6 +1349,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
             save(u, afterSaveAs)
         }
+        if (requestCode == REQ_SCAN && resultCode == RESULT_OK) data?.getStringExtra(ScanActivity.EXTRA_RESULT)?.let { openUri(Uri.fromFile(File(it))) }
         if (requestCode == REQ_OPEN && resultCode == RESULT_OK && data != null) {   // + : each chosen PDF in a tab
             val chosen = ArrayList<Uri>()
             data.clipData?.let { c -> for (k in 0 until c.itemCount) c.getItemAt(k).uri?.let { chosen.add(it) } }
@@ -1261,5 +1448,8 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         private const val M_COLOURS = 9; private const val M_ROTATE = 10; private const val M_DELETE = 11; private const val M_ABOUT = 12
         private const val M_SETTINGS = 13; private const val M_PAGES = 14; private const val M_OPEN = 15; private const val M_CLOSE_TAB = 16
         private const val REQ_OPEN = 2
+        private const val REQ_SCAN = 3
+        private const val M_EXPORT = 17; private const val M_BLUR_FIND = 18; private const val M_SENSITIVE = 19; private const val M_REDACT = 20
+        private const val M_SCAN = 21
     }
 }

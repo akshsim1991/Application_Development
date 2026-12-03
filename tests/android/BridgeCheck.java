@@ -205,6 +205,52 @@ public class BridgeCheck {
         check("opens with its password, with the change", l2 != 0 && Engine.find(l2, "Still private", false, false).length == 5);
         Engine.close(l2);
 
+        System.out.println("blur out, export, sensitive information, redaction, scanning (the desktop apps' tools)");
+        long pv = Engine.open(w + "/private.pdf", "", r);
+        long d0 = Engine.open(w + "/plain.pdf", "", r);
+        check("the statement opens", pv != 0 && d0 != 0);
+        float[] card = Engine.blurFind(pv, "4111 1111 1111 1111", false);
+        check("the card number is found to blur (" + card.length / 5 + ")", card.length == 5);
+        int[] counts = new int[4];
+        check("and blurred out", Engine.blurOut(pv, card, counts) == null && counts[0] == 1);
+        check("it is gone from the text, the words beside it are not",
+              Engine.find(pv, "4111", false, false).length == 0 && Engine.find(pv, "expires 09/29", false, false).length == 5);
+        float[] pic = Engine.objectAt(pv, 0, 170, 520);
+        check("the photograph is found under a tap", pic != null && pic[0] == 0 && pic[1] < 75 && pic[3] > 270);
+        check("and blurred out", pic != null && Engine.blurOut(pv, new float[] {0, pic[1], pic[2], pic[3], pic[4]}, counts) == null && counts[3] >= 1);
+        check("one step back brings the photograph back", Engine.undo(pv) && Engine.canRedo(pv));
+        Engine.redo(pv);
+        String[] found = Engine.findSensitive(pv, 0);
+        boolean mail = false;
+        for (String f : found) if (f.contains("asha.rao@example.com")) mail = true;
+        check("sensitive information found (" + found.length + ": the e-mail address and the name)", mail && found.length >= 2);
+        int[] all = new int[found.length];
+        for (int i = 0; i < all.length; i++) all[i] = i;
+        check("marked for redaction", Engine.markSensitive(pv, all) >= 2 && Engine.redactionMarks(pv).length >= 10);
+        int[] changed = new int[1];
+        check("and redacted", Engine.applyRedactions(pv, changed) == null && changed[0] == 1);
+        check("the e-mail address is gone from the file", Engine.find(pv, "example.com", false, false).length == 0);
+        check("nothing left to redact", Engine.redactionMarks(pv).length == 0 && Engine.applyRedactions(pv, changed) != null);
+        int[] made = new int[1];
+        String[] first = new String[1];
+        check("exported as PowerPoint", Engine.exportTo(d0, Engine.EXPORT_POWERPOINT, w + "/out.pptx", 150, made, first) == null && made[0] == 3
+              && new java.util.zip.ZipFile(w + "/out.pptx").getEntry("ppt/slides/slide3.xml") != null);
+        check("as Word", Engine.exportTo(d0, Engine.EXPORT_WORD, w + "/out.docx", 150, made, first) == null
+              && new java.util.zip.ZipFile(w + "/out.docx").getEntry("word/document.xml") != null);
+        check("as pictures (" + first[0] + ")", Engine.exportTo(d0, Engine.EXPORT_PNG, w + "/page.png", 72, made, first) == null && made[0] == 3
+              && new File(w + "/page-1.png").length() > 1000 && new File(w + "/page-3.png").exists());
+        check("as text", Engine.exportTo(d0, Engine.EXPORT_TEXT, w + "/out.txt", 150, made, first) == null
+              && new String(Files.readAllBytes(new File(w + "/out.txt").toPath()), "UTF-8").contains("Quarterly Report"));
+        Engine.close(pv);
+        int[] made2 = new int[1];
+        check("camera pictures made a PDF", Engine.scansToPdf(new String[] {w + "/camera.jpg", w + "/camera.jpg"}, new float[] {150, 150}, w + "/scan.pdf", made2) == null
+              && made2[0] == 2);
+        long sc = Engine.open(w + "/scan.pdf", "", r);
+        float[] ss = sc != 0 ? Engine.pageSizes(sc) : new float[0];
+        check("two pages, A4 from 1240 x 1754 at 150 dpi", sc != 0 && Engine.pageCount(sc) == 2 && Math.abs(ss[0] - 595.2f) < 1 && Math.abs(ss[1] - 841.9f) < 1);
+        if (sc != 0) Engine.close(sc);
+        Engine.close(d0);
+
         System.out.println(fails == 0 ? "ALL PASSED" : "SOME FAILED");
         System.exit(fails == 0 ? 0 : 1);
     }

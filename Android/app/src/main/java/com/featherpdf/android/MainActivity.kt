@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 
 /** The start screen: open a PDF, or one of the recent ones. */
 class MainActivity : Activity() {
@@ -39,6 +40,14 @@ class MainActivity : Activity() {
             setOnClickListener { pick() }
         }
         root.addView(open, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+        // Scan to PDF: pages photographed with the camera, straightened and made a PDF on the phone (ScanActivity)
+        val scan = Button(this).apply {
+            text = "Scan with the camera"
+            isAllCaps = false
+            textSize = 17f
+            setOnClickListener { @Suppress("DEPRECATION") startActivityForResult(Intent(this@MainActivity, ScanActivity::class.java), REQ_SCAN) }
+        }
+        root.addView(scan, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply { topMargin = dp(8) })
         root.addView(TextView(this).apply {
             text = "Recent"
             typeface = Typeface.DEFAULT_BOLD
@@ -115,6 +124,7 @@ class MainActivity : Activity() {
     @Deprecated("Activity result API of the platform")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_SCAN && resultCode == RESULT_OK) { data?.getStringExtra(ScanActivity.EXTRA_RESULT)?.let { view(Uri.fromFile(File(it))) }; return }
         if (requestCode != REQ_OPEN || resultCode != RESULT_OK) return
         val u = data?.data ?: return
         // kept across restarts, so the recent list can open it again (and saving can write it back)
@@ -131,7 +141,8 @@ class MainActivity : Activity() {
 
     private fun openRecent(e: Recents.Entry) {
         val u = Uri.parse(e.uri)
-        val allowed = contentResolver.persistedUriPermissions.any { it.uri == u && it.isReadPermission }
+        val allowed = if (u.scheme == "file") File(u.path ?: "").exists()   // a scan, in the app's own folder
+                      else contentResolver.persistedUriPermissions.any { it.uri == u && it.isReadPermission }
         if (!allowed) {
             AlertDialog.Builder(this).setTitle(e.name).setMessage("Feather PDF may no longer open this file. Open it again from its folder.")
                 .setPositiveButton("Open a PDF") { _, _ -> pick() }.setNeutralButton("Remove from the list") { _, _ -> forget(e) }
@@ -148,5 +159,5 @@ class MainActivity : Activity() {
     }
 
 
-    companion object { private const val REQ_OPEN = 1 }
+    companion object { private const val REQ_OPEN = 1; private const val REQ_SCAN = 2 }
 }

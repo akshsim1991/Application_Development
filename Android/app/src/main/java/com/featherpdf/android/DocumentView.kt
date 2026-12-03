@@ -30,7 +30,7 @@ import kotlin.math.roundToInt
  */
 class DocumentView(context: Context) : View(context) {
 
-    enum class Tool { READ, EDIT_TEXT, ADD_TEXT, HIGHLIGHT, DRAW, NOTE, ERASE }
+    enum class Tool { READ, EDIT_TEXT, ADD_TEXT, HIGHLIGHT, DRAW, NOTE, ERASE, BLUR }
 
     interface Listener {
         /** A tap on a page: the point in page coordinates (points, origin bottom left). */
@@ -55,6 +55,9 @@ class DocumentView(context: Context) : View(context) {
     var marks: FloatArray = FloatArray(0)
         set(v) { field = v; invalidate() }
     var currentMark: Int = -1
+        set(v) { field = v; invalidate() }
+    /** Areas marked for redaction, not yet applied: page, left, bottom, right, top for each. */
+    var redactions: FloatArray = FloatArray(0)
         set(v) { field = v; invalidate() }
 
     private var doc = 0L
@@ -97,6 +100,8 @@ class DocumentView(context: Context) : View(context) {
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val markPaint = Paint().apply { color = 0x55FFC107 }
     private val markNowPaint = Paint().apply { color = 0x88FF6F00.toInt() }
+    private val redactFill = Paint().apply { color = 0x99000000.toInt() }
+    private val redactEdge = Paint().apply { color = 0xFFD32F2F.toInt(); style = Paint.Style.STROKE; strokeWidth = 2f }
     private val selectPaint = Paint().apply { color = 0x553D8BFD }
     private val outlinePaint = Paint().apply {
         style = Paint.Style.STROKE; color = 0xCC1E88E5.toInt()
@@ -318,6 +323,15 @@ class DocumentView(context: Context) : View(context) {
             }
             k += 5
         }
+        // marked for redaction: dark, with a red edge, until applied
+        var m = 0
+        while (m + 4 < redactions.size) {
+            val p = redactions[m].toInt()
+            if (p in vis) screenRect(p, redactions[m + 1], redactions[m + 2], redactions[m + 3], redactions[m + 4])?.let {
+                canvas.drawRect(it, redactFill); canvas.drawRect(it, redactEdge)
+            }
+            m += 5
+        }
         // text being selected
         selection?.let { s ->
             val p = s[0].toInt()
@@ -499,7 +513,7 @@ class DocumentView(context: Context) : View(context) {
             return true
         }
         override fun onLongPress(e: MotionEvent) {
-            if (tool != Tool.READ) return
+            if (tool != Tool.READ && tool != Tool.BLUR) return   // (Blur: hold and drag over the words to blur)
             startSelection(e.x, e.y)
         }
     })
@@ -553,7 +567,7 @@ class DocumentView(context: Context) : View(context) {
         val s = selection ?: return
         selecting = false
         if (selectionRects.isNotEmpty()) listener?.onTextSwept(s[0].toInt(), s[1], s[2], s[3], s[4])
-        if (tool == Tool.HIGHLIGHT) clearSelection()
+        if (tool == Tool.HIGHLIGHT || tool == Tool.BLUR) clearSelection()
     }
 
     fun clearSelection() {

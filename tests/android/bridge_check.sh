@@ -29,6 +29,23 @@ for name in ("doc", "plain"):
     for i in (2, 3):
         c.setFont("Helvetica", 12); c.drawString(72, 700, f"Page {i} of the report."); c.showPage()
     c.save()
+# the newer tools: a statement with a card number, an e-mail address and a photograph; a "camera" picture
+from PIL import Image
+import random
+random.seed(5)
+im = Image.new("RGB", (300, 200)); px = im.load()
+for y in range(200):
+    for x in range(300): px[x, y] = (x * 255 // 300, y * 255 // 200, (x * y // 5 + random.randint(0, 40)) % 256)
+im.save(f"{w}/photo.png")
+c = canvas.Canvas(f"{w}/private.pdf", pagesize=A4)
+c.setFont("Helvetica", 12)
+c.drawString(72, 760, "Customer: Asha Rao")
+c.drawString(72, 740, "Card number 4111 1111 1111 1111 expires 09/29")
+c.drawString(72, 720, "Write to asha.rao@example.com for the statement.")
+c.drawImage(f"{w}/photo.png", 72, 450, width=200, height=150)
+c.drawString(300, 520, "Photo ID on file")
+c.save()
+Image.new("RGB", (1240, 1754), (250, 250, 245)).save(f"{w}/camera.jpg", quality=85)
 p = pikepdf.open(f"{w}/plain.pdf")
 p.save(f"{w}/locked.pdf", encryption=pikepdf.Encryption(user="s3cret", owner="owner-pw", R=6))
 PY

@@ -52,6 +52,12 @@
 
         <!-- Settings, as in Feather PDF for Windows. Exported for the build check (its test pictures go only to the app's
              own folder). -->
+        <!-- Scan to PDF: pages photographed with the camera app, straightened, made a PDF (ScanActivity.kt). -->
+        <activity
+            android:name="com.featherpdf.android.ScanActivity"
+            android:exported="false"
+            android:label="Scan to PDF" />
+
         <activity
             android:name="com.featherpdf.android.SettingsActivity"
             android:exported="true"

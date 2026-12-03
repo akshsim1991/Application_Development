@@ -106,6 +106,44 @@ public final class Engine {
     public static native boolean canUndo(long doc);
     public static native boolean canRedo(long doc);
     public static native boolean isModified(long doc);
+    /**
+     * Blur out (the desktop apps' Blur out): areas holds page, left, bottom, right, top for each area. What is under them
+     * is taken out of the file and a blurred picture put in its place; the rest of the page stays. One undo step.
+     * Null when done (counts, 4 values: areas, text removed, redrawn, removed), else why not.
+     */
+    public static native String blurOut(long doc, float[] areas, int[] counts);
+    /** Every place the words appear, as areas for blurOut (page, left, bottom, right, top each). */
+    public static native float[] blurFind(long doc, String words, boolean matchCase);
+    /** The picture (kind 0), paragraph (1), table (2) or drawn shape (3) at a point: kind, left, bottom, right, top; null if none. */
+    public static native float[] objectAt(long doc, int page, float x, float y);
+
+    /** Formats for exportTo(). */
+    public static final int EXPORT_PNG = 0, EXPORT_JPEG = 1, EXPORT_TEXT = 2, EXPORT_MARKDOWN = 3, EXPORT_WORD = 4, EXPORT_EXCEL = 5,
+                            EXPORT_CSV = 6, EXPORT_POWERPOINT = 7;
+    /**
+     * Every page as another kind of file at path (pictures: path-1.png, path-2.png ...). Null when done (made[0]: pages,
+     * tables or pictures written; first[0]: the first file), else why not.
+     */
+    public static native String exportTo(long doc, int format, String path, int dpi, int[] made, String[] first);
+
+    /** Every piece of sensitive information of the kinds (bits; 0: all): "kind name TAB page TAB text" each. */
+    public static native String[] findSensitive(long doc, int kinds);
+    /** Marks the chosen findings (their numbers in the last findSensitive) for redaction; how many boxes were added. */
+    public static native int markSensitive(long doc, int[] chosen);
+    /** Marks areas for redaction: page, left, bottom, right, top each. */
+    public static native void markRedaction(long doc, float[] areas);
+    /** The marks waiting: page, left, bottom, right, top each. */
+    public static native float[] redactionMarks(long doc);
+    public static native void clearRedactionMarks(long doc);
+    /** Removes everything under the marks for good (those pages become pictures). Null when done (pages[0]: pages changed), else why not. */
+    public static native String applyRedactions(long doc, int[] pages);
+
+    /**
+     * Pictures (pages in order, as the camera took them) as a new PDF at outPath; dpi gives each picture's resolution, so
+     * its page is the size of the paper. Null when done (pages[0]: pages made), else why not.
+     */
+    public static native String scansToPdf(String[] files, float[] dpi, String outPath, int[] pages);
+
     /** Who made Feather PDF, its history, credits and how to write to the developer (shared with the desktop apps). */
     public static native String aboutCredits();
     public static native String feedbackAddress();

@@ -12,13 +12,16 @@ import java.io.FileOutputStream
 /**
  * The build check on an emulator (.github/workflows/android.yml): opens a document from the app's own folder and goes
  * through the screen as a person would (edit mode, a paragraph changed, a highlight, a note, a pen stroke drawn with
- * touches, finding, night colours, undo and redo, saving), writing report.txt and pictures of the screen into `out`.
+ * touches, finding, night colours, undo and redo, saving; then exporting as PowerPoint and pictures, blurring out words,
+ * a heading swept with the Blur tool and a chart, finding sensitive information and redacting it, and Scan to PDF with a
+ * photograph in place of the camera's), writing report.txt and pictures of the screen into `out`.
  * Started only by ViewerActivity's EXTRA_PATH with a file inside the app's own folder.
  */
 class SelfTest(private val a: ViewerActivity, private val out: File) {
     private val main = Handler(Looper.getMainLooper())
     private val lines = ArrayList<String>()
-    private val steps = ArrayList<Pair<String, () -> Unit>>()
+    private class Step(val name: String, val ready: () -> Boolean, val action: () -> Unit)
+    private val steps = ArrayList<Step>()
     private var fails = 0
 
     private fun check(what: String, ok: Boolean) {
@@ -37,14 +40,18 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
     private fun intExtra(name: String, default: List<Float>): List<Float> =
         a.intent.getStringExtra(name)?.split(' ')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == default.size } ?: default
 
-    private fun step(name: String, action: () -> Unit) { steps.add(name to action) }
+    private fun step(name: String, action: () -> Unit) { steps.add(Step(name, { true }, action)) }
+    /** A step run once `ready` (or after 30 seconds: it then checks what it finds). */
+    private fun stepWhen(name: String, ready: () -> Boolean, action: () -> Unit) { steps.add(Step(name, ready, action)) }
 
-    /** Runs the steps one after another, each once the pages on screen are drawn (or after a few seconds). */
+    /** Runs the steps one after another, each once the work in the background is done and the pages on screen are drawn
+     *  (or after a few seconds). */
     private fun next(i: Int, waited: Long = 0) {
         if (i >= steps.size) { finish(); return }
+        val st = steps[i]
+        if ((a.busyNow || !st.ready()) && waited < 30000) { main.postDelayed({ next(i, waited + 200) }, 200); return }
         if (!a.documentView.settled && waited < 8000) { main.postDelayed({ next(i, waited + 200) }, 200); return }
-        val (name, action) = steps[i]
-        runCatching(action).onFailure { check("$name (crashed: $it)", false) }
+        runCatching(st.action).onFailure { check("${st.name} (crashed: $it)", false) }
         main.postDelayed({ next(i + 1) }, 900)
     }
 
@@ -179,6 +186,79 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
             check("the document is written", bytes != null && bytes.size > 500)
             bytes?.let { File(out, "saved.pdf").writeBytes(it); Engine.markSaved(doc) }
             check("then it is not modified", !Engine.isModified(doc))
+        }
+        // ---- as on Windows and macOS: export, Blur out, sensitive information and redaction, Scan to PDF ----
+        var exported = emptyList<File>()
+        step("export as PowerPoint") { a.export(Engine.EXPORT_POWERPOINT, "pptx") { exported = it } }
+        step("exported PowerPoint") {
+            val f = exported.firstOrNull()
+            check("export as PowerPoint makes a .pptx (${f?.name}, ${f?.length()} bytes)", exported.size == 1 && f != null && f.name.endsWith(".pptx") && f.length() > 3000)
+            f?.copyTo(File(out, "export.pptx"), true)
+            a.export(Engine.EXPORT_JPEG, "jpg") { exported = it }
+        }
+        step("exported pictures") {
+            check("export as pictures: one JPEG for each page (${exported.map { it.name }})",
+                  exported.size == Engine.pageCount(doc) && exported.all { it.name.endsWith(".jpg") && it.length() > 2000 })
+        }
+        step("find and blur out") {
+            val areas = Engine.blurFind(doc, "new shop", false)
+            check("the words to blur out are found (${areas.size / 5})", areas.size == 5)
+            a.blurOut(areas, "new shop")
+        }
+        step("blurred words") {
+            check("the blurred words are gone from the text", Engine.find(doc, "new shop", false, false).isEmpty())
+            check("the rest of that line is still text", Engine.find(doc, "opened in March", false, false).isNotEmpty())
+            a.chooseTool(DocumentView.Tool.BLUR)
+            a.onTextSwept(sweep[0].toInt(), sweep[1], sweep[2], sweep[3], sweep[4])   // the heading, swept with the Blur tool
+        }
+        var headings = 0
+        step("blur tool") {
+            headings = Engine.find(doc, "Quarterly Report", false, false).size / 5
+            check("the heading swept with the Blur tool is blurred out (${headings} left: the footer's)", headings == 1)
+            val bar = Engine.objectAt(doc, 0, 110f, 500f)
+            check("a tap on the chart finds the drawing (${bar?.joinToString()})", bar != null)
+            if (bar != null) a.blurOut(floatArrayOf(0f, bar[1] - 0.5f, bar[2] - 0.5f, bar[3] + 0.5f, bar[4] + 0.5f), "the chart")
+        }
+        step("blurred picture") {
+            shot("13-blurred")
+            a.chooseTool(DocumentView.Tool.READ)
+            check("a text box with an e-mail address and a phone number is added",
+                  Engine.addTextBox(doc, 1, 72.0, 600.0, "Write to asha.rao@example.com or call +91 98450 12345.", 12.0, 0xFF000000.toInt()))
+            a.changedDocument()
+        }
+        step("sensitive information") {
+            val found = Engine.findSensitive(doc, 0)
+            lines.add("note found: ${found.joinToString(" | ") { it.replace('\t', ' ') }}")
+            check("the e-mail address is found", found.any { it.contains("asha.rao@example.com") })
+            check("the phone number is found", found.any { it.contains("98450") })
+            check("each finding is marked (${found.size})", Engine.markSensitive(doc, IntArray(found.size) { it }) == found.size)
+            a.changedDocument()
+            a.documentView.goToPage(1)
+        }
+        step("marked") {
+            check("the marks are shown on the page (${a.documentView.redactions.size / 5})", a.documentView.redactions.size >= 10)
+            shot("14-marked")
+            a.applyRedactions(false)
+        }
+        step("redacted") {
+            check("redacted: the e-mail address is gone", Engine.find(doc, "example.com", false, false).isEmpty())
+            check("redacted: the phone number is gone", Engine.find(doc, "98450", false, false).isEmpty())
+            check("and the marks are cleared", Engine.redactionMarks(doc).isEmpty() && a.documentView.redactions.isEmpty())
+            shot("15-redacted")
+            Engine.bytesToSave(doc)?.let { File(out, "after.pdf").writeBytes(it) }
+            val image = a.intent.getStringExtra("com.featherpdf.selftest.scan")
+            check("a photograph for Scan to PDF is given", image != null && File(image).exists())
+            if (image != null) a.scanForTest(image, a.intent.getStringExtra("com.featherpdf.selftest.corners") ?: "")
+        }
+        stepWhen("scan to PDF", { a.tabCount == 2 && a.documentHandle != doc && a.documentView.settled }) {
+            val scan = a.documentHandle
+            val size = Engine.pageSizes(scan)
+            check("the scan opens in a new tab: one page (${Engine.pageCount(scan)})", a.tabCount == 2 && scan != doc && Engine.pageCount(scan) == 1)
+            check("the page is the size of A4 (${size.joinToString()})", size.size >= 2 && kotlin.math.abs(size[1] - 842f) < 12 && kotlin.math.abs(size[0] - 595f) < 40)
+            check("its name says it is a scan (${a.titleShown})", a.titleShown.contains("Scan "))
+            Engine.bytesToSave(scan)?.let { File(out, "scan.pdf").writeBytes(it) }
+            shot("16-scan")
+            a.closeTab(1)
         }
         main.postDelayed({ next(0) }, 600)
     }

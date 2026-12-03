@@ -115,6 +115,7 @@ jobs:
               im = Image.new('RGB', (1275, 1650), (250, 250, 245)); ImageDraw.Draw(im).rectangle([100, 100, 1175, 250], fill=c); im.save(f'ui-samples/scan{i + 1}.jpg', quality=85)"
           run env FEATHER_UI_CHECK="$PWD/ui-scan" FEATHER_UI_ACTION=scanToPdf: FEATHER_SCAN_TEST="$PWD/ui-samples/scan1.jpg;$PWD/ui-samples/scan2.jpg" FEATHER_SCAN_TEST_DPI=150 FEATHER_SCAN_TEST_SAVE="$PWD/ui-samples/scanned.pdf" FEATHER_UI_WAIT=7 "$app"
           run env FEATHER_UI_CHECK="$PWD/ui-scanner" FEATHER_UI_ACTION=scanToPdf: FEATHER_UI_WAIT=7 "$app"
+          run env FEATHER_UI_CHECK="$PWD/ui-wheel" FEATHER_UI_ACTION=uiWheelTurns: FEATHER_UI_WAIT=6 "$app" "$PWD/ui-samples/book.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-blur" FEATHER_UI_ACTION=findAndBlur: FEATHER_UI_BLUR_TEXT="thirty days" FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=7 "$app" "$PWD/ui-samples/version1.pdf"
           cat ui-start/report.txt; echo; cat ui/report.txt ui/trace.txt; echo; cat ui-dark/report.txt ui-dark/trace.txt
           grep -q 'window NSWindow "Feather PDF".*visible 1' ui-start/report.txt
@@ -175,6 +176,8 @@ jobs:
           p = pikepdf.open('ui-samples/scanned.pdf'); b = [[float(x) for x in pg.MediaBox] for pg in p.pages]; print(b)
           assert len(b) == 2 and all(abs(x[2] - 612) < 1 and abs(x[3] - 792) < 1 for x in b) and all(list(pg.images.values())[0].Filter == '/DCTDecode' for pg in p.pages)"   # scanned pages (pictures in place of a scanner): a new PDF, Letter at 150 dpi, the JPEGs kept
           grep -q "scanner window: Scan to PDF visible 1" ui-scanner/trace.txt   # Apple's scanner views open (no scanner on the runner)
+          cat ui-wheel/trace.txt | grep "wheel"
+          grep -q "wheel turns: two pages 1 -> 3 -> 5 -> 3; one page 1 -> 2 -> 3 -> 2;" ui-wheel/trace.txt   # Fit Page: a wheel turn shows the next spread, or the next page
           cat ui-blur/trace.txt | grep "blur"
           grep -Eq "find and blur: [1-9][0-9]* places" ui-blur/trace.txt && grep -Eq "blur: [1-9][0-9]* areas, " ui-blur/trace.txt   # Find and Blur Out: found and blurred
           cat ui*/trace.txt | grep "pdf service" | head -3

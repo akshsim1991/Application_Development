@@ -262,6 +262,14 @@ t = c.beginText(); t.setTextRenderMode(3); t.setFont("Helvetica", 12); t.setText
 t.textLine("This agreement is made between the parties on the first day of May."); c.drawText(t)
 c.save()
 
+# page turning (the wheel in Fit page): six pages, each with a band of its own colour across its top
+c = canvas.Canvas(f"{out}/spreads.pdf", pagesize=A4)
+for i, rgb in enumerate([(0.85, 0.1, 0.1), (0.1, 0.7, 0.1), (0.1, 0.2, 0.85), (0.95, 0.55, 0.0), (0.55, 0.1, 0.65), (0.0, 0.7, 0.75)]):
+    c.setFillColorRGB(*rgb); c.rect(0, 642, 595.27, 200, fill=1, stroke=0)
+    c.setFillColorRGB(0, 0, 0); c.setFont("Helvetica", 40); c.drawString(72, 500, f"Page {i + 1}")
+    c.showPage()
+c.save()
+
 # blur out (Blur out test): a statement with a card number on a line of other words, a photograph and a label beside it
 c = canvas.Canvas(f"{out}/blur.pdf", pagesize=A4)
 c.setFont("Helvetica-Bold", 18); c.drawString(72, 770, "Account statement")

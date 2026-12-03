@@ -11,8 +11,17 @@ string(REPLACE "." ";" PARTS "${VERSION}")
 list(GET PARTS 0 V0)
 list(GET PARTS 1 V1)
 list(GET PARTS 2 V2)
+set(V3 0)
+list(LENGTH PARTS NPARTS)
+if(NPARTS GREATER 3)
+  list(GET PARTS 3 V3)   # a second release on the same day: 2026.12.03.1
+endif()
+# as plain numbers: a date version's "03" or "08" must not be read as octal by the resource compiler
+foreach(v V0 V1 V2 V3)
+  math(EXPR ${v} "${${v}} + 0")
+endforeach()
 file(WRITE "${OUT}.tmp" "// Generated at build time by cmake/buildinfo.cmake.\n#pragma once\n"
   "#define FEATHER_BUILD_DATE \"${ISO}\"\n#define FEATHER_BUILD_DATE_LONG \"${D} ${MONTHNAME} ${YEAR}\"\n"
-  "#define FEATHER_VERSION_STR \"${VERSION}\"\n#define FEATHER_VERSION_NUM ${V0},${V1},${V2},0\n")
+  "#define FEATHER_VERSION_STR \"${VERSION}\"\n#define FEATHER_VERSION_NUM ${V0},${V1},${V2},${V3}\n")
 execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OUT}.tmp" "${OUT}")
 file(REMOVE "${OUT}.tmp")

@@ -1932,3 +1932,24 @@ driven by a fake Word, Excel and PowerPoint, the 32-bit add-in, PowerPoint with 
 (the same features, the scanner window, the Print-menu entry) passed. Android stays at 2026.11.27 and the iPhone at
 2.28.0. Every download matches latest.json.
 
+### B-146 Two pages in Fit page: the wheel scrolled instead of turning the spread - Medium (Windows, macOS)
+- **Reported by the user** (3 December): "In the Fit the whole page option (two pages layout), when I scroll, it
+  scrolls as regular, but when it is in single page layout, it scrolls the pages. Do the same thing for 2 pages layout."
+- **Cause:** only the single-page layout turned pages from the wheel (Windows: scrolling past a page's end shows the
+  next); the two-page layout is one long column of spreads, so the wheel scrolled it by pixels, stopping between
+  spreads. On the Mac the wheel went straight to the scroll view in every layout, so even one page at a time did not
+  turn.
+- **Fix:** when the spread shown fits in the window, a wheel notch turns a spread (Windows: Viewer::spreadFits, the
+  notch-by-notch turning already used in presentations; a touchpad's small steps add up to a notch). Mac: the same
+  for two pages, and one page at a time turns the page at its ends; a trackpad swipe turns once (its glide is ignored).
+  Zoomed in so that the spread does not fit, the wheel scrolls as before.
+- **Tests:** the Windows UI check opens six pages with a band of its own colour each, Fit page, and turns the wheel
+  down, down, up: two pages shows 1-2, 3-4, 5-6, 3-4, one page 1, 2, 3, 2 (from the colours on the screen). The Mac build
+  check turns the wheel the same way and reads the page shown.
+
+### B-147 A date version with a leading zero (8 or 9 December) would not build on Windows - Low (Windows)
+- **Found:** while setting 2026.12.03: the version's parts went into the version resource as written, and "08" or "09"
+  are not numbers there (a leading zero means octal).
+- **Fix:** cmake/buildinfo.cmake writes the parts as plain numbers (2026,12,8), with the fourth part of a second
+  release on the same day; the unused per-part definitions are gone.
+

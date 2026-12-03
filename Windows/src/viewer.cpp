@@ -176,6 +176,17 @@ void Viewer::stepPage(int dir) {
     goToPage(rows_[static_cast<size_t>(next)].first);
 }
 
+bool Viewer::spreadFits() const {
+    if (!doc_ || layout_ != 2 || rows_.empty() || heights_.empty()) return false;
+    RECT rc; GetClientRect(hwnd_, &rc);
+    const int cur = currentPage();
+    size_t r = 0;
+    while (r + 1 < rows_.size() && rows_[r + 1].first <= cur) ++r;
+    int h = 0;
+    for (int i = rows_[r].first; i < rows_[r].first + rows_[r].second && i < static_cast<int>(heights_.size()); ++i) h = std::max(h, heights_[i]);
+    return h > 0 && h <= rc.bottom;
+}
+
 void Viewer::pageKey(int dir) {
     if (!doc_ || tops_.empty()) return;
     RECT rc; GetClientRect(hwnd_, &rc);
@@ -1161,6 +1172,13 @@ LRESULT Viewer::handle(UINT m, WPARAM w, LPARAM l) {
                 setZoomAt(doc_->zoom * std::pow(1.1, delta / static_cast<double>(WHEEL_DELTA)), p.x, p.y);
             } else if (GET_KEYSTATE_WPARAM(w) & MK_SHIFT) {
                 scrollByX(-delta * 3 / 2);   // Shift + wheel: sideways, as in other Windows programs
+            } else if (spreadFits()) {
+                // two pages, the whole spread in the window (Fit page): a notch turns to the next spread, as one page
+                // turns in the single-page layout (a touchpad's small steps add up to a notch first)
+                if ((wheelAcc_ > 0) != (delta > 0)) wheelAcc_ = 0;   // (turning back starts afresh)
+                wheelAcc_ += delta;
+                while (wheelAcc_ >= WHEEL_DELTA) { wheelAcc_ -= WHEEL_DELTA; stepPage(-1); }
+                while (wheelAcc_ <= -WHEEL_DELTA) { wheelAcc_ += WHEEL_DELTA; stepPage(1); }
             } else {
                 scrollBy(-delta * 3 / 2);
             }

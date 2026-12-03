@@ -433,6 +433,28 @@ static NSImage* symbol(NSString* name, NSString* description) {
     FPTrace(@"rotate toolbar: items %@; pages %@", [ids componentsJoinedByString:@" "], [sizes componentsJoinedByString:@" "]);
 }
 
+// The build check: the mouse wheel turned down and up again in Fit Page, two pages then one page at a time; the page
+// shown after each turn (from 1).
+- (IBAction)uiWheelTurns:(id)sender {
+    auto wheel = [&](int lines) {
+        CGEventRef e = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitLine, 1, lines);
+        NSEvent* ev = [NSEvent eventWithCGEvent:e];
+        CFRelease(e);
+        [_view scrollWheel:ev];
+        return [_view currentPage] + 1;
+    };
+    NSMutableString* r = [NSMutableString string];
+    for (int layout : {2, 0}) {
+        _view.cover = NO;   // (spreads 1-2, 3-4, 5-6...)
+        _view.layout = layout;
+        [_view fitPage];
+        [_view showPage:0];
+        const int a = [_view currentPage] + 1, b = wheel(-1), c = wheel(-1), d = wheel(1);
+        [r appendFormat:@"%@ %d -> %d -> %d -> %d; ", layout == 2 ? @"two pages" : @"one page", a, b, c, d];
+    }
+    FPTrace(@"wheel turns: %@", r);
+}
+
 // One click: the whole page, or the width again.
 - (void)fitToggle:(id)sender {
     if (_view.fitWidth) [self fitPage:nil]; else [self fitWidth:nil];

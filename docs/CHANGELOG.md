@@ -2,6 +2,15 @@
 
 Free forever. Windows, macOS, Android, iPhone and iPad. Newest first.
 
+## 2026.12.03 "Capri" (3 December 2026)
+
+Windows and macOS (Android stays at 2026.11.27, the iPhone at 2.28.0):
+
+- Two pages side by side with the whole spread in the window (Fit page): the mouse wheel now turns to the next (or
+  previous) spread, a notch at a time, as it turns pages in the single-page layout. Zoomed in further, it scrolls as
+  before. On a trackpad, a short swipe turns one spread.
+- Mac: in the single-page layout, scrolling past the end of a page now turns it (as on Windows).
+
 ## 2026.11.29 "Capri" (29 November 2026)
 
 Windows and macOS (Android stays at 2026.11.27, the iPhone at 2.28.0). Everything happens on the device; nothing is

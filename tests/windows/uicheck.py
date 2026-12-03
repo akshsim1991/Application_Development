@@ -361,5 +361,48 @@ close_app(app)
 t = text_of(work)
 check("blur: saved, the words are gone from the file, the rest of the page kept", "Sales rose" not in t and "Online orders" in t and "Next steps" in t)
 
+# ---- the wheel in Fit page: two pages turns a spread a notch, one page a page (spreads.pdf: a colour band a page) ----
+COLOURS = [(217, 26, 26), (26, 179, 26), (26, 51, 217), (242, 140, 0), (140, 26, 166), (0, 179, 191)]
+def pages_shown(img):
+    """The pages whose colour band is on the screen (from 1)."""
+    small = img.convert("RGB").resize((img.width // 4, img.height // 4))
+    px = small.load()
+    counts = [0] * len(COLOURS)
+    for y in range(130 // 4, small.height - 60 // 4):   # (below the toolbar, above the status bar: icons are colourful too)
+        for x in range(small.width):
+            c = px[x, y]
+            for i, k in enumerate(COLOURS):
+                if abs(c[0] - k[0]) < 28 and abs(c[1] - k[1]) < 28 and abs(c[2] - k[2]) < 28: counts[i] += 1
+    return [i + 1 for i, n in enumerate(counts) if n > 500]
+
+def wheel(notches):
+    wr = wintypes.RECT(); u.GetWindowRect(window()[0][0], ctypes.byref(wr))
+    u.SetCursorPos((wr.left + wr.right) // 2, (wr.top + wr.bottom) // 2); time.sleep(0.3)
+    u.mouse_event(0x0800, 0, 0, ctypes.c_uint32(notches * 120 & 0xFFFFFFFF).value, 0)   # MOUSEEVENTF_WHEEL
+    time.sleep(1.5)
+
+spreads = os.path.join(os.path.dirname(pdf), "spreads.pdf")
+if os.path.exists(spreads):
+    work = os.path.join(out, "spreads.pdf")
+    shutil.copy(spreads, work)
+    app = subprocess.Popen([exe, work])
+    for _ in range(60):
+        time.sleep(1)
+        if window(): break
+    time.sleep(3)
+    hh = window()[0][0] if window() else None
+    if hh: u.ShowWindow(hh, 3); u.SetForegroundWindow(hh); time.sleep(2)
+    for layout, want in (("Page layout: two pages", [[1, 2], [3, 4], [5, 6], [3, 4]]), ("Page layout: single page", [[1], [2], [3], [2]])):
+        key(0x11, 0x4B); typed(layout); time.sleep(0.5); key(0x0D); time.sleep(1.5)
+        key(0x11, 0x4B); typed("Fit page"); time.sleep(0.5); key(0x0D); time.sleep(1.5)
+        key(0x24); time.sleep(1.5)   # Home: the first page
+        seen = [pages_shown(shot(f"60-{layout[13:16]}-0"))]
+        for k, n in enumerate((-1, -1, 1)):
+            wheel(n); seen.append(pages_shown(shot(f"60-{layout[13:16]}-{k + 1}", log=k == 0)))
+        check(f"{layout}, Fit page: each wheel notch turns {'a spread' if 'two' in layout else 'a page'} ({seen})", seen == want)
+    close_app(app)
+else:
+    print("  note spreads.pdf not there: the wheel check was not run", flush=True)
+
 print("ALL PASSED" if fails == 0 else f"{fails} FAILED", flush=True)
 sys.exit(1 if fails else 0)

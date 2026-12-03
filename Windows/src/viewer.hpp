@@ -99,6 +99,8 @@ public:
     void setLayout(int layout, bool cover);
     // The next / previous page, or spread in the two-page layout (dir = +1 or -1).
     void stepPage(int dir);
+    // The two-page layout with the whole spread in the window (as Fit page shows it): the wheel turns spreads.
+    bool spreadFits() const;
     void pageKey(int dir);           // Page Down / Page Up: one screen, or to the next page when it starts within that screen
     void setPresenting(bool on) { presenting_ = on; wheelAcc_ = 0; }   // a click or a wheel notch turns the page
     int layout() const { return layout_; }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(FeatherPDF VERSION 2026.11.29 LANGUAGES CXX)
+project(FeatherPDF VERSION 2026.12.03 LANGUAGES CXX)
 # The version is the release date: 2026.11.27 (a second release the same day: 2026.11.27.1). A release that adds
 # features has a name of its own (a Ford car), shown with the number in About and the status bar; a fix keeps the name.
 set(FEATHER_CODENAME "Capri")

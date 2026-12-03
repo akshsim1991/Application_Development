@@ -32,6 +32,7 @@ constexpr size_t kCachedPages = 10;
     std::vector<double> _toolPressure;            // a tablet pen's pressure at each point of the stroke
     BOOL _penStroke, _penNear;                    // the stroke is a tablet pen's; a pen is near the tablet (palm rejection)
     int _selPage, _selAnchor, _selFocus;          // selected characters: [min, max] of anchor and focus on _selPage
+    double _wheelAcc;                              // a trackpad's scrolling, added up to a page (or spread) turn
     NSPoint _downAt;
     BOOL _dragged;
     NSTrackingArea* _tracking;
@@ -513,7 +514,57 @@ static NSRect stretched(NSRect r, int h, double dx, double dy) {
         [self zoomTo:_zoom * std::pow(1.1, steps) anchor:[self convertPoint:event.locationInWindow fromView:nil]];
         return;
     }
+    // One page at a time: scrolling past the page's end turns it. Two pages with the whole spread in the window (as
+    // Fit Page shows it): each turn of the wheel (or a trackpad swipe's worth) shows the next spread.
+    const double dy = event.scrollingDeltaY;   // (above zero: towards the top)
+    const BOOL single = _layout == 0 && _doc, spread = [self spreadFits];
+    if ((single || spread) && std::fabs(dy) >= std::fabs(event.scrollingDeltaX)) {
+        const NSRect v = self.visibleRect;
+        const BOOL atEnd = dy < 0 ? NSMaxY(v) >= NSHeight(self.frame) - 1 : NSMinY(v) <= 0;
+        if (spread || atEnd) {
+            if (event.momentumPhase != NSEventPhaseNone) return;   // (the glide after a swipe turns nothing more)
+            if (event.phase == NSEventPhaseBegan || (_wheelAcc > 0) != (dy > 0)) _wheelAcc = 0;
+            _wheelAcc += event.hasPreciseScrollingDeltas ? dy : (dy > 0 ? 40 : dy < 0 ? -40 : 0);
+            while (_wheelAcc >= 40) { _wheelAcc -= 40; [self turn:-1]; }
+            while (_wheelAcc <= -40) { _wheelAcc += 40; [self turn:1]; }
+            return;
+        }
+    }
+    _wheelAcc = 0;
     [super scrollWheel:event];
+}
+
+// The two-page layout with the shown spread wholly in the window.
+- (BOOL)spreadFits {
+    if (_layout != 2 || !_doc || _rects.empty()) return NO;
+    const int cur = [self currentPage];
+    for (const auto& row : [self rows]) {
+        if (std::find(row.begin(), row.end(), cur) == row.end()) continue;
+        double h = 0;
+        for (int p : row) if (p < static_cast<int>(_rects.size())) h = std::max<double>(h, NSHeight(_rects[p]));
+        return h > 0 && h <= NSHeight(self.visibleRect) + 1;
+    }
+    return NO;
+}
+
+// The next (+1) or previous (-1) page, or spread in the two-page layout; a page turned back shows its end.
+- (void)turn:(int)dir {
+    if (!_doc) return;
+    if (_layout == 0) {
+        const int to = _shown + dir;
+        if (to < 0 || to >= _doc->pageCount()) return;
+        [self showPage:to];
+        if (dir < 0) [self scrollPoint:NSMakePoint(NSMinX(self.visibleRect), NSHeight(self.frame))];
+        return;
+    }
+    const auto rows = [self rows];
+    const int cur = [self currentPage];
+    for (size_t r = 0; r < rows.size(); ++r)
+        if (std::find(rows[r].begin(), rows[r].end(), cur) != rows[r].end()) {
+            const long next = static_cast<long>(r) + dir;
+            if (next >= 0 && next < static_cast<long>(rows.size())) [self showPage:rows[static_cast<size_t>(next)].front()];
+            return;
+        }
 }
 
 // ---- pages ----

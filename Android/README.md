@@ -9,7 +9,11 @@ the Windows and Mac apps (`shared/`): a page looks the same, and a paragraph is 
 |---|---|
 | Opening | Open a PDF (the system's file picker), "Open with" and "Share to" from other apps, password-protected files, recent files (with the page last read; long-press to remove one) |
 | Reading | Continuous scrolling, pinch to zoom (up to 8x) and double tap, sharp pages when zoomed in, go to page, bookmarks, find with every match highlighted (previous / next), page colours: normal, night, dimmed, blackboard (inverted, or with pictures in their own colours) |
-| Text | Long-press and drag to select text: copy, highlight, underline, strike out |
+| Text | Long-press and drag to select text: copy, highlight, underline, strike out, blur out, mark to redact |
+| Blur out | The Blur tool: hold and drag over words, or tap a picture, paragraph or drawing; Find and blur out (every place some words appear). What is under the blur is taken out of the file; Undo brings it back until saved |
+| Sensitive information | Find sensitive information: e-mail addresses, phone numbers, Aadhaar, PAN, card and account numbers, names, addresses, dates of birth...; the ones ticked are marked in dark boxes, then redacted (the text under the marks removed for good) |
+| Export | Export as PowerPoint slides, a Word document, Excel (the tables), text, Markdown or pictures of the pages, handed to Share |
+| Scan to PDF | Scan with the camera (start screen and menu): each page photographed with the camera app, its four corners dragged onto the paper's, straightened, and made an A4 PDF in the app's Scans folder |
 | Editing text | Edit text: every paragraph is outlined; tap one to change its words, size, bold or italic (the engine's paragraph editing: the text wraps in its column and moves what is below it) |
 | Adding | Add text (a new line of text), notes, highlights (sweep a finger over the text), drawing with a pen (colour and width: hold Draw; two fingers still move and zoom) |
 | Removing | Erase: tap a highlight, drawing or note to remove it; a note's comment can be read, changed or removed by tapping it |

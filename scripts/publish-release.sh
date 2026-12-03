@@ -73,16 +73,22 @@ latest = json.load(open(os.path.join(dest, "latest.json")))
 # AltStore finds and installs new versions of the iPhone app by itself
 ios = latest["ios"]
 version, notes = ios.get("version", version), ios.get("notes", notes)   # (the iPhone app's own)
+def apple(v):   # the app's own CFBundleShortVersionString: at most three numbers (iOS/CMakeLists.txt), which AltStore checks
+    p = [int(x) for x in v.split(".") if x.isdigit()]
+    return v if len(p) < 3 else f"{p[0]}.{p[1]}.{p[2] * 10 + (p[3] if len(p) > 3 else 0)}" if p[0] >= 2000 else ".".join(map(str, p[:3]))
+bundle = apple(version)
 app = {"name": "Feather PDF", "bundleIdentifier": "com.featherpdf.ios", "developerName": "Feather PDF",
        "subtitle": "A fast, free PDF reader and editor.",
-       "localizedDescription": "Read, find, edit text and equations, highlight, draw, add notes, turn and delete pages, "
-                               "and manage the PDF files on your iPhone. No account, no tracking.",
+       "localizedDescription": "Read, find, edit text and equations, highlight, draw, add notes, blur out and redact, "
+                               "scan with the camera, export to PowerPoint and Word, turn and delete pages, and manage "
+                               "the PDF files on your iPhone. Everything on the device. No account, no tracking.",
        "iconURL": f"{base}/ios-icon.png", "tintColor": "C62828",
-       "version": version, "versionDate": datetime.date.today().isoformat(), "versionDescription": notes,
+       "version": bundle, "versionDate": datetime.date.today().isoformat(), "versionDescription": f"{version}: {notes}",
        "downloadURL": ios["url"], "size": ios["size"],
-       "versions": [{"version": version, "date": datetime.date.today().isoformat(), "localizedDescription": notes,
+       "versions": [{"version": bundle, "buildVersion": bundle, "date": datetime.date.today().isoformat(), "localizedDescription": f"{version}: {notes}",
                      "downloadURL": ios["url"], "size": ios["size"], "sha256": ios["sha256"], "minOSVersion": "15.0"}],
-       "appPermissions": {"entitlements": [], "privacy": {}}}
+       "appPermissions": {"entitlements": [], "privacy": {   # (as iOS/Info.plist.in asks)
+           "NSCameraUsageDescription": "Feather PDF uses the camera to scan pages into a PDF. The pictures stay on your device."}}}
 source = {"name": "Feather PDF", "identifier": "com.featherpdf.source", "sourceURL": f"{base}/altstore.json",
           "website": "https://github.com/akshsim1991/FeatherPDF-releases", "apps": [app], "news": []}
 open(os.path.join(dest, "altstore.json"), "w").write(json.dumps(source, indent=2, ensure_ascii=True) + "\n")

@@ -3,6 +3,22 @@
 # simulator); `--target ipa` writes dist/FeatherPDF-<version>-ios.ipa. See iOS/README.md.
 include(${CMAKE_SOURCE_DIR}/shared/engine.cmake)
 set(IOS_VERSION ${PROJECT_VERSION})
+# Apple allows at most three numbers in an iPhone app's version (CFBundleVersion, CFBundleShortVersionString): the
+# release date with the release of that day folded into the day, 2026.12.03 -> 2026.12.30 and a second release that
+# day 2026.12.03.1 -> 2026.12.31 (still in order). The full version is FPVersion (shown in About, compared by FPUpdater).
+string(REPLACE "." ";" _iv "${IOS_VERSION}")
+list(LENGTH _iv _ivn)
+list(GET _iv 0 _ivy)
+list(GET _iv 1 _ivm)
+list(GET _iv 2 _ivd)
+set(_ivr 0)
+if(_ivn GREATER 3)
+  list(GET _iv 3 _ivr)
+endif()
+math(EXPR _ivy "${_ivy} + 0")
+math(EXPR _ivm "${_ivm} + 0")
+math(EXPR _ivd "${_ivd} * 10 + ${_ivr}")
+set(IOS_BUNDLE_VERSION "${_ivy}.${_ivm}.${_ivd}")
 if(FEATHER_IOS_SDK STREQUAL "simulator")
   set(IOS_PLATFORM iPhoneSimulator)
 else()

@@ -12,7 +12,10 @@ static NSString* offered = nil;   // the version offered while the app runs (ask
 
 @implementation FPUpdater
 
-+ (NSString*)version { return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0"; }
+// the full version (2026.12.03.1); Apple's fields hold at most three numbers (iOS/CMakeLists.txt)
++ (NSString*)version {
+    return [NSBundle.mainBundle objectForInfoDictionaryKey:@"FPVersion"] ?: [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0";
+}
 + (NSString*)codename { return [NSBundle.mainBundle objectForInfoDictionaryKey:@"FPCodename"] ?: @""; }
 
 + (NSInteger)compare:(NSString*)a with:(NSString*)b {

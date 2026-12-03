@@ -9,6 +9,7 @@ The UIKit app (Objective-C++, `src/`) on the same PDF engine as the Windows, Mac
 | `src/FPPagesView.mm` | the pages, drawn in tiles at any zoom, with the overlay (matches, selection, edit outlines, pen) |
 | `src/FPSheets.mm` | the paragraph editor (x², x₂) and the equation editor (live picture) |
 | `src/FPEngine.mm` | the engine's calls in Objective-C (as the Android bridge) |
+| `src/FPScan.mm` | Scan to PDF: Apple's document camera (VisionKit), the pages made a PDF on the device |
 | `src/FPSettings*.mm`, `src/FPUpdater.mm` | settings, About, new versions |
 
 ## Building (on a Mac with Xcode)

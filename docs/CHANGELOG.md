@@ -2,6 +2,28 @@
 
 Free forever. Windows, macOS, Android, iPhone and iPad. Newest first.
 
+## 2026.12.03.1 "Cortina" (3 December 2026)
+
+Android and iPhone/iPad (Windows and macOS stay at 2026.12.03). The desktop apps' newest tools on the phone, from the
+same engine; everything happens on the device and nothing is sent anywhere.
+
+- New: Scan to PDF with the camera ("Scan with the camera" on the start screen and in the menu). On the iPhone and
+  iPad, Apple's document camera finds the page's edges, straightens it and lets you retake or crop each page. On
+  Android, each page is photographed with the camera app, then you drag the four round marks onto the paper's corners
+  and it is straightened. The pages become a PDF, each the size of A4, in the app's Scans folder, and it opens.
+- New: Blur out, for text and pictures. The Blur tool: hold and drag over words to blur them, or tap a picture, a
+  paragraph or a drawing. Find and blur out blurs every place some words appear, and a selection (Read: hold and
+  drag) offers Blur out too. The blur is for good: what was under it is taken out of the file, and the rest of the page
+  stays as it was. Undo brings it back until you save.
+- New: Export as PowerPoint slides, a Word document, Excel (the tables), text, Markdown or pictures of the pages,
+  handed to Share (Mail, Messages, Drive, Files, nearby devices...).
+- New: Find sensitive information and redaction: e-mail addresses, phone numbers, Aadhaar, PAN, card and account
+  numbers, names, addresses, dates of birth and more are listed; the ones you keep ticked are marked in dark boxes and
+  redacted (the text under the marks is removed for good; those pages become pictures). A selection can also be
+  marked to redact (Mark to redact), then Redact the marked areas in the menu.
+- iPhone: the app's version in Apple's own fields has three numbers (2026.12.31 for 2026.12.03.1); About and updates
+  show the full one.
+
 ## 2026.12.03 "Capri" (3 December 2026)
 
 Windows and macOS (Android stays at 2026.11.27, the iPhone at 2.28.0):

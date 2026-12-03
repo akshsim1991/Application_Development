@@ -50,9 +50,11 @@ adb shell rm -rf "$dir/selftest"
 adb logcat -c
 adb shell am start -W -n $pkg/.ViewerActivity \
   --es com.featherpdf.path "$dir/in.pdf" --es com.featherpdf.selftest "$dir/selftest" \
-  --es com.featherpdf.selftest.at "0 100 700" --es com.featherpdf.selftest.sweep "0 72 765 250 765" \
-  --es com.featherpdf.selftest.append "Edited on Android." \
+  --es com.featherpdf.selftest.at "'0 100 700'" --es com.featherpdf.selftest.sweep "'0 72 765 250 765'" \
+  --es com.featherpdf.selftest.append "'Edited on Android.'" \
   --es com.featherpdf.selftest.scan "$dir/camera.jpg" --es com.featherpdf.selftest.corners "'$corners'" >/dev/null
+# (adb shell hands the words to the phone's shell as one line: a value with spaces is quoted again for it, or am start
+# stops at its second word and every extra after it is lost)
 done=0
 for i in $(seq 1 150); do
   if adb shell cat "$dir/selftest/report.txt" 2>/dev/null | grep -q DONE; then done=1; break; fi

@@ -1953,3 +1953,8 @@ driven by a fake Word, Excel and PowerPoint, the 32-bit add-in, PowerPoint with 
 - **Fix:** cmake/buildinfo.cmake writes the parts as plain numbers (2026,12,8), with the fourth part of a second
   release on the same day; the unused per-part definitions are gone.
 
+**Published:** 2026.12.03 "Capri" for Windows and macOS (3 December), with B-146 and B-147: the Windows UI check
+(two pages 1-2, 3-4, 5-6, 3-4 and one page 1, 2, 3, 2 from the wheel in Fit page, and every earlier check) and the Mac
+build check (the same turns) passed. Android stays at 2026.11.27 and the iPhone at 2.28.0. Every download matches
+latest.json.
+

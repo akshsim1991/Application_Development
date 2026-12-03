@@ -1988,3 +1988,13 @@ latest.json.
   the same three numbers in AltStore's source.
 - **Tests:** the folding was run for 2026.12.03.1, 2026.12.03 and a single-digit day; the simulator check installs and
   runs the app built with it.
+
+**Published:** 2026.12.03.1 "Cortina" for Android and iPhone/iPad (3 December), with B-148 and B-149: Scan to PDF with
+the camera, Blur out, Export (PowerPoint, Word, Excel, text, Markdown, pictures), and Find sensitive information with
+redaction. The Android bridge check, the emulator check (Android 14: every earlier step, then export, blur, redaction
+and a photograph turned 7 degrees straightened into an A4 scan) and the iPhone simulator check (the same, the scan from
+a picture of a page) passed, and the exported PowerPoint, the blurred and redacted document and the scans were read
+back with other tools. On the way: the emulator check's extras with spaces were lost on the phone's shell (every extra
+after the first such value; now quoted for it), and the simulator check looked for the scan's tab before it opened
+(it now waits for it). Windows and macOS stay at 2026.12.03. Every download matches latest.json; AltStore's source
+lists 2026.12.31 with the camera permission.

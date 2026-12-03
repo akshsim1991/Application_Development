@@ -107,8 +107,9 @@ no cloud service, no tracking. Free to use and share, always.
 - macOS 11 or later (Apple silicon and Intel): [$mac]($base/$mac) (or from the mirror: [$mac]($mirror/$mac))
 - Android 7 or later (phones and tablets): [$apk]($base/$apk) (or from the mirror: [$apk]($mirror/$apk)). Open the
   downloaded file; Android asks once whether your browser or file app may install apps. For an older phone that says
-  the app is not compatible, take the 32-bit one: [$apk32]($base/$apk32) (mirror: [$apk32]($mirror/$apk32)). The first
-  Android version reads, finds, edits text, highlights, draws, adds notes, turns and deletes pages, and saves.
+  the app is not compatible, take the 32-bit one: [$apk32]($base/$apk32) (mirror: [$apk32]($mirror/$apk32)). The Android
+  app reads, finds, edits text, highlights, draws, adds notes, blurs out and redacts, scans with the camera, exports to
+  PowerPoint and Word, turns and deletes pages, and saves.
 - iPhone and iPad (iOS 15 or later): [$ipa]($base/$ipa) (or from the mirror: [$ipa]($mirror/$ipa)), installed from a
   Mac: see below.
 

@@ -21,6 +21,7 @@ difficult PDFs. Everything happens on the device.
 - Fixed: a paragraph you edited was drawn on top of the page and read last (copying, reading aloud); it now stays in
   its place, under anything drawn over it.
 - Fixed: text printed a letter at a time left stray spaces behind after an edit.
+- Fixed (macOS): the command line took a negative number (a move down or left in --edit) for a setting and dropped it.
 
 ## 2026.12.03.1 "Cortina" (3 December 2026)
 

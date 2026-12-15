@@ -926,14 +926,15 @@ int run(std::vector<std::wstring> files) {
                 bool ok = false;
                 size_t used = 4;
                 if (g.found && op == L"del") ok = pageobj::deleteGroup(doc, p, g.objects);
+                const bool complete = i + (op == L"move" ? 5 : op == L"scale" ? 4 : 3) < files.size();   // (a number left out is not 0)
                 if (op == L"move") {
                     used = 6;
-                    if (g.found) ok = pageobj::transformGroup(doc, p, g.objects, g.left, g.bottom, g.right, g.top, g.left + num(i + 4), g.bottom + num(i + 5), g.right + num(i + 4), g.top + num(i + 5));
+                    if (g.found && complete) ok = pageobj::transformGroup(doc, p, g.objects, g.left, g.bottom, g.right, g.top, g.left + num(i + 4), g.bottom + num(i + 5), g.right + num(i + 4), g.top + num(i + 5));
                 }
                 if (op == L"scale") {
                     used = 5;
                     const double f = num(i + 4);
-                    if (g.found) ok = pageobj::transformGroup(doc, p, g.objects, g.left, g.bottom, g.right, g.top, g.left, g.top - (g.top - g.bottom) * f, g.left + (g.right - g.left) * f, g.top);
+                    if (g.found && complete) ok = pageobj::transformGroup(doc, p, g.objects, g.left, g.bottom, g.right, g.top, g.left, g.top - (g.top - g.bottom) * f, g.left + (g.right - g.left) * f, g.top);
                 }
                 static const char* kinds[] = {"picture", "paragraph", "table", "shape"};
                 line(u8(op) + " " + (ok ? "ok" : "failed") + " " + (g.found ? kinds[static_cast<int>(g.kind)] : "nothing"));

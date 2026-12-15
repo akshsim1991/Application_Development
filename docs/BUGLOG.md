@@ -2099,6 +2099,16 @@ lists 2026.12.31 with the camera permission.
 - **Tests:** the 37 stress files with Type 3 fonts: each rebuilt font draws as before (pages compared at four times the
   size); the rest are kept for the reasons traced (pictures, strokes, clips or colours in letters).
 
+### B-159 The Mac's command line dropped negative numbers - Low (macOS)
+- **Found:** the Mac build check of B-156: `--edit ... move 1 140 260 0 -180` left the picture where it was and said
+  "move ok".
+- **Cause:** the Mac app passes over "-key value" settings that macOS adds or a user gives (-pageColours 1), and it took
+  "-180" for one, dropping it; the edit command then read the missing number as 0.
+- **Fix:** only an argument starting with a dash and a letter is a setting (macOS/src/main.mm); a move or resize with a
+  number left out is refused (shared/cli.cpp).
+- **Tests:** cli_check: the move down is read as -180 (from the edit's trace) and a move with a number left out fails;
+  the Mac build check runs cli_check with the app.
+
 **Known, not yet fixed:** text with letter or word spacing (Tc, Tw) is written back as pieces, as PDFium cannot write
 the spacing; it looks the same, but copied text can show a stray space inside a word, and spaced text that is also
 clipped becomes a picture of itself when written. One stress file (S2.pdf, pictures shown only in some layers) differs

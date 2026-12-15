@@ -787,6 +787,8 @@ PY
 FEATHER_TRACE_WRITE=1 "$prog" --edit "$W/inl.pdf" "$W/inlm.pdf" move 1 140 260 0 -180 </dev/null >/dev/null 2>"$W/inlm.trace"
 run --edit "$W/inl.pdf" "$W/inlp.pdf" para 1 100 155 append "and more words"
 run --export png "$W/inl.pdf" "$W/inl.png" 72; run --export png "$W/inlm.pdf" "$W/inlm.png" 72; run --export png "$W/inlp.pdf" "$W/inlp.png" 72
+run --edit "$W/inl.pdf" "$W/inlx.pdf" move 1 140 260 0
+check "a move with a number left out is refused (not a move of 0); a move down (-180) is read as a number" "grep -q 'move failed' '$W/inlx.pdf.txt' && grep -q 'moved by 1 0 0 1 0 -180' '$W/inlm.trace'"
 check "a picture on the page moved, and a paragraph edited" "grep -q 'move ok picture' '$W/inlm.pdf.txt' && grep -q '^para ok' '$W/inlp.pdf.txt'"
 python3 - "$W" > "$W/inl.txt" 2>&1 <<'PY'
 import sys, glob

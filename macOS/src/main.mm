@@ -7,6 +7,7 @@
 #import "AppDelegate.h"
 #import "Settings.h"
 #import "Render.h"
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -63,8 +64,9 @@ int main(int argc, const char* argv[]) {
         std::vector<std::string> plain;
         for (size_t i = 0; i < args.size(); ++i) {
             if (args[i].rfind("-psn_", 0) == 0) continue;
-            // "-key value": a setting for this run (macOS reads it into the user defaults), e.g. -pageColours 1
-            if (args[i].size() > 1 && args[i][0] == '-' && args[i][1] != '-') { ++i; continue; }
+            // "-key value": a setting for this run (macOS reads it into the user defaults), e.g. -pageColours 1. A key
+            // starts with a letter: "-180" or "-.5" is a number (a move down or left in --edit), kept.
+            if (args[i].size() > 1 && args[i][0] == '-' && std::isalpha(static_cast<unsigned char>(args[i][1]))) { ++i; continue; }
             plain.push_back(args[i]);
         }
 

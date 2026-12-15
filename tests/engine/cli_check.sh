@@ -784,7 +784,7 @@ pg.obj.Contents = pdf.make_stream('\n'.join(c).encode())
 pg.obj.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica)))
 pdf.save(sys.argv[1])
 PY
-run --edit "$W/inl.pdf" "$W/inlm.pdf" move 1 140 260 0 -180
+FEATHER_TRACE_WRITE=1 "$prog" --edit "$W/inl.pdf" "$W/inlm.pdf" move 1 140 260 0 -180 </dev/null >/dev/null 2>"$W/inlm.trace"
 run --edit "$W/inl.pdf" "$W/inlp.pdf" para 1 100 155 append "and more words"
 run --export png "$W/inl.pdf" "$W/inl.png" 72; run --export png "$W/inlm.pdf" "$W/inlm.png" 72; run --export png "$W/inlp.pdf" "$W/inlp.png" 72
 check "a picture on the page moved, and a paragraph edited" "grep -q 'move ok picture' '$W/inlm.pdf.txt' && grep -q '^para ok' '$W/inlp.pdf.txt'"
@@ -800,12 +800,14 @@ icons = lambda x: x[H - 800:H - 440, 30:560]   # the icons' rows
 photo = lambda x, y0: x[H - y0 - 115:H - y0 - 5, 65:215]
 print('icons', np.abs(icons(a) - icons(m)).max() < 40, np.abs(icons(a) - icons(p)).max() < 40)
 print('photo', np.abs(photo(a, 200) - photo(m, 20)).mean() < 3, (np.abs(photo(m, 200) - 255).max(-1) < 20).mean() > 0.95)
+print('photo numbers', np.abs(photo(a, 200) - photo(m, 20)).mean(), (np.abs(photo(m, 200) - 255).max(-1) < 20).mean(), a.shape, m.shape)
 mask = lambda x: x[H - 248:H - 222, 302:418]
 blue = lambda x: ((x[..., 2] > 200) & (x[..., 0] < 60)).sum()
 print('mask', abs(blue(mask(a)) - blue(mask(m))) <= 0.05 * blue(mask(a)), abs(blue(mask(a)) - blue(mask(p))) <= 0.05 * blue(mask(a)), blue(mask(a)) > 1000)
 PY
 check "the 600 icons are all kept, as they were" "grep -q 'icons True True' '$W/inl.txt'"
 check "the photo moved whole, nothing left where it was" "grep -q 'photo True True' '$W/inl.txt'"
+grep -q 'photo True True' "$W/inl.txt" || { cat "$W/inl.txt" "$W/inlm.trace"; python3 -c "import sys,pikepdf;p=pikepdf.open(sys.argv[1]).pages[0];print({k:(v.get('/Width'),v.get('/Height'),v.get('/Filter'),v.get('/ColorSpace')) for k,v in p.images.items()});print(p.Contents.read_bytes()[-600:] if not isinstance(p.Contents,pikepdf.Array) else '')" "$W/inlm.pdf"; }
 check "the stencil mask is kept, in its blue" "grep -q 'mask True True True' '$W/inl.txt'"
 
 echo "== a question paper printed from Word (fonts named CIDFont+F1, a ruled table with justified cells and m³)"

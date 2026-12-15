@@ -2113,3 +2113,10 @@ lists 2026.12.31 with the camera permission.
 the spacing; it looks the same, but copied text can show a stray space inside a word, and spaced text that is also
 clipped becomes a picture of itself when written. One stress file (S2.pdf, pictures shown only in some layers) differs
 by a thin strip after an edit.
+
+**Published:** 2026.12.15 "Cortina" for Windows, macOS and Android (15 December), with B-150 to B-159: Chrome-printed
+PDFs editable (their Type 3 letters rebuilt as fonts), moves that keep their clip and their shadow, inline pictures
+kept, edited paragraphs at their place, tables keeping their words, and the Mac command line keeping negative numbers.
+The golden check, cli_check and the real-world check passed on Linux; the Mac build check (cli_check with the app,
+after B-159), the Android build and the Windows UI check passed in CI. Every download matches latest.json. The iPhone
+build waits for a Mac runner (GitHub had none for several tries); the iPhone app stays at 2026.12.03.1 until it is built.

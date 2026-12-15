@@ -1,7 +1,8 @@
 # Writes a page as Chrome (Skia) prints one when it cannot embed a font: every letter in a Type 3 font whose glyphs are
 # filled outlines (d1), glyph space upside down, the page drawn in CSS pixels under a flipped scale, everything clipped to
 # the page's margins, and the same font in several subsets that share one name. On it: a heading, a paragraph, a line in
-# the second subset of the paragraph's font, a picture, and a table with a coloured header row and a shaded last row.
+# the second subset of the paragraph's font, a picture, a table with a coloured header row and a shaded last row, and a
+# callout with a box shadow (a soft mask) under the table.
 # The letters are the outlines of Bitstream Vera (shipped with reportlab).
 # Usage: type3_page.py OUT.pdf          Needs reportlab, fontTools and pikepdf.
 import os, sys, zlib
@@ -97,6 +98,11 @@ def main(out):
           ink + ' rg', bold.show('Header', 13, 76, 654), body.show('Information about the packet, including its', 13, 176, 654),
           body.show('destination address.', 13, 176, 671),
           bold.show('Payload', 13, 76, 706), body.show('The actual data being carried.', 13, 176, 706)]
+    # a callout under the table with a box shadow, as Skia draws one: outside the box (an even-odd clip), black at 40%
+    # through a soft mask that is the shadow's blurred shape
+    c += ['q', '0 0 794 1123 re 68 760 658 40 re W* n', '0 0 0 rg /GS1 gs', '58 752 678 62 re f', 'Q',
+          '1 1 1 rg 68 760 658 40 re f', '.0863 .6392 .2902 rg 68 760 4 40 re f',
+          ink + ' rg', body.show('Tip: shadows move with their box.', 13, 84, 785)]
     c.append('Q')
     pdf = pikepdf.new()
     pdf.add_blank_page(page_size=(595.2, 841.92))
@@ -104,9 +110,15 @@ def main(out):
     picture = pdf.make_stream(zlib.compress(bytes([30, 120, 200]) * (60 * 40)), Type=pikepdf.Name.XObject, Subtype=pikepdf.Name.Image,
                               Width=60, Height=40, ColorSpace=pikepdf.Name.DeviceRGB, BitsPerComponent=8, Filter=pikepdf.Name.FlateDecode)
     page.obj.Contents = pdf.make_stream(zlib.compress('\n'.join(c).encode()), Filter=pikepdf.Name.FlateDecode)
+    # the shadow's shape: white where it is dark, softened at its edges, a little below the box
+    shape = pdf.make_stream(b'.35 g 61 757 672 52 re f .7 g 64 760 666 46 re f 1 g 67 763 660 40 re f', Type=pikepdf.Name.XObject,
+                            Subtype=pikepdf.Name.Form, BBox=[0, 0, 794, 1123],
+                            Group=pikepdf.Dictionary(S=pikepdf.Name.Transparency, CS=pikepdf.Name.DeviceGray))
+    shadow = pikepdf.Dictionary(Type=pikepdf.Name.ExtGState, ca=0.4,
+                                SMask=pikepdf.Dictionary(Type=pikepdf.Name.Mask, S=pikepdf.Name.Luminosity, G=shape))
     page.obj.Resources = pikepdf.Dictionary(
         Font=pikepdf.Dictionary(F1=bold.build(pdf), F2=body.build(pdf), F3=other.build(pdf)),
-        XObject=pikepdf.Dictionary(X1=picture))
+        XObject=pikepdf.Dictionary(X1=picture), ExtGState=pikepdf.Dictionary(GS1=shadow))
     pdf.docinfo['/Creator'] = 'Chromium'
     pdf.docinfo['/Producer'] = 'Skia/PDF (as tests/engine/type3_page.py writes it)'
     pdf.save(out)

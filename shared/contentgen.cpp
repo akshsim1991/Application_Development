@@ -524,6 +524,162 @@ void findUnwritable(Document& d, FPDF_PAGE pg, int index, double scale, const st
     findUnwritable(d, pg, index, scale, all, std::vector<FPDF_PAGEOBJECT>(mid, group.end()), out, budget);
 }
 
+// PDFium leaves out pictures held in the content itself (inline images: BI ... ID ... EI) when it writes a page: a page of
+// icons or a fax page lost them all, and every change to it was undone. The page's pictures that a written copy of it
+// does not have are set again as ordinary pictures, in the same place and depth: the same pixels where they can be
+// taken as they are (grey or colour), else a picture of how they are drawn (a stencil mask in its fill colour; its box
+// is added to `pictured`). The number set again.
+int keepInlineImages(Document& d, FPDF_PAGE page, int index, const Shot& want, std::vector<DevBox>& pictured) {
+    const auto& api = pdfium::api();
+    std::vector<FPDF_PAGEOBJECT> images;
+    for (int i = 0; i < api.FPDFPage_CountObjects(page); ++i) {
+        FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(page, i);
+        if (o && api.FPDFPageObj_GetType(o) == FPDF_PAGEOBJ_IMAGE) images.push_back(o);
+    }
+    if (images.empty() || !api.FPDFPage_GenerateContent(page)) return 0;
+    std::vector<FS_MATRIX> written;
+    FPDF_DOCUMENT tmp = api.FPDF_CreateNewDocument();
+    if (!tmp) return 0;
+    bool read = false;
+    if (api.FPDF_ImportPagesByIndex(tmp, d.handle(), &index, 1, 0))
+        if (FPDF_PAGE tp = api.FPDF_LoadPage(tmp, 0)) {
+            read = true;
+            for (int i = 0; i < api.FPDFPage_CountObjects(tp); ++i) {
+                FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(tp, i);
+                FS_MATRIX m;
+                if (o && api.FPDFPageObj_GetType(o) == FPDF_PAGEOBJ_IMAGE && api.FPDFPageObj_GetMatrix(o, &m)) written.push_back(m);
+            }
+            api.FPDF_ClosePage(tp);
+        }
+    api.FPDF_CloseDocument(tmp);
+    if (!read || written.size() >= images.size()) return 0;
+    auto nearly = [](float a, float b, double tol) { return std::fabs(a - b) <= tol * (1 + std::fabs(a)); };
+    std::vector<char> used(written.size(), 0);
+    std::vector<FPDF_PAGEOBJECT> lost;
+    for (FPDF_PAGEOBJECT o : images) {
+        FS_MATRIX m;
+        if (!api.FPDFPageObj_GetMatrix(o, &m)) continue;
+        bool found = false;
+        for (size_t k = 0; k < written.size() && !found; ++k) {
+            const FS_MATRIX& w = written[k];
+            if (!used[k] && nearly(m.a, w.a, 1e-3) && nearly(m.b, w.b, 1e-3) && nearly(m.c, w.c, 1e-3) && nearly(m.d, w.d, 1e-3) &&
+                nearly(m.e, w.e, 1e-4) && nearly(m.f, w.f, 1e-4))
+                used[k] = 1, found = true;
+        }
+        if (!found) lost.push_back(o);
+    }
+    int count = 0;
+    for (FPDF_PAGEOBJECT o : lost) {
+        int at = -1;
+        for (int i = 0; i < api.FPDFPage_CountObjects(page); ++i) if (api.FPDFPage_GetObject(page, i) == o) { at = i; break; }
+        if (at < 0) continue;
+        bool done = false;
+        FPDF_IMAGEOBJ_METADATA md{};
+        FS_MATRIX m;
+        if (api.FPDFImageObj_GetImageMetadata(o, page, &md) && api.FPDFPageObj_GetMatrix(o, &m) &&
+            (md.colorspace == FPDF_COLORSPACE_DEVICEGRAY || md.colorspace == FPDF_COLORSPACE_DEVICERGB))
+            if (FPDF_BITMAP bmp = api.FPDFImageObj_GetBitmap(o)) {
+                FPDF_PAGEOBJECT img = api.FPDFPageObj_NewImageObj(d.handle());
+                if (img && api.FPDFImageObj_SetBitmap(nullptr, 0, img, bmp) && api.FPDFPageObj_SetMatrix(img, &m) &&
+                    api.FPDFPage_InsertObjectAtIndex(page, img, static_cast<size_t>(at))) {
+                    if (api.FPDFPage_RemoveObject(page, o)) api.FPDFPageObj_Destroy(o);
+                    done = true;
+                } else if (img) {
+                    api.FPDFPageObj_Destroy(img);
+                }
+                api.FPDFBitmap_Destroy(bmp);
+            }
+        if (!done && (done = asPicture(d.handle(), page, at))) {
+            float l, b, r, t;   // the picture's box: it reaches a little past the object's, softened at its edges
+            if (api.FPDFPageObj_GetBounds(api.FPDFPage_GetObject(page, at), &l, &b, &r, &t)) pictured.push_back(deviceBox(page, want, l, b, r, t));
+        }
+        count += done;
+    }
+    if (std::getenv("FEATHER_TRACE_WRITE")) std::fprintf(stderr, "contentgen: %zu of %zu pictures would be left out (inline); %d set again\n", lost.size(), images.size(), count);
+    return count;
+}
+
+// ---- moving objects so that what is seen of them moves ----
+
+struct Aff { double a, b, c, d, e, f; };   // x' = a x + c y + e, y' = b x + d y + f
+
+Aff then(const Aff& A, const Aff& B) {   // A, then B
+    return {A.a * B.a + A.b * B.c, A.a * B.b + A.b * B.d, A.c * B.a + A.d * B.c, A.c * B.b + A.d * B.d,
+            A.e * B.a + A.f * B.c + B.e, A.e * B.b + A.f * B.d + B.f};
+}
+
+Aff inverse(const Aff& A) {
+    const double det = A.a * A.d - A.b * A.c;
+    const double a = A.d / det, b = -A.b / det, c = -A.c / det, d = A.a / det;
+    return {a, b, c, d, -(A.e * a + A.f * c), -(A.e * b + A.f * d)};
+}
+
+// The page drawn at `scale` with each point p of page space drawn where m(p) would be: content moved by m drawn through
+// the inverse of m appears where it was before the move.
+Shot drawMapped(FPDF_PAGE pg, double scale, const Aff& m) {
+    const auto& api = pdfium::api();
+    Shot s;
+    const double W = api.FPDF_GetPageWidthF(pg), H = api.FPDF_GetPageHeightF(pg);
+    s.w = std::max(1, static_cast<int>(std::lround(W * scale)));
+    s.h = std::max(1, static_cast<int>(std::lround(H * scale)));
+    // PDFium draws page space through the page's display matrix D (a pixel per point, the page's turn and crop box
+    // included) and then the matrix it is given. D is measured from three points, finely.
+    constexpr int k = 1000;
+    int x0, y0, x1, y1, x2, y2;
+    const int dw = static_cast<int>(std::lround(W * k)), dh = static_cast<int>(std::lround(H * k));
+    api.FPDF_PageToDevice(pg, 0, 0, dw, dh, 0, 0, 0, &x0, &y0);
+    api.FPDF_PageToDevice(pg, 0, 0, dw, dh, 0, 1000, 0, &x1, &y1);
+    api.FPDF_PageToDevice(pg, 0, 0, dw, dh, 0, 0, 1000, &x2, &y2);
+    const Aff D{(x1 - x0) / (1000.0 * k), (y1 - y0) / (1000.0 * k), (x2 - x0) / (1000.0 * k), (y2 - y0) / (1000.0 * k),
+                x0 / static_cast<double>(k), y0 / static_cast<double>(k)};
+    if (std::fabs(D.a * D.d - D.b * D.c) < 1e-9) { s.w = s.h = 0; return s; }
+    const Aff U = then(then(then(inverse(D), m), D), Aff{scale, 0, 0, scale, 0, 0});
+    FPDF_BITMAP bmp = api.FPDFBitmap_CreateEx(s.w, s.h, FPDFBitmap_BGRA, nullptr, 0);
+    if (!bmp) { s.w = s.h = 0; return s; }
+    api.FPDFBitmap_FillRect(bmp, 0, 0, s.w, s.h, 0xFFFFFFFF);
+    const FS_MATRIX fm{static_cast<float>(U.a), static_cast<float>(U.b), static_cast<float>(U.c), static_cast<float>(U.d),
+                       static_cast<float>(U.e), static_cast<float>(U.f)};
+    const FS_RECTF clip{0, 0, static_cast<float>(s.w), static_cast<float>(s.h)};
+    api.FPDF_RenderPageBitmapWithMatrix(bmp, pg, &fm, &clip, 0);
+    const auto* buf = static_cast<const uint8_t*>(api.FPDFBitmap_GetBuffer(bmp));
+    const int stride = api.FPDFBitmap_GetStride(bmp);
+    s.px.resize(static_cast<size_t>(s.w) * s.h * 4);
+    for (int y = 0; y < s.h; ++y) std::memcpy(&s.px[static_cast<size_t>(y) * s.w * 4], buf + static_cast<size_t>(y) * stride, static_cast<size_t>(s.w) * 4);
+    api.FPDFBitmap_Destroy(bmp);
+    return s;
+}
+
+void moveEach(const std::vector<FPDF_PAGEOBJECT>& set, const Aff& m) {
+    for (auto o : set) move(o, m.a, m.b, m.c, m.d, m.e, m.f);
+}
+
+// Moves the objects of `set` by m and tells whether what is seen of them moved with them (drawn alone, before and
+// after). Unless they did and `keep` is set, they are moved back.
+bool follows(FPDF_PAGE pg, double scale, const std::vector<FPDF_PAGEOBJECT>& all, const std::vector<FPDF_PAGEOBJECT>& set, const Aff& m, bool keep) {
+    activate(all, &set);
+    const Shot before = drawMapped(pg, scale, Aff{1, 0, 0, 1, 0, 0});
+    moveEach(set, m);
+    const Shot after = drawMapped(pg, scale, inverse(m));
+    activate(all, nullptr);
+    int count = -1;
+    if (before.w > 0 && after.w > 0) differences(before, after, count, 4);
+    const bool ok = count >= 0 && count <= 4;
+    if (!ok || !keep) moveEach(set, inverse(m));
+    return ok;
+}
+
+// The objects of `set` whose look does not follow a move by m: halves are tried until each is found alone.
+void findStuck(FPDF_PAGE pg, double scale, const std::vector<FPDF_PAGEOBJECT>& all, const std::vector<FPDF_PAGEOBJECT>& set,
+               const Aff& m, std::vector<FPDF_PAGEOBJECT>& out, int& budget) {
+    if (set.empty() || budget <= 0) return;
+    --budget;
+    if (follows(pg, scale, all, set, m, false)) return;
+    if (set.size() == 1) { out.push_back(set[0]); return; }
+    const auto mid = set.begin() + static_cast<std::ptrdiff_t>(set.size() / 2);
+    findStuck(pg, scale, all, std::vector<FPDF_PAGEOBJECT>(set.begin(), mid), m, out, budget);
+    findStuck(pg, scale, all, std::vector<FPDF_PAGEOBJECT>(mid, set.end()), m, out, budget);
+}
+
 } // namespace
 
 void move(FPDF_PAGEOBJECT o, double a, double b, double c, double d, double e, double f) {
@@ -532,6 +688,36 @@ void move(FPDF_PAGEOBJECT o, double a, double b, double c, double d, double e, d
     api.FPDFPageObj_Transform(o, a, b, c, d, e, f);
     if (FPDF_CLIPPATH cp = api.FPDFPageObj_GetClipPath(o); cp && api.FPDFClipPath_CountPaths(cp) > 0)
         api.FPDFPageObj_TransformClipPath(o, a, b, c, d, e, f);
+}
+
+void moveAll(FPDF_DOCUMENT doc, FPDF_PAGE page, std::vector<FPDF_PAGEOBJECT>& objs, double a, double b, double c, double d, double e, double f) {
+    const auto& api = pdfium::api();
+    objs.erase(std::remove(objs.begin(), objs.end(), nullptr), objs.end());
+    if (objs.empty()) return;
+    const Aff m{a, b, c, d, e, f};
+    if (!page || std::fabs(a * d - b * c) < 1e-9 || (a == 1 && b == 0 && c == 0 && d == 1 && e == 0 && f == 0)) {
+        moveEach(objs, m);
+        return;
+    }
+    std::vector<FPDF_PAGEOBJECT> all;
+    for (int i = 0; i < api.FPDFPage_CountObjects(page); ++i) if (FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(page, i)) all.push_back(o);
+    // a point a pixel: what does not follow (a shadow's soft mask) is a large area
+    const double side = std::max(api.FPDF_GetPageWidthF(page), api.FPDF_GetPageHeightF(page));
+    const double scale = side > 2000 ? 2000 / side : 1.0;
+    if (follows(page, scale, all, objs, m, true)) return;   // moved, and what is seen of them with them
+    std::vector<FPDF_PAGEOBJECT> stuck;
+    int budget = 64;
+    findStuck(page, scale, all, objs, m, stuck, budget);
+    const bool trace = std::getenv("FEATHER_TRACE_WRITE") != nullptr;
+    for (FPDF_PAGEOBJECT o : stuck) {
+        int index = -1;
+        for (int i = 0; i < api.FPDFPage_CountObjects(page); ++i) if (api.FPDFPage_GetObject(page, i) == o) { index = i; break; }
+        // the picture takes the object's place in the page; it moves as a picture does, exactly
+        const bool pictured = index >= 0 && asPicture(doc, page, index);
+        if (trace) std::fprintf(stderr, "contentgen: object %d does not move with its look: %s\n", index, pictured ? "pictured first" : "moved as it is");
+        if (pictured) std::replace(objs.begin(), objs.end(), o, api.FPDFPage_GetObject(page, index));
+    }
+    moveEach(objs, m);
 }
 
 bool drawnAsPicture(FPDF_PAGEOBJECT o) {
@@ -558,6 +744,7 @@ bool generate(Document& d, FPDF_PAGE page) {
     const double scale = checkScale(page);
     const Shot want = draw(page, scale);   // the page as it should be: its objects as held in memory
     std::vector<DevBox> pictured;          // where objects PDFium cannot write were made pictures of themselves
+    keepInlineImages(d, page, index, want, pictured);   // (after the drawing above: one set again wrongly shows as a difference)
     for (int round = 0; round < 2; ++round) {
         if (!api.FPDFPage_GenerateContent(page)) return false;
         int count = 0;

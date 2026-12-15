@@ -2896,7 +2896,9 @@ bool replaceParagraph(Document& d, const ParagraphHit& hit, const std::wstring& 
     }
 
     if (shift > 0) {
-        for (int i : below) if (FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(pg, i)) contentgen::move(o, 1, 0, 0, 1, 0, -shift);
+        std::vector<FPDF_PAGEOBJECT> objs;
+        for (int i : below) objs.push_back(api.FPDFPage_GetObject(pg, i));
+        contentgen::moveAll(d.handle(), pg, objs, 1, 0, 0, 1, 0, -shift);   // (pictures take their objects' places: `below` stays valid)
         for (int i : belowAnnots) {
             FPDF_ANNOTATION a = api.FPDFPage_GetAnnot(pg, i);
             if (!a) continue;
@@ -2917,6 +2919,7 @@ bool replaceParagraph(Document& d, const ParagraphHit& hit, const std::wstring& 
     }
     // Over a scan: a patch of the picture's background hides the old words, under the new text. Where the new text needs
     // more room than the old words had, the picture there must be background too (nothing below can move in a picture).
+    bool patched = false;   // a patch of the scan's background hides the old words (added at the end of the page)
     if (hit.overScan) {
         double widest = 0;
         for (const Out& ln : lines) widest = std::max(widest, ln.indent + widthOfRuns(ln.runs));
@@ -2948,6 +2951,7 @@ bool replaceParagraph(Document& d, const ParagraphHit& hit, const std::wstring& 
         FPDF_PAGEOBJECT patch = backgroundPatch(d, pg, L, B, R, T, hit.scanBg);
         if (!patch) return fail(nullptr);
         api.FPDFPage_InsertObject(pg, patch);
+        patched = true;
     }
     // An equation's line: where it starts, and its fraction's bar and other side set to the new width
     double eqAlong = -1;
@@ -2981,17 +2985,31 @@ bool replaceParagraph(Document& d, const ParagraphHit& hit, const std::wstring& 
         }
         eqAlong = start - hit.originX;
     }
-    // remove the old lines (last object first so the indices stay valid), then set the new ones
+    // remove the old lines (last object first so the indices stay valid), then set the new ones where they were drawn:
+    // after the object that came just before the paragraph. Added at the end of the page, the paragraph was drawn over
+    // whatever came after it (a highlight, a box drawn over it) and was read last when the page's text was copied.
+    // (On a scanned page the new words go over the patch that hides the old ones, which is added at the end.)
     std::vector<int> idx = hit.objects;
     std::sort(idx.begin(), idx.end(), std::greater<int>());
+    FPDF_PAGEOBJECT before = nullptr;
+    const bool atStart = !idx.empty() && idx.back() == 0;
+    if (!idx.empty() && idx.back() > 0) before = api.FPDFPage_GetObject(pg, idx.back() - 1);
     for (int i : idx) {
         FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(pg, i);
         if (o && api.FPDFPage_RemoveObject(pg, o)) api.FPDFPageObj_Destroy(o);
     }
+    int at = -1;   // where the next new object goes (-1: at the end)
+    if (!patched && atStart) at = 0;
+    else if (!patched && before)
+        for (int i = 0; i < api.FPDFPage_CountObjects(pg); ++i) if (api.FPDFPage_GetObject(pg, i) == before) { at = i + 1; break; }
     bool any = false;
     auto put = [&](const Setter& s, const std::wstring& t, double along, int row) {
         const double ex = hit.originX + along * ux - row * step * vx, ey = hit.baseline + along * uy - row * step * vy;
-        for (FPDF_PAGEOBJECT o : s.makeAll(t, ex, ey)) { api.FPDFPage_InsertObject(pg, o); any = true; }
+        for (FPDF_PAGEOBJECT o : s.makeAll(t, ex, ey)) {
+            if (at >= 0 && api.FPDFPage_InsertObjectAtIndex(pg, o, static_cast<size_t>(at))) ++at;
+            else api.FPDFPage_InsertObject(pg, o);
+            any = true;
+        }
     };
     if (!markerWord.empty()) {   // the item's number, where it was
         bool ok = true;
@@ -3322,10 +3340,9 @@ bool transformGroup(Document& d, int page, const std::vector<int>& objects, doub
     d.beginChange(L"Move or resize");
     pg = d.page(page);
     const double e = tl - fl * sx, f = tb - fb * sy;
-    for (int i : objects) {
-        FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(pg, i);
-        if (o) contentgen::move(o, sx, 0, 0, sy, e, f);
-    }
+    std::vector<FPDF_PAGEOBJECT> objs;
+    for (int i : objects) objs.push_back(api.FPDFPage_GetObject(pg, i));
+    contentgen::moveAll(d.handle(), pg, objs, sx, 0, 0, sy, e, f);
     if (!contentgen::generate(d, pg)) { d.rollbackChange(); d.resetText(page); return false; }
     d.resetText(page);
     return true;

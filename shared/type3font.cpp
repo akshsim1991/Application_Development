@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <set>
@@ -22,6 +23,10 @@
 
 namespace type3font {
 namespace {
+
+// FEATHER_TRACE_T3=1: why each Type 3 font was or was not rebuilt (to standard error)
+bool traced() { static const bool on = std::getenv("FEATHER_TRACE_T3") != nullptr; return on; }
+void trace(int font, const std::string& what) { if (traced()) std::fprintf(stderr, "type3 %d: %s\n", font, what.c_str()); }
 
 // ---- reading PDF objects ----
 
@@ -372,7 +377,8 @@ struct Glyph {
 
 // The outlines of a letter drawn by `content`, through the font matrix `fm`. False when the drawing is not just filled
 // outlines (see the top of this file).
-bool interpret(const std::string& content, const double fm[6], Glyph& g) {
+bool interpret(const std::string& content, const double fm[6], Glyph& g, std::string& why) {
+    auto bad = [&](const std::string& w) { why = w; return false; };
     Lexer lx(content.data(), content.data() + content.size());
     std::vector<double> nums;
     int others = 0;   // operands that are not numbers
@@ -399,40 +405,40 @@ bool interpret(const std::string& content, const double fm[6], Glyph& g) {
     };
     while (!lx.atEnd()) {
         Obj t;
-        if (!lx.parse(t, false)) return false;
+        if (!lx.parse(t, false)) return bad("unreadable");
         if (t.type == Obj::Num) { nums.push_back(t.num); continue; }
         if (t.type != Obj::Op) { ++others; continue; }
         const std::string& op = t.s;
         auto n = [&](size_t k) { return nums.size() == k && others == 0; };
         if (op == "d0") {
-            if (!n(2)) return false;
+            if (!n(2)) return bad("d0 operands");
             g.width = nums[0];
             coloured = true;
         } else if (op == "d1") {
-            if (!n(6)) return false;
+            if (!n(6)) return bad("d1 operands");
             g.width = nums[0];
         } else if (op == "q") {
             saved.push_back(m);
         } else if (op == "Q") {
-            if (saved.empty()) return false;
+            if (saved.empty()) return bad("Q without q");
             m = saved.back();
             saved.pop_back();
         } else if (op == "cm") {
-            if (!n(6)) return false;
+            if (!n(6)) return bad("cm operands");
             const double* a = nums.data();
             const std::array<double, 6> r{a[0] * m[0] + a[1] * m[2], a[0] * m[1] + a[1] * m[3], a[2] * m[0] + a[3] * m[2],
                                           a[2] * m[1] + a[3] * m[3], a[4] * m[0] + a[5] * m[2] + m[4], a[4] * m[1] + a[5] * m[3] + m[5]};
             m = r;
         } else if (op == "m") {
-            if (!n(2)) return false;
+            if (!n(2)) return bad("m operands");
             moveTo(nums[0], nums[1]);
         } else if (op == "l") {
-            if (!n(2) || !ensureOpen()) return false;
+            if (!n(2) || !ensureOpen()) return bad("l");
             path.push_back({'L', {T(nums[0], nums[1]), {}, {}}});
             cur = Pt{nums[0], nums[1]};
         } else if (op == "c" || op == "v" || op == "y") {
             const bool full = op == "c";
-            if (!n(full ? 6 : 4) || !ensureOpen()) return false;
+            if (!n(full ? 6 : 4) || !ensureOpen()) return bad(op);
             Pt c1, c2, e;
             if (full) { c1 = {nums[0], nums[1]}; c2 = {nums[2], nums[3]}; e = {nums[4], nums[5]}; }
             else if (op == "v") { c1 = cur; c2 = {nums[0], nums[1]}; e = {nums[2], nums[3]}; }
@@ -442,7 +448,7 @@ bool interpret(const std::string& content, const double fm[6], Glyph& g) {
         } else if (op == "h") {
             if (haveCur) { closed = true; cur = start; }
         } else if (op == "re") {
-            if (!n(4)) return false;
+            if (!n(4)) return bad("re operands");
             const double x = nums[0], y = nums[1], w = nums[2], h = nums[3];
             moveTo(x, y);
             path.push_back({'L', {T(x + w, y), {}, {}}});
@@ -462,14 +468,14 @@ bool interpret(const std::string& content, const double fm[6], Glyph& g) {
             // (line styles only matter to strokes; marked content draws nothing)
         } else if (op == "g" || op == "G" || op == "rg" || op == "RG" || op == "k" || op == "K" || op == "cs" || op == "CS" ||
                    op == "sc" || op == "scn" || op == "SC" || op == "SCN") {
-            if (coloured) return false;   // a letter with colours of its own
+            if (coloured) return bad("colour in a d0 glyph: " + op);   // a letter with colours of its own
         } else {
-            return false;   // strokes, even-odd fills, clips, pictures, text, shadings, states
+            return bad("operator " + op);   // strokes, even-odd fills, clips, pictures, text, shadings, states
         }
         nums.clear();
         others = 0;
     }
-    if (fills > 1) return false;
+    if (fills > 1) return bad(std::to_string(fills) + " fills");
     g.width = g.width * fm[0] * 1000;
     return true;
 }
@@ -630,31 +636,32 @@ struct Rebuilt { std::string font, descriptor, file; };
 
 // One Type 3 font (object `num`) rebuilt; its new descriptor and font program get the numbers `descNum` and `fileNum`.
 bool rebuild(const Pdf& pdf, int num, const Obj& font, int descNum, int fileNum, Rebuilt& out) {
+    auto no = [&](const std::string& w) { trace(num, w); return false; };
     const Obj fmo = pdf.resolve(font.get("FontMatrix"));
-    if (fmo.type != Obj::Arr || fmo.items.size() != 6) return false;
+    if (fmo.type != Obj::Arr || fmo.items.size() != 6) return no("FontMatrix");
     double fm[6];
     for (int i = 0; i < 6; ++i) {
         const Obj v = pdf.resolve(&fmo.items[static_cast<size_t>(i)]);
-        if (v.type != Obj::Num) return false;
+        if (v.type != Obj::Num) return no("FontMatrix");
         fm[i] = v.num;
     }
     // the advance must run along the baseline, forwards: a Type 1 font has no other
-    if (fm[0] <= 0 || std::fabs(fm[1]) > 1e-9 || std::fabs(fm[3]) < 1e-12) return false;
+    if (fm[0] <= 0 || std::fabs(fm[1]) > 1e-9 || std::fabs(fm[3]) < 1e-12) return no("FontMatrix " + fmt(fm[0]) + " " + fmt(fm[1]) + " " + fmt(fm[2]) + " " + fmt(fm[3]));
     const Obj* encEntry = font.get("Encoding");
     const Obj enc = pdf.resolve(encEntry);
-    if (enc.type != Obj::Dict || enc.get("BaseEncoding")) return false;
+    if (enc.type != Obj::Dict || enc.get("BaseEncoding")) return no(enc.type != Obj::Dict ? "Encoding not a dictionary" : "BaseEncoding");
     const Obj diffs = pdf.resolve(enc.get("Differences"));
-    if (diffs.type != Obj::Arr) return false;
+    if (diffs.type != Obj::Arr) return no("no Differences");
     std::map<int, std::string> codeName;
     int code = 0;
     for (const Obj& it0 : diffs.items) {
         const Obj it = pdf.resolve(&it0);
         if (it.type == Obj::Num) code = static_cast<int>(it.num);
         else if (it.type == Obj::Name) { if (code >= 0 && code <= 255) codeName[code] = it.s; ++code; }
-        else return false;
+        else return no("Differences entry");
     }
     const Obj procs = pdf.resolve(font.get("CharProcs"));
-    if (procs.type != Obj::Dict) return false;
+    if (procs.type != Obj::Dict) return no("CharProcs");
 
     Program prog;
     std::map<std::string, size_t> glyphOf;   // name -> glyph number
@@ -669,15 +676,24 @@ bool rebuild(const Pdf& pdf, int num, const Obj& font, int descNum, int fileNum,
             prog.codes[it->second - 1].push_back(c);
         }
     }
-    if (prog.glyphNames.empty() || prog.glyphNames.size() > 255) return false;
+    if (prog.glyphNames.empty() || prog.glyphNames.size() > 255) return no(std::to_string(prog.glyphNames.size()) + " glyphs");
 
     double L = 1e9, B = 1e9, R = -1e9, T = -1e9;
-    auto glyphOfProc = [&](const Obj* ref, std::string& cs) {
+    auto glyphOfProc = [&](const Obj* ref, std::string& cs, const std::string& glyphName) {
         Obj dict;
         std::string raw, data;
-        if (!ref || ref->type != Obj::Ref || !pdf.load(ref->ref, dict, &raw) || !decoded(pdf, dict, raw, data)) return false;
+        if (!ref || ref->type != Obj::Ref || !pdf.load(ref->ref, dict, &raw) || !decoded(pdf, dict, raw, data))
+            return no("glyph " + glyphName + ": stream");
         Glyph g;
-        if (!interpret(data, fm, g)) return false;
+        std::string why;
+        if (!interpret(data, fm, g, why)) return no("glyph " + glyphName + ": " + why);
+        // a charstring number holds at most 32767, and it moves from point to point: glyphs drawn in units much larger than
+        // a thousandth of the text size (a font matrix of [1 0 0 1 0 0], say) cannot be written
+        constexpr double kMax = 16000;
+        if (std::fabs(g.width) > kMax) return no("glyph " + glyphName + ": too wide for a charstring");
+        for (const Seg& s : g.segs)
+            for (int k = 0; k < (s.op == 'C' ? 3 : 1); ++k)
+                if (!(std::fabs(s.p[k].x) <= kMax && std::fabs(s.p[k].y) <= kMax)) return no("glyph " + glyphName + ": too large for a charstring");
         for (const Seg& s : g.segs)
             for (int k = 0; k < (s.op == 'C' ? 3 : 1); ++k) {
                 L = std::min(L, s.p[k].x); R = std::max(R, s.p[k].x);
@@ -687,13 +703,13 @@ bool rebuild(const Pdf& pdf, int num, const Obj& font, int descNum, int fileNum,
         return true;
     };
     prog.charstrings.resize(prog.glyphNames.size() + 1);
-    if (const Obj* nd = procs.get(".notdef"); !nd || !glyphOfProc(nd, prog.charstrings[0])) {
+    if (const Obj* nd = procs.get(".notdef"); !nd || !glyphOfProc(nd, prog.charstrings[0], ".notdef")) {
         prog.charstrings[0].clear();
         csNum(prog.charstrings[0], 0);
         prog.charstrings[0] += static_cast<char>(14);
     }
     for (size_t i = 0; i < prog.glyphNames.size(); ++i)
-        if (!glyphOfProc(procs.get(prog.glyphNames[i].c_str()), prog.charstrings[i + 1])) return false;
+        if (!glyphOfProc(procs.get(prog.glyphNames[i].c_str()), prog.charstrings[i + 1], prog.glyphNames[i])) return false;
     if (L > R) { L = B = R = T = 0; }
     prog.bbox[0] = static_cast<long>(std::floor(L)); prog.bbox[1] = static_cast<long>(std::floor(B));
     prog.bbox[2] = static_cast<long>(std::ceil(R)); prog.bbox[3] = static_cast<long>(std::ceil(T));
@@ -701,11 +717,11 @@ bool rebuild(const Pdf& pdf, int num, const Obj& font, int descNum, int fileNum,
     // widths, in 1/1000 of the text size
     const Obj first = pdf.resolve(font.get("FirstChar")), last = pdf.resolve(font.get("LastChar"));
     const Obj widths = pdf.resolve(font.get("Widths"));
-    if (first.type != Obj::Num || last.type != Obj::Num || widths.type != Obj::Arr) return false;
+    if (first.type != Obj::Num || last.type != Obj::Num || widths.type != Obj::Arr) return no("FirstChar/LastChar/Widths");
     std::string w = "[";
     for (size_t i = 0; i < widths.items.size(); ++i) {
         const Obj v = pdf.resolve(&widths.items[i]);
-        if (v.type != Obj::Num) return false;
+        if (v.type != Obj::Num) return no("Widths entry");
         w += (i ? " " : "") + fmt(v.num * fm[0] * 1000);
     }
     w += "]";
@@ -750,6 +766,7 @@ bool rebuild(const Pdf& pdf, int num, const Obj& font, int descNum, int fileNum,
     if (const Obj* tu = font.get("ToUnicode")) f += " /ToUnicode " + write(*tu);
     f += " >>";
     out.font = f;
+    trace(num, "rebuilt as " + prog.name);
     return true;
 }
 

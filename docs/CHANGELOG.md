@@ -2,6 +2,26 @@
 
 Free forever. Windows, macOS, Android, iPhone and iPad. Newest first.
 
+## 2026.12.15 "Cortina" (15 December 2026)
+
+Windows, macOS, Android, iPhone and iPad. Editing fixes found with your study notes printed from Chrome and with a
+stress test of more than 2,000 edits (moving, resizing and deleting pictures, editing paragraphs and tables) on 160
+difficult PDFs. Everything happens on the device.
+
+- Fixed: in PDFs printed from Chrome or Edge, a picture could not be moved and no other edit worked either (the
+  letters are drawn as small pictures there, which could not be written back). They now open as ordinary fonts and
+  look and read as before.
+- Fixed: a moved picture was cut off at the edge of the area its old place was clipped to.
+- Fixed: a box with a shadow (as browsers print cards and callouts) left its shadow behind, or lost it, when it moved
+  or was pushed down by a growing paragraph or table.
+- Fixed: small pictures held in the page itself (icons, bullets, stamps in older or generated PDFs) disappeared from
+  the whole page after any edit on it.
+- Fixed: find and replace in a table could hide the words of the table's other rows; a label at the top of a row moved
+  to the middle when the row grew.
+- Fixed: a paragraph you edited was drawn on top of the page and read last (copying, reading aloud); it now stays in
+  its place, under anything drawn over it.
+- Fixed: text printed a letter at a time left stray spaces behind after an edit.
+
 ## 2026.12.03.1 "Cortina" (3 December 2026)
 
 Android and iPhone/iPad (Windows and macOS stay at 2026.12.03). The desktop apps' newest tools on the phone, from the

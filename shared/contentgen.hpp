@@ -1,6 +1,7 @@
 #pragma once
 // Writing a page's content stream again after its objects were changed, without moving any letter.
 #include "pdfium_api.hpp"
+#include <vector>
 
 class Document;
 
@@ -33,5 +34,11 @@ bool prepare(FPDF_DOCUMENT doc, FPDF_PAGE page, bool plainText = false);
 // moves: FPDFPageObj_Transform leaves the clip where it was, and an object moved out of it was cut off or vanished (pages
 // Chrome writes clip everything to the page's margins; a cropped picture is a picture clipped to the part shown).
 void move(FPDF_PAGEOBJECT o, double a, double b, double c, double d, double e, double f);
+
+// Moves objects of the page (all by the same transform), checked: PDFium moves neither a soft mask set in the graphics
+// state (a browser's box shadow) nor a pattern with the object, so what is seen of it would be cut away or left behind.
+// Drawn alone before and after, objects whose look does not follow are found and set as pictures of themselves where
+// they are (same place and depth), and the pictures are moved instead. `objs` is updated to the pictures.
+void moveAll(FPDF_DOCUMENT doc, FPDF_PAGE page, std::vector<FPDF_PAGEOBJECT>& objs, double a, double b, double c, double d, double e, double f);
 
 } // namespace contentgen

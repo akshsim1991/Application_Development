@@ -90,6 +90,7 @@
     X(FPDF_LoadPage)             \
     X(FPDF_ClosePage)            \
     X(FPDF_RenderPageBitmap)     \
+    X(FPDF_RenderPageBitmapWithMatrix) \
     X(FPDF_PageToDevice)         \
     X(FPDF_DeviceToPage)         \
     X(FPDFBitmap_CreateEx)       \

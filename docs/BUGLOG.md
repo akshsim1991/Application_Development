@@ -2057,3 +2057,49 @@ lists 2026.12.31 with the camera permission.
   top keeps its first line where it was found.
 - **Tests:** cli_check: the label and the first line of the grown cell stay on one baseline. On the notes, a word
   replaced in the "Header" row now keeps it level with "Header" (it sat a line lower).
+
+### B-155 A box's shadow stayed behind when the box moved - Medium (all)
+- **Found:** stress-testing edits on difficult PDFs (pages printed from Chrome with cards and callouts): a box pushed
+  down by a growing paragraph or table, or moved, left a grey band where its shadow had been, or lost the shadow.
+- **Cause:** browsers draw a box's shadow through a soft mask (a picture of the shadow's shape kept in the graphics
+  state). PDFium moves the object but not its soft mask (nor a pattern's cells), so the shadow is cut out at the old
+  place.
+- **Fix:** contentgen::moveAll, used by every move of pictures, paragraphs, tables and what is pushed down below them:
+  the objects are drawn alone before and after the move; if what is seen did not move with them, the ones whose look
+  stays behind are found (halves tried in turn) and become pictures of themselves at the same depth before moving.
+- **Tests:** tests/engine/type3_page.py has a callout with a shadow drawn as Chrome draws one, below the table;
+  cli_check grows the table so the callout is pushed down and compares the shadow, moved, with the original's (mean
+  difference 1.2 levels; 18.9 with the plain move, which left the band behind).
+
+### B-156 Pictures held in the page itself disappeared after an edit - High (all)
+- **Found:** stress test: a page of icons (each a small picture written inside the page's content, an "inline image",
+  as older and generated PDFs do) lost every icon when any edit was made on it.
+- **Cause:** PDFium writes nothing for inline images when it writes a page back.
+- **Fix:** before a page is written, each inline picture it would leave out is set again where it stands as an ordinary
+  picture with the same pixels (grey and colour pictures), or, for the others (stencil masks drawn in a colour, other
+  colour spaces), as a picture of itself; the check after writing allows for its softened edges.
+- **Tests:** cli_check: a page with 600 inline icons, an inline photograph and a stencil mask in blue; the photograph is
+  moved and the text edited; the icons are unchanged, the photograph is whole at its new place and gone from the old,
+  and the mask is still blue. A stress file with inline pictures (perf_images_inline) now moves one in 0.3 s.
+
+### B-157 An edited paragraph was drawn on top of the page and read last - Low (all)
+- **Found:** stress test: after a paragraph was edited, copying the page's text or reading it aloud put the paragraph
+  last, and anything drawn over it (a stamp, a highlight box) would be under it.
+- **Cause:** the paragraph's new lines were added at the end of the page's drawing.
+- **Fix:** they are put where the old paragraph's objects were (a paragraph on a scan, hidden by a patch of the scan's
+  background, still goes on top).
+- **Tests:** cli_check's numbered list: the item number reads with its item's first line again; by hand, an edited
+  heading of the real-world tricky page stays first in reading order.
+
+### B-158 A Type 3 font drawn at the size of the page came out tiny when rebuilt - Low (all)
+- **Found:** stress test, while B-150 was being made: a font whose letters are drawn a thousand times too large and
+  scaled down by the font (FontMatrix 1 0 0 1) gave numbers too large for the rebuilt font's program, which wrapped.
+- **Fix:** shared/type3font.cpp keeps such fonts as Type 3 (letters wider or taller than the font program can hold);
+  FEATHER_TRACE_T3 says why each Type 3 font is or is not rebuilt.
+- **Tests:** the 37 stress files with Type 3 fonts: each rebuilt font draws as before (pages compared at four times the
+  size); the rest are kept for the reasons traced (pictures, strokes, clips or colours in letters).
+
+**Known, not yet fixed:** text with letter or word spacing (Tc, Tw) is written back as pieces, as PDFium cannot write
+the spacing; it looks the same, but copied text can show a stray space inside a word, and spaced text that is also
+clipped becomes a picture of itself when written. One stress file (S2.pdf, pictures shown only in some layers) differs
+by a thin strip after an edit.

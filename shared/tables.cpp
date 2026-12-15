@@ -1909,12 +1909,11 @@ bool write(Document& d, const Table& t0, std::wstring* why, double* grewBy, bool
             if (api().FPDFPageObj_GetBounds(o, &l, &b, &r, &tp) && tp >= oldB - 1.5) touching.push_back(o);
             else { apart.push_back(o); apartTop = std::max(apartTop, static_cast<double>(tp)); }
         }
-        for (FPDF_PAGEOBJECT o : touching) contentgen::move(o, 1, 0, 0, 1, 0, -extra);
+        contentgen::moveAll(d.handle(), pg, touching, 1, 0, 0, 1, 0, -extra);
         const double gapBefore = oldB - apartTop;
         const double shift = apart.empty() ? 0 : gapBefore <= 24 ? extra : std::max(0.0, apartTop - (t.bottom() - 4));
         if (std::getenv("FEATHER_TRACE_TABLE")) std::fprintf(stderr, "table: oldB %.1f newB %.1f extra %.1f touching %zu apart %zu top %.1f shift %.1f\n", oldB, t.bottom(), extra, touching.size(), apart.size(), apartTop, shift);
-        if (shift > 0.01)
-            for (FPDF_PAGEOBJECT o : apart) contentgen::move(o, 1, 0, 0, 1, 0, -shift);
+        if (shift > 0.01) contentgen::moveAll(d.handle(), pg, apart, 1, 0, 0, 1, 0, -shift);
     }
     // (an object several cells share, as Word prints a row's line across its cells, moves once, with its row)
     std::set<int> moved;

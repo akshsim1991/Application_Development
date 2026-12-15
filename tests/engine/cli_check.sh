@@ -461,7 +461,7 @@ PY
 run --paratest "$W/list.pdf" "$W/list_e.pdf" "$W/list.txt" 200 667 append "Draw it neatly."
 check "item 3 alone, both its lines"   "grep -q '^text=Explain proportional-plus-integral (PI) controller with its characteristics and block diagram.$' '$W/list.txt'"
 check "justified, as it is set"        "grep -q 'align=3' '$W/list.txt'"
-check "numbers and the other items kept" "text '$W/list_e.pdf' > '$W/list_e.txt'; grep -qx '3.' '$W/list_e.txt' && grep -q 'Explain proportional-plus-integral' '$W/list_e.txt' && grep -q 'their advantages.' '$W/list_e.txt' && grep -q 'Draw it neatly.' '$W/list_e.txt'"
+check "numbers and the other items kept" "text '$W/list_e.pdf' > '$W/list_e.txt'; grep -qE '^3\.( |$)' '$W/list_e.txt' && grep -q 'Explain proportional-plus-integral' '$W/list_e.txt' && grep -q 'their advantages.' '$W/list_e.txt' && grep -q 'Draw it neatly.' '$W/list_e.txt'"
 
 echo "fonts and comment shapes"
 run --fonts "$W/rich.pdf" "$W/fonts.txt"
@@ -680,14 +680,16 @@ echo "a page printed from a browser in fonts it could not embed (every letter in
 # type3_page.py writes it as Chrome does. PDFium writes no Type 3 text back, so every edit lost the page's words and was
 # undone ("the picture could not be moved"): the fonts are set as ordinary ones (CFF) when the file opens. Moving a picture
 # moved it out of the margins' clip, which stayed behind and cut it off. A word replaced in a table drew the table again
-# over the rows not changed, hiding their words.
+# over the rows not changed, hiding their words. The callout under the table has a box shadow drawn through a soft mask,
+# which PDFium leaves where it was when it moves the box: pushed down by the longer table, the box came out with a grey
+# band where its shadow's mask had been.
 T="$W/t3.pdf"
 python3 "$here/type3_page.py" "$T"
 run --edit "$T" "$W/t3m.pdf" move 1 165 512 330 0
 run --edit "$T" "$W/t3p.pdf" para 1 100 717 append "and a few more words"
 run --edit "$T" "$W/t3g.pdf" find "destination" "destination, which every router on the way reads to choose the next network for it,"
 run --edit "$T" "$W/t3s.pdf" find "Payload" "Payloads"
-run --export png "$W/t3m.pdf" "$W/t3m.png" 50; run --export png "$W/t3g.pdf" "$W/t3g.png" 100
+run --export png "$W/t3m.pdf" "$W/t3m.png" 50; run --export png "$W/t3g.pdf" "$W/t3g.png" 100; run --export png "$T" "$W/t3o.png" 100
 check "a picture moved" "grep -q 'move ok picture' '$W/t3m.pdf.txt'"
 check "a paragraph edited" "grep -q '^para ok' '$W/t3p.pdf.txt'"
 check "a word in a table replaced, its row growing" "grep -q '^find 1' '$W/t3g.pdf.txt' && grep -q '^find 1' '$W/t3s.pdf.txt'"
@@ -738,6 +740,20 @@ def blanks(f):   # spaces left where the old words were (each one read as a line
         walk(page)
     return len(n)
 print('spaces', blanks(f'{w}/t3p.pdf'), blanks(f'{w}/t3g.pdf'))
+def top(f, start):
+    for page in extract_pages(f):
+        stack = [page]
+        while stack:
+            o = stack.pop()
+            if isinstance(o, LTTextLine) and o.get_text().strip().startswith(start): return o.y1
+            if hasattr(o, '__iter__'): stack.extend(o)
+# the callout, shadow and all, where its text went (the best match a few pixels around it), against the page before
+s = 100 / 72
+dy = int(round((top(f'{w}/t3.pdf', 'Tip:') - top(f'{w}/t3g.pdf', 'Tip:')) * s))
+o = np.array(Image.open(sorted(glob.glob(f'{w}/t3o*.png'))[0]).convert('L')).astype(int); gl = g.mean(-1)
+r0, r1, c0, c1 = int(752 * .75 * s) - 3, int(814 * .75 * s) + 3, int(40 * .75 * s), int(750 * .75 * s)
+d = min((np.abs(o[r0:r1, c0:c1] - gl[r0 + k:r1 + k, c0:c1]) for k in range(dy - 4, dy + 5)), key=lambda m: m.mean())
+print('shadow', dy > 5 and d.mean() < 4 and d.mean(1).max() < 50, round(float(d.mean()), 2), int(d.mean(1).max()))
 PY
 check "the text kept (Type 3 letters written back), both subsets of the same font" "grep -q 'moved-text True' '$W/t3.txt' && grep -q 'edited-text True' '$W/t3.txt'"
 check "the picture moved, out past the margin and not cut off there" "grep -q 'picture True margin True gone True' '$W/t3.txt'"
@@ -745,6 +761,52 @@ check "the rows not changed keep their words in sight" "grep -q 'rows True True 
 check "a label at the top of its row stays there as the row grows" "grep -q 'label True' '$W/t3.txt'"
 check "a word replaced without the row growing keeps the table's own lines" "grep -q 'own-lines True' '$W/t3.txt'"
 check "no spaces left behind where words were set again or moved from" "grep -q 'spaces 0 0' '$W/t3.txt'"
+check "a box with a shadow (a soft mask), pushed down by the table, moves with its shadow" "grep -q 'shadow True' '$W/t3.txt'"
+
+echo "== a page of pictures held in its content (inline images: 600 icons, a photo, a stencil mask in blue)"
+# PDFium leaves inline images out when it writes a page: every change to such a page was undone (the check found more
+# lost pictures than it could try), and a few were kept only as pictures of themselves. They are set again as ordinary
+# pictures, the same pixels, before the page is written.
+python3 - "$W/inl.pdf" <<'PY'
+import sys, pikepdf
+c = []
+for i in range(600):   # icons of 4x4 pixels, 8 points apart, each its own colour
+    x, y = 40 + (i % 30) * 17, 780 - (i // 30) * 17
+    px = bytes([(i * 37) % 256, (i * 91) % 256, (i * 53) % 256]) * 16
+    c.append('q 8 0 0 8 %d %d cm BI /W 4 /H 4 /CS /RGB /BPC 8 /F /AHx ID\n%s>\nEI Q' % (x, y, px.hex()))
+photo = b''.join(bytes([200, 40 + 10 * x, 30 + 12 * y]) for y in range(16) for x in range(16))
+c.append('q 160 0 0 120 60 200 cm BI /W 16 /H 16 /CS /RGB /BPC 8 /F /AHx ID\n%s>\nEI Q' % photo.hex())
+c.append('q 0 0 1 rg 120 0 0 30 300 220 cm BI /W 8 /H 2 /IM true /F /AHx ID\nF00FF00F>\nEI Q')
+c.append('BT /F1 14 Tf 60 150 Td (A page of small pictures.) Tj ET')
+pdf = pikepdf.new(); pdf.add_blank_page(page_size=(595, 842))
+pg = pdf.pages[0]
+pg.obj.Contents = pdf.make_stream('\n'.join(c).encode())
+pg.obj.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica)))
+pdf.save(sys.argv[1])
+PY
+run --edit "$W/inl.pdf" "$W/inlm.pdf" move 1 140 260 0 -180
+run --edit "$W/inl.pdf" "$W/inlp.pdf" para 1 100 155 append "and more words"
+run --export png "$W/inl.pdf" "$W/inl.png" 72; run --export png "$W/inlm.pdf" "$W/inlm.png" 72; run --export png "$W/inlp.pdf" "$W/inlp.png" 72
+check "a picture on the page moved, and a paragraph edited" "grep -q 'move ok picture' '$W/inlm.pdf.txt' && grep -q '^para ok' '$W/inlp.pdf.txt'"
+python3 - "$W" > "$W/inl.txt" 2>&1 <<'PY'
+import sys, glob
+import numpy as np
+from PIL import Image
+w = sys.argv[1]
+img = lambda n: np.array(Image.open(sorted(glob.glob(f'{w}/{n}-*.png'))[0]).convert('RGB')).astype(int)
+a, m, p = img('inl'), img('inlm'), img('inlp')
+H = a.shape[0]
+icons = lambda x: x[H - 800:H - 440, 30:560]   # the icons' rows
+photo = lambda x, y0: x[H - y0 - 115:H - y0 - 5, 65:215]
+print('icons', np.abs(icons(a) - icons(m)).max() < 40, np.abs(icons(a) - icons(p)).max() < 40)
+print('photo', np.abs(photo(a, 200) - photo(m, 20)).mean() < 3, (np.abs(photo(m, 200) - 255).max(-1) < 20).mean() > 0.95)
+mask = lambda x: x[H - 248:H - 222, 302:418]
+blue = lambda x: ((x[..., 2] > 200) & (x[..., 0] < 60)).sum()
+print('mask', abs(blue(mask(a)) - blue(mask(m))) <= 0.05 * blue(mask(a)), abs(blue(mask(a)) - blue(mask(p))) <= 0.05 * blue(mask(a)), blue(mask(a)) > 1000)
+PY
+check "the 600 icons are all kept, as they were" "grep -q 'icons True True' '$W/inl.txt'"
+check "the photo moved whole, nothing left where it was" "grep -q 'photo True True' '$W/inl.txt'"
+check "the stencil mask is kept, in its blue" "grep -q 'mask True True True' '$W/inl.txt'"
 
 echo "== a question paper printed from Word (fonts named CIDFont+F1, a ruled table with justified cells and m³)"
 qpmake() { python3 - "$@" <<'PY'

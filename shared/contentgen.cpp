@@ -594,6 +594,11 @@ int keepInlineImages(Document& d, FPDF_PAGE page, int index, const Shot& want, s
             if (api.FPDFPageObj_GetBounds(api.FPDFPage_GetObject(page, at), &l, &b, &r, &t)) pictured.push_back(deviceBox(page, want, l, b, r, t));
         }
         count += done;
+        if (std::getenv("FEATHER_TRACE_WRITE") && md.width * md.height >= 64) {
+            FS_MATRIX now{};
+            api.FPDFPageObj_GetMatrix(api.FPDFPage_GetObject(page, at), &now);
+            std::fprintf(stderr, "contentgen: inline picture %ux%u at %d set again (%d) at %g %g %g %g %g %g\n", md.width, md.height, at, done ? 1 : 0, now.a, now.b, now.c, now.d, now.e, now.f);
+        }
     }
     if (std::getenv("FEATHER_TRACE_WRITE")) std::fprintf(stderr, "contentgen: %zu of %zu pictures would be left out (inline); %d set again\n", lost.size(), images.size(), count);
     return count;
@@ -704,7 +709,9 @@ void moveAll(FPDF_DOCUMENT doc, FPDF_PAGE page, std::vector<FPDF_PAGEOBJECT>& ob
     // a point a pixel: what does not follow (a shadow's soft mask) is a large area
     const double side = std::max(api.FPDF_GetPageWidthF(page), api.FPDF_GetPageHeightF(page));
     const double scale = side > 2000 ? 2000 / side : 1.0;
-    if (follows(page, scale, all, objs, m, true)) return;   // moved, and what is seen of them with them
+    const bool followed = follows(page, scale, all, objs, m, true);
+    if (std::getenv("FEATHER_TRACE_WRITE")) std::fprintf(stderr, "contentgen: %zu objects moved by %g %g %g %g %g %g: %s\n", objs.size(), a, b, c, d, e, f, followed ? "their look with them" : "some look stays");
+    if (followed) return;   // moved, and what is seen of them with them
     std::vector<FPDF_PAGEOBJECT> stuck;
     int budget = 64;
     findStuck(page, scale, all, objs, m, stuck, budget);

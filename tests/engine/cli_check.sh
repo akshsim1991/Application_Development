@@ -807,7 +807,14 @@ print('mask', abs(blue(mask(a)) - blue(mask(m))) <= 0.05 * blue(mask(a)), abs(bl
 PY
 check "the 600 icons are all kept, as they were" "grep -q 'icons True True' '$W/inl.txt'"
 check "the photo moved whole, nothing left where it was" "grep -q 'photo True True' '$W/inl.txt'"
-grep -q 'photo True True' "$W/inl.txt" || { cat "$W/inl.txt" "$W/inlm.trace"; python3 -c "import sys,pikepdf;p=pikepdf.open(sys.argv[1]).pages[0];print({k:(v.get('/Width'),v.get('/Height'),v.get('/Filter'),v.get('/ColorSpace')) for k,v in p.images.items()});print(p.Contents.read_bytes()[-600:] if not isinstance(p.Contents,pikepdf.Array) else '')" "$W/inlm.pdf"; }
+grep -q 'photo True True' "$W/inl.txt" || { cat "$W/inl.txt" "$W/inlm.trace"; cat "$W/inlm.pdf.txt"; python3 -c "
+import sys, pikepdf
+pdf = pikepdf.open(sys.argv[1]); pg = pdf.pages[0]; cm = None
+for operands, op in pikepdf.parse_content_stream(pg):
+    if str(op) == 'cm': cm = [round(float(x), 2) for x in operands]
+    if str(op) == 'Do' and cm and abs(cm[0]) > 50: print('drawn', operands[0], cm)
+    if str(op) == 'INLINE IMAGE' and cm and abs(cm[0]) > 50: print('inline', cm)
+" "$W/inlm.pdf"; }
 check "the stencil mask is kept, in its blue" "grep -q 'mask True True True' '$W/inl.txt'"
 
 echo "== a question paper printed from Word (fonts named CIDFont+F1, a ruled table with justified cells and m³)"

@@ -611,7 +611,8 @@ check "a damaged picture, a Word file and a missing file refused" "! '$prog' --c
 
 echo "a page printed from a browser (gradient background, shadow, symbols in a Type3 font, a footer at the bottom)"
 # fixtures/printed-slide.pdf: fixtures/printed-slide.html printed to PDF by Chromium. PDFium cannot write a pattern fill (the
-# gradient became black) or Type3 text (the arrows were left out); such objects become pictures of themselves.
+# gradient became black); such objects become pictures of themselves. (Its Type3 arrows, which PDFium left out, are set as an
+# ordinary font when the file opens.)
 S="$here/fixtures/printed-slide.pdf"
 run --paratest "$S" "$W/ps1.pdf" "$W/ps1.txt" 130 259 append "x"
 run --paratest "$S" "$W/ps2.pdf" "$W/ps2.txt" 130 259 append "dimensioning drawings and many more words so that the line wraps here"
@@ -674,6 +675,76 @@ import ast,sys
 L=[ast.literal_eval(l) for l in open('$W/ps2pos.txt') if l.startswith('(')]
 f=[l for l in L if 'Fillet' in l[2]][0]; m=[l for l in L if l[2]=='Module 2'][0]
 sys.exit(0 if f[0] < 225 and abs(m[0]-8.0)<3 else 1)\""
+
+echo "a page printed from a browser in fonts it could not embed (every letter in a Type 3 font, the page clipped to its margins)"
+# type3_page.py writes it as Chrome does. PDFium writes no Type 3 text back, so every edit lost the page's words and was
+# undone ("the picture could not be moved"): the fonts are set as ordinary ones (CFF) when the file opens. Moving a picture
+# moved it out of the margins' clip, which stayed behind and cut it off. A word replaced in a table drew the table again
+# over the rows not changed, hiding their words.
+T="$W/t3.pdf"
+python3 "$here/type3_page.py" "$T"
+run --edit "$T" "$W/t3m.pdf" move 1 165 512 330 0
+run --edit "$T" "$W/t3p.pdf" para 1 100 717 append "and a few more words"
+run --edit "$T" "$W/t3g.pdf" find "destination" "destination, which every router on the way reads to choose the next network for it,"
+run --edit "$T" "$W/t3s.pdf" find "Payload" "Payloads"
+run --export png "$W/t3m.pdf" "$W/t3m.png" 50; run --export png "$W/t3g.pdf" "$W/t3g.png" 100
+check "a picture moved" "grep -q 'move ok picture' '$W/t3m.pdf.txt'"
+check "a paragraph edited" "grep -q '^para ok' '$W/t3p.pdf.txt'"
+check "a word in a table replaced, its row growing" "grep -q '^find 1' '$W/t3g.pdf.txt' && grep -q '^find 1' '$W/t3s.pdf.txt'"
+python3 - "$W" > "$W/t3.txt" 2>&1 <<'PY'
+import sys, glob
+import numpy as np, pikepdf
+from PIL import Image
+from pdfminer.high_level import extract_text, extract_pages
+from pdfminer.layout import LTTextLine
+w = sys.argv[1]
+flat = lambda f: ' '.join(extract_text(f).split())
+words = ['Moving a picture', 'Text in Type 3 fonts, as a browser prints it.', 'Quick brown fox jumps over the lazy dog.', 'Part', 'Meaning',
+         'The actual data being carried.']
+print('moved-text', all(x in flat(f'{w}/t3m.pdf') for x in words))
+p = flat(f'{w}/t3p.pdf'); print('edited-text', all(x in p for x in words) and 'and a few more words' in p)
+im = np.array(Image.open(sorted(glob.glob(f'{w}/t3m*.png'))[0]).convert('RGB')).astype(int)   # 50 dpi
+blue = lambda x, y: bool(np.abs(im[y, x] - [30, 120, 200]).max() < 30)
+# the picture was 240x160 CSS pixels from (100,360); moved 330 points right it ends past the right margin (744 px)
+print('picture', blue(int(560 * 50 / 72), int(330 * 50 / 72)), 'margin', blue(int(578 * 50 / 72), int(330 * 50 / 72)),
+      'gone', not blue(int(165 * 50 / 72), int(330 * 50 / 72)))
+lines = []
+for page in extract_pages(f'{w}/t3g.pdf'):
+    def walk(o):
+        if isinstance(o, LTTextLine): lines.append((o.get_text().strip(), o.x0, o.y0, o.x1, o.y1))
+        elif hasattr(o, '__iter__'):
+            for c in o: walk(c)
+    walk(page)
+g = np.array(Image.open(sorted(glob.glob(f'{w}/t3g*.png'))[0]).convert('RGB')).astype(int)   # 100 dpi
+H = g.shape[0]
+def seen(name):   # the words are drawn: in their box, some pixels far from the cell's colour around them
+    l = [x for x in lines if x[0].startswith(name)][0]
+    s = 100 / 72
+    box = g[int(H - l[4] * s):int(H - l[2] * s), int(l[1] * s):int(l[3] * s)]
+    return bool((np.abs(box - box[0, 0]).max(-1) > 80).sum() > 20)
+print('rows', seen('Part'), seen('Meaning'), seen('Payload'), seen('The actual'))
+hd = [x for x in lines if x[0] == 'Header'][0]; inf = [x for x in lines if x[0].startswith('Information')][0]
+print('label', abs(hd[2] - inf[2]) < 1)
+kept = pikepdf.open(f'{w}/t3s.pdf')
+ops = pikepdf.parse_content_stream(kept.pages[0])
+print('own-lines', not any(str(op) in ('S', 's') for _, op in ops))
+def blanks(f):   # spaces left where the old words were (each one read as a line of its own)
+    n = []
+    for page in extract_pages(f):
+        def walk(o):
+            if isinstance(o, LTTextLine) and not o.get_text().strip(): n.append(o)
+            elif hasattr(o, '__iter__'):
+                for c in o: walk(c)
+        walk(page)
+    return len(n)
+print('spaces', blanks(f'{w}/t3p.pdf'), blanks(f'{w}/t3g.pdf'))
+PY
+check "the text kept (Type 3 letters written back), both subsets of the same font" "grep -q 'moved-text True' '$W/t3.txt' && grep -q 'edited-text True' '$W/t3.txt'"
+check "the picture moved, out past the margin and not cut off there" "grep -q 'picture True margin True gone True' '$W/t3.txt'"
+check "the rows not changed keep their words in sight" "grep -q 'rows True True True True' '$W/t3.txt'"
+check "a label at the top of its row stays there as the row grows" "grep -q 'label True' '$W/t3.txt'"
+check "a word replaced without the row growing keeps the table's own lines" "grep -q 'own-lines True' '$W/t3.txt'"
+check "no spaces left behind where words were set again or moved from" "grep -q 'spaces 0 0' '$W/t3.txt'"
 
 echo "== a question paper printed from Word (fonts named CIDFont+F1, a ruled table with justified cells and m³)"
 qpmake() { python3 - "$@" <<'PY'

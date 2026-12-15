@@ -1998,3 +1998,62 @@ back with other tools. On the way: the emulator check's extras with spaces were 
 after the first such value; now quoted for it), and the simulator check looked for the scan's tab before it opened
 (it now waits for it). Windows and macOS stay at 2026.12.03. Every download matches latest.json; AltStore's source
 lists 2026.12.31 with the camera permission.
+
+
+### B-150 Chrome-made PDFs: a picture could not be moved, and no other edit worked either - High (all)
+- **Reported by the user** (15 December), with study notes printed from Chrome: "try moving the image (in the edit
+  mode). You can see that it is not working at all."
+- **Cause:** Chrome (Skia) printed every letter of the notes in Type 3 fonts: each letter a small drawing (a filled
+  outline) instead of a font. PDFium, which writes a page back after any change, writes nothing for Type 3 text, so
+  moving the picture would have removed all the page's words; the check after writing caught it and undid the move.
+  Every other edit on such a page failed the same way.
+- **Fix:** when a file opens, Type 3 fonts whose letters are plain filled outlines are rebuilt as ordinary embedded
+  fonts (a Type 1 font with a CFF program: shared/type3font.cpp; the letters' outlines, widths, codes and the text
+  they stand for are kept, so the page looks and reads as before), in an update appended to the file. Fonts PDFium
+  names alike are kept apart (B-150's first try named them "FPAAAF+Arial": PDFium drops a six-letter tag, so the two
+  subsets of Arial became one and letters turned into boxes; they are now named FP<object>+Arial). Type 3 fonts with
+  colours, strokes, pictures or clips in their letters stay as they are (their objects still become pictures of
+  themselves when written). Signed files are not touched. shared/flate.cpp reads the compressed streams.
+- **Tests:** tests/engine/type3_page.py writes a page as Chrome does (Type 3 letters from Bitstream Vera, the page
+  clipped to its margins, two subsets of one font under the same name, a picture and a shaded table); cli_check moves
+  the picture, edits a paragraph and replaces words in the table on it, and reads the text back. The user's notes (not
+  committed): the picture on pages 1 and 3 moves with nothing else on the page changing; paragraphs edited, moved and
+  deleted; find and replace (54 places).
+
+### B-151 A moved picture was cut off at its old place's clip - Medium (all)
+- **Found:** moving the picture on the same notes: pages Chrome writes clip everything to the page's margins, and
+  FPDFPageObj_Transform moves an object but not the area it is clipped to, so a picture moved towards the edge was cut
+  off (and a cropped picture lost its crop when moved).
+- **Fix:** contentgen::move moves the clip with the object (FPDFPageObj_TransformClipPath); every move, resize and turn
+  of pictures, paragraphs, tables, equations and what moves below them goes through it.
+- **Tests:** cli_check moves the picture of the Chrome-style page past the right margin and finds it whole there.
+
+### B-152 Find and replace in a table hid the words of the other rows - Medium (all)
+- **Found:** replacing "IP" in the same notes: the table's header row and its last row turned into empty coloured bars.
+- **Cause:** when a table's grid changes (a row growing), its colours and lines are drawn again, and the new drawings
+  were added on top of the page, over the words of the cells not changed. Here the grid did not even change: the cell
+  took the paragraph's font size, measured another way and a few hundredths of a point larger, so the row "grew".
+- **Fix:** the drawings drawn again go where the table's own were, under its words (tables::write); a cell keeps its
+  own size, font, colour and alignment unless the style was changed (replaceParagraph).
+- **Tests:** cli_check replaces a word in the Chrome-style table so its row grows, and finds every row's words drawn
+  (from the page's picture); a word replaced without the row growing keeps the table's own lines.
+
+### B-153 Text printed a letter at a time: spaces left behind after an edit - Low (all)
+- **Found:** after the fixes above: browsers print each letter and each space on its own. The spaces read as nothing,
+  so they were not part of their paragraph or table cell: set again, the paragraph left its old spaces where its words
+  had been, a row moved down left its spaces behind, and copied text came out a word per line.
+- **Fix:** objects drawing only a space on a paragraph's lines are the paragraph's (paragraphAt), and those in a table
+  cell are the cell's (tables: fillCells).
+- **Tests:** cli_check edits a paragraph and replaces a word in the table of the Chrome-style page and finds no
+  stray spaces in the text read back. The question paper's table (golden) has one such space, now counted with it.
+
+### B-154 A label at the top of a table row moved to the middle when the row grew - Low (all)
+- **Found:** with B-152: "Header" sat at the top of its row, beside a two-line cell; when that cell got a third line,
+  "Header" moved down to the middle of the taller row, and the cell's text was pressed against the row's top line.
+- **Cause:** a row's cells take the vertical place most of them have, and the cell whose text fills the row looks
+  centred whatever it is; its vote and the label's tied, and the middle won. A cell set again at the top started at
+  the top line, not where its first line was.
+- **Fix:** a cell whose text fills its row has no vote while another has room to show where it sits; a cell set at the
+  top keeps its first line where it was found.
+- **Tests:** cli_check: the label and the first line of the grown cell stay on one baseline. On the notes, a word
+  replaced in the "Header" row now keeps it level with "Header" (it sat a line lower).

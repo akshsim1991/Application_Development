@@ -526,6 +526,14 @@ void findUnwritable(Document& d, FPDF_PAGE pg, int index, double scale, const st
 
 } // namespace
 
+void move(FPDF_PAGEOBJECT o, double a, double b, double c, double d, double e, double f) {
+    const auto& api = pdfium::api();
+    if (!o) return;
+    api.FPDFPageObj_Transform(o, a, b, c, d, e, f);
+    if (FPDF_CLIPPATH cp = api.FPDFPageObj_GetClipPath(o); cp && api.FPDFClipPath_CountPaths(cp) > 0)
+        api.FPDFPageObj_TransformClipPath(o, a, b, c, d, e, f);
+}
+
 bool drawnAsPicture(FPDF_PAGEOBJECT o) {
     const auto& api = pdfium::api();
     if (!o || api.FPDFPageObj_GetType(o) != FPDF_PAGEOBJ_IMAGE) return false;

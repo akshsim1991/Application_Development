@@ -29,4 +29,9 @@ bool drawnAsPicture(FPDF_PAGEOBJECT o);
 // With `plainText`, objects are split at kerning too: for text that is about to be set again as a plain string.
 bool prepare(FPDF_DOCUMENT doc, FPDF_PAGE page, bool plainText = false);
 
+// Moves (or scales, turns) an object of the page together with the area it is clipped to, so that what is seen of it
+// moves: FPDFPageObj_Transform leaves the clip where it was, and an object moved out of it was cut off or vanished (pages
+// Chrome writes clip everything to the page's margins; a cropped picture is a picture clipped to the part shown).
+void move(FPDF_PAGEOBJECT o, double a, double b, double c, double d, double e, double f);
+
 } // namespace contentgen

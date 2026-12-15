@@ -251,6 +251,7 @@ struct Char {
 struct PageText {
     std::vector<Char> chars;
     std::vector<std::array<float, 4>> objBounds;   // l, b, r, t of every page object (text objects only filled)
+    std::vector<char> blank;                       // text objects with nothing but spaces in them
 };
 
 PageText readText(Document& d, int page) {
@@ -261,12 +262,26 @@ PageText readText(Document& d, int page) {
     const int n = api().FPDFPage_CountObjects(pg);
     std::map<FPDF_PAGEOBJECT, int> index;
     pt.objBounds.assign(static_cast<size_t>(std::max(n, 0)), {0, 0, 0, 0});
+    pt.blank.assign(static_cast<size_t>(std::max(n, 0)), 0);
     for (int i = 0; i < n; ++i) {
         FPDF_PAGEOBJECT o = api().FPDFPage_GetObject(pg, i);
         if (!o || api().FPDFPageObj_GetType(o) != FPDF_PAGEOBJ_TEXT) continue;
         index[o] = i;
         float l, b, r, t;
         if (api().FPDFPageObj_GetBounds(o, &l, &b, &r, &t)) pt.objBounds[static_cast<size_t>(i)] = {l, b, r, t};
+        // (PDFium reads a space drawn on its own as part of the letter before it: the object's own text is then empty, and
+        // it takes no room)
+        const unsigned long bytes = api().FPDFTextObj_GetText(o, tp, nullptr, 0);
+        const auto& ob = pt.objBounds[static_cast<size_t>(i)];
+        const bool noRoom = ob[2] - ob[0] < 0.5 || ob[3] - ob[1] < 0.5;
+        if (bytes <= 2) pt.blank[static_cast<size_t>(i)] = noRoom;
+        else if (bytes <= 64) {
+            std::vector<unsigned short> buf(bytes / 2 + 1, 0);
+            api().FPDFTextObj_GetText(o, tp, buf.data(), bytes);
+            bool spaces = true;
+            for (size_t k = 0; k + 1 < bytes / 2 && spaces; ++k) spaces = buf[k] == L' ' || buf[k] == 0xA0;
+            pt.blank[static_cast<size_t>(i)] = spaces;
+        }
     }
     const int count = api().FPDFText_CountChars(tp);
     for (int i = 0; i < count; ++i) {
@@ -392,6 +407,23 @@ bool fillCells(Document& d, Table& t, const PageText& pt, const std::vector<Box>
         anchorOf(t, r, c, ar, ac);
         inCell[static_cast<size_t>(ar) * C + ac].push_back(static_cast<int>(i));
         if (ch.obj >= 0) objIn[static_cast<size_t>(ch.obj)] = 1;
+    }
+    // Objects holding only spaces (browsers print each letter on its own, spaces too) have no letters read above: they
+    // belong to the cell they sit in, so they move with its row and go when it is set again. Left out, a row moved down
+    // left its spaces behind, and copied text came out a word per line.
+    {
+        std::vector<char> hasChar(pt.objBounds.size(), 0);
+        for (const Char& ch : pt.chars) if (ch.obj >= 0) hasChar[static_cast<size_t>(ch.obj)] = 1;
+        for (size_t o = 0; o < pt.objBounds.size(); ++o) {
+            const auto& b = pt.objBounds[o];
+            if (hasChar[o] || !pt.blank[o]) continue;
+            const int r = rowOf((b[1] + b[3]) / 2), c = colOf((b[0] + b[2]) / 2);
+            if (r < 0 || c < 0) continue;
+            int ar = r, ac = c;
+            anchorOf(t, r, c, ar, ac);
+            t.at(ar, ac).objs.push_back(static_cast<int>(o));
+            objIn[o] = 1;
+        }
     }
     // the text objects of each cell (an object holding letters of two cells ties them together)
     {
@@ -553,6 +585,7 @@ bool fillCells(Document& d, Table& t, const PageText& pt, const std::vector<Box>
             }
             if (std::fabs(tg - bg) < std::max(2.0, 0.2 * (tg + bg))) cell.valign = 1;
             else cell.valign = tg < bg ? 0 : 2;
+            cell.room = tg + bg;
             if ((cell.align == 0 || cell.align == 3) && lg > 0) { padSum += lg; ++padN; }
         }
     if (padN) t.pad = std::clamp(padSum / padN, 1.5, 8.0);
@@ -975,10 +1008,25 @@ std::vector<Table> detectUncached(Document& d, int page) {
             size = std::min(size, 0.6 * rowMin);
             for (Cell& c : t.cells) { c.size = size; c.baseOff = -1; c.valign = 1; }   // the scan's baselines are guesses: centre the text
         }
-        // a row's cells sit alike: the vertical alignment most of them have
+        // a row's cells sit alike: the vertical alignment most of them have. The cell whose text fills the row (the row is as
+        // tall as it needs) sits alike at the top, middle or bottom, so it has no say while others have room to show it:
+        // its even gaps outvoted a label at the top of a two-line row, which then moved to the middle when the row grew.
         for (int r = 0; r < t.rows(); ++r) {
             int votes[3] = {0, 0, 0};
-            for (int c = 0; c < t.cols(); ++c) { const Cell& x = t.at(r, c); if (!x.covered && !x.text.empty() && x.rowSpan == 1) ++votes[x.valign]; }
+            double least = 1e9, most = -1;
+            for (int c = 0; c < t.cols(); ++c) {
+                const Cell& x = t.at(r, c);
+                if (x.covered || x.text.empty() || x.rowSpan != 1 || x.room < 0) continue;
+                least = std::min(least, x.room); most = std::max(most, x.room);
+            }
+            const double tol = std::max(2.0, 0.1 * (t.rowY[r] - t.rowY[r + 1]));
+            const bool someRoom = most > least + tol;
+            for (int c = 0; c < t.cols(); ++c) {
+                const Cell& x = t.at(r, c);
+                if (x.covered || x.text.empty() || x.rowSpan != 1) continue;
+                if (someRoom && x.room >= 0 && x.room <= least + tol) continue;   // fills the row
+                ++votes[x.valign];
+            }
             const int v = votes[1] >= votes[0] && votes[1] >= votes[2] ? 1 : votes[0] >= votes[2] ? 0 : 2;
             for (int c = 0; c < t.cols(); ++c) { Cell& x = t.at(r, c); if (!x.covered && x.rowSpan == 1) x.valign = v; }
         }
@@ -1723,9 +1771,10 @@ bool write(Document& d, const Table& t0, std::wstring* why, double* grewBy, bool
         if (cell.valign == 1) top = (ct + cb) / 2 + block / 2;
         else if (cell.valign == 2) top = cb + block;
         double y = top - L.size * 0.82;   // the first baseline: about the letters' height below the top
-        // a cell whose text still takes the lines it had sits where it was found
+        // a cell whose text still takes the lines it had sits where it was found; set at the top, its first line stays where
+        // it was however many lines follow (not pressed against the top line, the room it had left at the bottom)
         const double rowTop = t.rowY[L.r], rowsH = rowTop - t.rowY[L.r + cell.rowSpan];
-        if (cell.baseOff > 0 && static_cast<int>(L.lines.size()) == cell.lines && cell.baseOff < rowsH) y = rowTop - cell.baseOff;
+        if (cell.baseOff > 0 && (static_cast<int>(L.lines.size()) == cell.lines || cell.valign == 0) && cell.baseOff < rowsH) y = rowTop - cell.baseOff;
         // the cell's paragraphs as they were set (a list's items keep their indents; a line set against the right edge stays
         // there), matched in order while their first words are the same
         std::vector<const Cell::ParaLook*> looks;
@@ -1860,12 +1909,12 @@ bool write(Document& d, const Table& t0, std::wstring* why, double* grewBy, bool
             if (api().FPDFPageObj_GetBounds(o, &l, &b, &r, &tp) && tp >= oldB - 1.5) touching.push_back(o);
             else { apart.push_back(o); apartTop = std::max(apartTop, static_cast<double>(tp)); }
         }
-        for (FPDF_PAGEOBJECT o : touching) api().FPDFPageObj_Transform(o, 1, 0, 0, 1, 0, -extra);
+        for (FPDF_PAGEOBJECT o : touching) contentgen::move(o, 1, 0, 0, 1, 0, -extra);
         const double gapBefore = oldB - apartTop;
         const double shift = apart.empty() ? 0 : gapBefore <= 24 ? extra : std::max(0.0, apartTop - (t.bottom() - 4));
         if (std::getenv("FEATHER_TRACE_TABLE")) std::fprintf(stderr, "table: oldB %.1f newB %.1f extra %.1f touching %zu apart %zu top %.1f shift %.1f\n", oldB, t.bottom(), extra, touching.size(), apart.size(), apartTop, shift);
         if (shift > 0.01)
-            for (FPDF_PAGEOBJECT o : apart) api().FPDFPageObj_Transform(o, 1, 0, 0, 1, 0, -shift);
+            for (FPDF_PAGEOBJECT o : apart) contentgen::move(o, 1, 0, 0, 1, 0, -shift);
     }
     // (an object several cells share, as Word prints a row's line across its cells, moves once, with its row)
     std::set<int> moved;
@@ -1879,9 +1928,19 @@ bool write(Document& d, const Table& t0, std::wstring* why, double* grewBy, bool
             if (std::fabs(dx) < 0.01 && std::fabs(dy) < 0.01) continue;
             for (int i : x.objs) {
                 if (!moved.insert(i).second) continue;
-                if (FPDF_PAGEOBJECT o = api().FPDFPage_GetObject(pg, i)) api().FPDFPageObj_Transform(o, 1, 0, 0, 1, x.sharedObjs ? 0 : dx, dy);
+                if (FPDF_PAGEOBJECT o = api().FPDFPage_GetObject(pg, i)) contentgen::move(o, 1, 0, 0, 1, x.sharedObjs ? 0 : dx, dy);
             }
         }
+    // The table drawn again goes where it was drawn, under the cells' text: added at the end it was drawn over the text of
+    // the cells kept as they were (a row's colour hid its words). What comes just before the table's first object marks
+    // the place, as that object may go.
+    FPDF_PAGEOBJECT before = nullptr;
+    bool atStart = false;
+    if (!t0.objects.empty() && !t0.scanned) {   // (a scan's table is drawn on the white put over the picture)
+        const int first = *std::min_element(t0.objects.begin(), t0.objects.end());
+        if (first > 0) before = api().FPDFPage_GetObject(pg, first - 1);
+        else atStart = true;
+    }
     std::vector<FPDF_PAGEOBJECT> gone;
     for (int i : t0.objects) {
         if (keptObjs.count(i)) continue;
@@ -1901,7 +1960,15 @@ bool write(Document& d, const Table& t0, std::wstring* why, double* grewBy, bool
         const double l = std::min(oldL, t.left()) - 2, r = std::max(oldR, t.right()) + 2, tp = std::max(oldT, t.top()) + 2, b = std::min(oldB, t.bottom()) - 2;
         if (FPDF_PAGEOBJECT o = boxObj(l, b, r, tp, RGB(255, 255, 255))) api().FPDFPage_InsertObject(pg, o);
     }
-    for (FPDF_PAGEOBJECT o : graphics) api().FPDFPage_InsertObject(pg, o);
+    int at = -1;   // the index the drawings go at (-1: on top, as for a table made here)
+    if (atStart) at = 0;
+    else if (before)
+        for (int i = 0, n = api().FPDFPage_CountObjects(pg); i < n; ++i)
+            if (api().FPDFPage_GetObject(pg, i) == before) { at = i + 1; break; }
+    for (FPDF_PAGEOBJECT o : graphics) {
+        if (at >= 0 && api().FPDFPage_InsertObjectAtIndex(pg, o, static_cast<size_t>(at))) ++at;
+        else api().FPDFPage_InsertObject(pg, o);
+    }
     for (FPDF_PAGEOBJECT o : text) api().FPDFPage_InsertObject(pg, o);
     graphics.clear(); text.clear();
     laid.clear();   // the setters' fonts are released after their objects are on the page

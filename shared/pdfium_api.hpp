@@ -102,6 +102,7 @@
     X(FPDFText_HasUnicodeMapError) \
     X(FPDFText_GetCharOrigin)    \
     X(FPDFPageObj_GetClipPath)   \
+    X(FPDFPageObj_TransformClipPath) \
     X(FPDFClipPath_CountPaths)   \
     X(FPDFPageObj_GetStrokeWidth) \
     X(FPDFText_CountChars)       \

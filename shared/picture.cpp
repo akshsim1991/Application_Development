@@ -161,7 +161,7 @@ bool transformAboutCentre(Document& d, int page, const std::vector<int>& objs, d
     pg = d.page(page);
     os.clear();
     if (!boundsOf(pg, objs, os, l, bo, r, t)) { d.cancelChange(); return false; }
-    for (FPDF_PAGEOBJECT o : os) api.FPDFPageObj_Transform(o, a, b, c, dd, cx - (a * cx + c * cy), cy - (b * cx + dd * cy));
+    for (FPDF_PAGEOBJECT o : os) contentgen::move(o, a, b, c, dd, cx - (a * cx + c * cy), cy - (b * cx + dd * cy));
     contentgen::generate(d, pg);
     d.resetText(page);
     return true;

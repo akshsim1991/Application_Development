@@ -1765,6 +1765,31 @@ ParagraphHit paragraphAt(Document& d, int page, double x, double y, bool lineOnl
         text += t;
         src.insert(src.end(), ts.begin(), ts.end());
     }
+    // Objects drawing only a space (browsers print each letter on its own, spaces too) on the paragraph's lines are the
+    // paragraph's as well (after its letters' objects): left out, they stayed where the old words were when it was set
+    // again, or were moved down with what is below, and copied text had spaces in odd places.
+    {
+        std::vector<char> mine(static_cast<size_t>(api.FPDFPage_CountObjects(pg)) + 1, 0);
+        for (int ix : hit.objects) if (ix >= 0 && static_cast<size_t>(ix) < mine.size()) mine[static_cast<size_t>(ix)] = 1;
+        for (int i = 0, n = api.FPDFPage_CountObjects(pg); i < n; ++i) {
+            if (mine[static_cast<size_t>(i)]) continue;
+            FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(pg, i);
+            if (!o || api.FPDFPageObj_GetType(o) != FPDF_PAGEOBJ_TEXT || equationObject(o)) continue;
+            float ol, ob, orr, ot;
+            if (!api.FPDFPageObj_GetBounds(o, &ol, &ob, &orr, &ot)) continue;
+            FS_MATRIX m{1, 0, 0, 1, ol, ob};
+            api.FPDFPageObj_GetMatrix(o, &m);
+            bool onLine = false;   // (where it is first: reading the text of every object on the page is slow)
+            for (int k = first; k <= last && !onLine; ++k) {
+                const Line& ln = lines[static_cast<size_t>(k)];
+                onLine = m.e >= ln.l - 1 && m.e <= ln.r + 1 && std::fabs(m.f - ln.base) < 0.3 * std::max(ln.size, 1.0);
+            }
+            if (!onLine) continue;
+            const std::wstring s = textOfObject(tp, o);
+            if (s.find_first_not_of(L" \u00A0") != std::wstring::npos || (s.empty() && orr - ol >= 0.5f && ot - ob >= 0.5f)) continue;
+            hit.objects.push_back(i);
+        }
+    }
     hit.text = text;
     hit.charObject = src;
     hit.left = l; hit.top = lines[first].t; hit.width = r - l;
@@ -2599,8 +2624,16 @@ bool replaceParagraph(Document& d, const ParagraphHit& hit, const std::wstring& 
             tables::Table& t = found[static_cast<size_t>(ti)];
             tables::Cell& cell = t.at(row, col);
             cell.text = textIn;
-            cell.size = st.sizePt; cell.family = st.family; cell.bold = st.bold; cell.italic = st.italic; cell.color = st.color;
-            cell.align = align == Align::Centre ? 1 : align == Align::Right ? 2 : align == Align::Justify ? 3 : 0;
+            // The cell keeps its own look (as the table read it) where the style was not changed: the paragraph's size is
+            // measured another way, and a few hundredths of a point more made the row "grow", so the table was drawn again
+            // for a word replaced.
+            const TextStyle& was = hit.style;
+            if (std::fabs(st.sizePt - was.sizePt) >= 0.05) cell.size = st.sizePt;
+            if (st.family != was.family) cell.family = st.family;
+            if (st.bold != was.bold) cell.bold = st.bold;
+            if (st.italic != was.italic) cell.italic = st.italic;
+            if (st.color != was.color) cell.color = st.color;
+            if (align != hit.align) cell.align = align == Align::Centre ? 1 : align == Align::Right ? 2 : align == Align::Justify ? 3 : 0;
             const bool ok = tables::write(d, t, why);
             if (ok) d.resetText(hit.page);
             return ok;
@@ -2863,7 +2896,7 @@ bool replaceParagraph(Document& d, const ParagraphHit& hit, const std::wstring& 
     }
 
     if (shift > 0) {
-        for (int i : below) if (FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(pg, i)) api.FPDFPageObj_Transform(o, 1, 0, 0, 1, 0, -shift);
+        for (int i : below) if (FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(pg, i)) contentgen::move(o, 1, 0, 0, 1, 0, -shift);
         for (int i : belowAnnots) {
             FPDF_ANNOTATION a = api.FPDFPage_GetAnnot(pg, i);
             if (!a) continue;
@@ -2942,7 +2975,7 @@ bool replaceParagraph(Document& d, const ParagraphHit& hit, const std::wstring& 
             api.FPDFPageObj_Transform(bar, sx, 0, 0, 1, bl - bl * sx, 0);
             if (!other.empty()) {
                 const double dx = cx - (ol + orr) / 2;
-                for (FPDF_PAGEOBJECT o : other) api.FPDFPageObj_Transform(o, 1, 0, 0, 1, dx, 0);
+                for (FPDF_PAGEOBJECT o : other) contentgen::move(o, 1, 0, 0, 1, dx, 0);
             }
             start = cx - lw / 2;
         }
@@ -3291,7 +3324,7 @@ bool transformGroup(Document& d, int page, const std::vector<int>& objects, doub
     const double e = tl - fl * sx, f = tb - fb * sy;
     for (int i : objects) {
         FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(pg, i);
-        if (o) api.FPDFPageObj_Transform(o, sx, 0, 0, sy, e, f);
+        if (o) contentgen::move(o, sx, 0, 0, sy, e, f);
     }
     if (!contentgen::generate(d, pg)) { d.rollbackChange(); d.resetText(page); return false; }
     d.resetText(page);

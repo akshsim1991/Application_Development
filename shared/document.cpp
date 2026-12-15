@@ -1,6 +1,7 @@
 #include "document.hpp"
 #include <ctime>
 #include "pdfedit.hpp"
+#include "type3font.hpp"
 #include "platform.hpp"
 #ifndef _WIN32
 #include <cerrno>
@@ -261,6 +262,37 @@ OpenResult Document::open(const std::wstring& path, const std::string& password)
     return r;
 }
 
+namespace {
+struct Sink : FPDF_FILEWRITE {
+    std::vector<unsigned char>* out;
+};
+int writeBlock(FPDF_FILEWRITE* self, const void* data, unsigned long size) {
+    auto* s = static_cast<Sink*>(self);
+    const auto* p = static_cast<const unsigned char*>(data);
+    s->out->insert(s->out->end(), p, p + size);
+    return 1;
+}
+}
+
+namespace {
+// The document with its Type 3 fonts of filled outlines rebuilt as ordinary embedded fonts (B-150: PDFium writes no text in
+// a Type 3 font, so no page using one could be edited). False when there is nothing to rebuild. A signed file is left as
+// it is, byte for byte; an encrypted one cannot be read here.
+bool rebuildType3(FPDF_DOCUMENT d, const std::vector<unsigned char>& buf, std::vector<unsigned char>& out) {
+    static const char kSigned[] = "/ByteRange";
+    if (std::search(buf.begin(), buf.end(), kSigned, kSigned + 10) != buf.end()) return false;
+    if (!type3font::mayHave(buf)) return false;
+    if (type3font::plainFile(buf)) return type3font::convert(buf, out);
+    std::vector<unsigned char> plain;   // as PDFium writes it: one cross-reference table, no object streams
+    Sink sink;
+    sink.version = 1;
+    sink.WriteBlock = writeBlock;
+    sink.out = &plain;
+    if (!pdfium::api().FPDF_SaveAsCopy(d, &sink, 0) || !type3font::plainFile(plain)) return false;
+    return type3font::convert(plain, out);
+}
+} // namespace
+
 OpenResult Document::load(std::vector<unsigned char>&& buf, const std::string& password) {
     if (buf.size() < 8) return OpenResult::NotPdf;
     // A PDF header may be preceded by a little junk, but must be within the first 1 KB.
@@ -278,6 +310,19 @@ OpenResult Document::load(std::vector<unsigned char>&& buf, const std::string& p
     }
     int n = api.FPDF_GetPageCount(d);
     if (n <= 0) { api.FPDF_CloseDocument(d); return OpenResult::Damaged; }
+    if (password.empty()) {
+        std::vector<unsigned char> rebuilt;
+        if (rebuildType3(d, buf, rebuilt)) {
+            FPDF_DOCUMENT d2 = api.FPDF_LoadMemDocument64(rebuilt.data(), rebuilt.size(), nullptr);
+            if (d2 && api.FPDF_GetPageCount(d2) == n) {
+                api.FPDF_CloseDocument(d);
+                d = d2;
+                buf = std::move(rebuilt);   // (moving keeps the storage d2 reads from)
+            } else if (d2) {
+                api.FPDF_CloseDocument(d2);
+            }
+        }
+    }
 
     sizes_.assign(n, PageSize{});
     for (int i = 0; i < n; ++i) {
@@ -462,17 +507,6 @@ std::vector<Bookmark> Document::bookmarks() const {
 
 // ---- saving and undo ----
 
-namespace {
-struct Sink : FPDF_FILEWRITE {
-    std::vector<unsigned char>* out;
-};
-int writeBlock(FPDF_FILEWRITE* self, const void* data, unsigned long size) {
-    auto* s = static_cast<Sink*>(self);
-    const auto* p = static_cast<const unsigned char*>(data);
-    s->out->insert(s->out->end(), p, p + size);
-    return 1;
-}
-}
 
 bool Document::serialize(std::vector<unsigned char>& out, int flags) const {
     if (!doc_) return false;

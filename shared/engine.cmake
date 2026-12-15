@@ -8,6 +8,8 @@ set(ENGINE_SOURCES
   ${SHARED}/pdfium_api.cpp
   ${SHARED}/platform.cpp
   ${SHARED}/document.cpp
+  ${SHARED}/flate.cpp
+  ${SHARED}/type3font.cpp
   ${SHARED}/pageobjects.cpp
   ${SHARED}/equation.cpp
   ${SHARED}/mathfonts.cpp

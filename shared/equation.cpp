@@ -2016,7 +2016,7 @@ bool replace(Document& d, const Found& f, const std::wstring& source, double siz
                 }
             }
             if (std::getenv("FEATHER_TRACE_EQ")) std::fprintf(stderr, "push: grow %.1f limit %.1f column %d after %zu move %zu reach %.1f size %.2f\n", shift, limit, column, after.size(), move.size(), reach, setSize);
-            if (shift > 0.3) for (FPDF_PAGEOBJECT o : move) api.FPDFPageObj_Transform(o, 1, 0, 0, 1, shift, 0);   // the gap stays as it was
+            if (shift > 0.3) for (FPDF_PAGEOBJECT o : move) contentgen::move(o, 1, 0, 0, 1, shift, 0);   // the gap stays as it was
         }
         FPDF_FONT texFonts[3] = {};
         if (L.tex) for (int k = 0; k < 3; ++k) texFonts[k] = d.embeddedFont(kTexFontKey + k, mathfonts::kFonts[k].data, mathfonts::kFonts[k].size);

@@ -9,6 +9,7 @@ set(ENGINE_SOURCES
   ${SHARED}/platform.cpp
   ${SHARED}/document.cpp
   ${SHARED}/flate.cpp
+  ${SHARED}/filename.cpp
   ${SHARED}/type3font.cpp
   ${SHARED}/pageobjects.cpp
   ${SHARED}/equation.cpp

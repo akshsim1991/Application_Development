@@ -61,6 +61,11 @@ void layout(HWND h, State* st) {
                                       reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FIRST + i)), st->inst, nullptr);
                 for (auto& c : f.choices) SendMessageW(ctl, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(c.c_str()));
                 SendMessageW(ctl, CB_SETCURSEL, std::clamp(f.choice, 0, std::max(0, static_cast<int>(f.choices.size()) - 1)), 0);
+            } else if (f.kind == FormField::Text && !f.choices.empty()) {   // typed, or one of the choices picked
+                ctl = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, 2 * pad + labelW, y, fieldW, unit * 12, h,
+                                      reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FIRST + i)), st->inst, nullptr);
+                for (auto& c : f.choices) SendMessageW(ctl, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(c.c_str()));
+                SetWindowTextW(ctl, f.text.c_str());
             } else {
                 ctl = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", f.text.c_str(),
                                       WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL | (f.kind == FormField::Password ? ES_PASSWORD : 0),
@@ -106,7 +111,9 @@ INT_PTR CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             for (size_t i = 0; i < st->controls.size(); ++i) {
                 if ((*st->fields)[i].kind == FormField::Note) continue;
                 SetFocus(st->controls[i]);
-                if ((*st->fields)[i].kind == FormField::Text || (*st->fields)[i].kind == FormField::Password)
+                if ((*st->fields)[i].kind == FormField::Text && !(*st->fields)[i].choices.empty())
+                    SendMessageW(st->controls[i], CB_SETEDITSEL, 0, MAKELPARAM(0, -1));
+                else if ((*st->fields)[i].kind == FormField::Text || (*st->fields)[i].kind == FormField::Password)
                     SendMessageW(st->controls[i], EM_SETSEL, 0, -1);
                 break;
             }

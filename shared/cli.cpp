@@ -18,6 +18,7 @@
 #include "compress.hpp"
 #include "document.hpp"
 #include "exporter.hpp"
+#include "filename.hpp"
 #include "foldersearch.hpp"
 #include "fontlist.hpp"
 #include "formcreate.hpp"
@@ -839,6 +840,23 @@ int run(std::vector<std::wstring> files) {
         std::string u(rep.begin(), rep.end());
         Document::writeFile(files[2] + L".txt", std::vector<unsigned char>(u.begin(), u.end()));
         return ok && Document::writeFile(files[2], out) == SaveResult::Ok ? 0 : 4;
+    }
+    if (!files.empty() && files[0] == L"--names") {   // --names in.pdf report.txt : the names suggested for the file, one a line
+        if (files.size() < 3) return 2;
+        Document doc;
+        if (doc.open(files[1]) != OpenResult::Ok) return 3;
+        std::wstring t;
+        for (const auto& n : filename::suggestions(doc)) t += n + L"\n";
+        const std::string u = platform::utf8(t);
+        return Document::writeFile(files[2], std::vector<unsigned char>(u.begin(), u.end())) == SaveResult::Ok ? 0 : 4;
+    }
+    if (!files.empty() && files[0] == L"--rename") {   // --rename file.pdf "new name" : renames it in its folder; prints the new path
+        if (files.size() < 3) return 2;
+        std::wstring to;
+        const filename::Result r = filename::renameFile(files[1], files[2], to);
+        static const char* words[] = {"ok", "same", "exists", "invalid", "nofile", "failed"};
+        std::printf("%s %s\n", words[static_cast<int>(r)], platform::utf8(to).c_str());
+        return r == filename::Result::Ok ? 0 : r == filename::Result::Exists ? 5 : r == filename::Result::Invalid ? 6 : 4;
     }
     if (!files.empty() && files[0] == L"--fonts") {   // --fonts in.pdf report.txt : the fonts used, and pages without text
         if (files.size() < 3) return 2;

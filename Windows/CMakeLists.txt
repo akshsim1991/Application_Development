@@ -7,6 +7,7 @@ add_executable(FeatherPDF WIN32
   ${SHARED}/pdfium_api.cpp
   ${SHARED}/document.cpp
   ${SHARED}/flate.cpp
+  ${SHARED}/filename.cpp
   ${SHARED}/type3font.cpp
   src/viewer.cpp
   src/sidebar.cpp

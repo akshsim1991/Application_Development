@@ -52,6 +52,7 @@
 #include "attach.hpp"
 #include "webview.hpp"
 #include "access.hpp"
+#include "filename.hpp"
 #include "review.hpp"
 #include "readaloud.hpp"
 #include "formcalc.hpp"
@@ -468,16 +469,19 @@ std::wstring settingsPath();
 void closeTab(int i, bool ask = true);
 void openInNewWindow(int i, const POINT* at = nullptr);
 bool launchWindow(const std::vector<std::wstring>& args);
+void renameTab(int i);
 
-// Right-click on a tab: open the folder with its file (the file selected there), copy its path, close it or the others.
+// Right-click on a tab: open the folder with its file (the file selected there), copy its path, rename the file, close
+// it or the others.
 void showTabMenu(int i, POINT pt) {
     if (i < 0 || i >= static_cast<int>(app.tabs.size())) return;
     const std::wstring path = app.tabs[i]->path();
     const bool onDisk = !path.empty() && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-    enum { T_FOLDER = 1, T_COPYPATH, T_CLOSE, T_OTHERS, T_NEWWINDOW };
+    enum { T_FOLDER = 1, T_COPYPATH, T_CLOSE, T_OTHERS, T_NEWWINDOW, T_RENAME };
     HMENU m = CreatePopupMenu();
     AppendMenuW(m, MF_STRING | (onDisk ? 0 : MF_GRAYED), T_FOLDER, L"Open directory having this file");
     AppendMenuW(m, MF_STRING | (path.empty() ? MF_GRAYED : 0), T_COPYPATH, L"Copy the file's path");
+    AppendMenuW(m, MF_STRING | (onDisk ? 0 : MF_GRAYED), T_RENAME, L"Rename file...");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, T_NEWWINDOW, L"Open in new window");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -502,7 +506,8 @@ void showTabMenu(int i, POINT pt) {
             if (!SetClipboardData(CF_UNICODETEXT, g)) GlobalFree(g);
         }
         CloseClipboard();
-    } else if (cmd == T_NEWWINDOW) openInNewWindow(i);
+    } else if (cmd == T_RENAME) renameTab(i);
+    else if (cmd == T_NEWWINDOW) openInNewWindow(i);
     else if (cmd == T_CLOSE) closeTab(i);
     else if (cmd == T_OTHERS) {
         Document* keep = app.tabs[i].get();
@@ -942,6 +947,49 @@ void addRecent(const std::wstring& path) {   // written at once: a window closed
         l.erase(std::remove_if(l.begin(), l.end(), [&](const std::wstring& r) { return _wcsicmp(r.c_str(), path.c_str()) == 0; }), l.end());
         l.insert(l.begin(), path);
     });
+}
+
+// Gives a tab's file a new name in its folder: one made from the document (its heading, its title, either with the
+// document's date) or one typed. The tab stays open with any unsaved changes; the recent list and the place the file was
+// read to follow it. Another file of that name is never replaced.
+void renameTab(int i) {
+    if (i < 0 || i >= static_cast<int>(app.tabs.size())) return;
+    Document& d = *app.tabs[i];
+    const std::wstring old = d.path();
+    if (old.empty()) return;
+    std::wstring now = d.title();
+    if (now.size() > 4 && _wcsicmp(now.c_str() + now.size() - 4, L".pdf") == 0) now.resize(now.size() - 4);
+    const std::vector<std::wstring> names = filename::suggestions(d);
+    std::vector<FormField> f(2);
+    f[0].kind = FormField::Note;
+    f[0].text = L"A new name for \"" + d.title() + L"\" in the same folder. " +
+                (names.empty() ? L"Type the name." : L"Pick a name made from the document (the arrow), or type your own.");
+    f[1].label = L"New name:";
+    f[1].text = names.empty() ? now : names[0];
+    f[1].choices = names;
+    while (showForm(app.wnd, app.inst, L"Rename file", f, L"Rename")) {
+        std::wstring to;
+        const filename::Result r = filename::renameFile(old, f[1].text, to);
+        if (r == filename::Result::Same) return;
+        if (r == filename::Result::Ok) {
+            d.setPath(to);
+            changeRecent([&](std::vector<std::wstring>& v) { for (auto& p : v) if (_wcsicmp(p.c_str(), old.c_str()) == 0) p = to; });
+            for (auto& p : app.positions) if (_wcsicmp(p.path.c_str(), old.c_str()) == 0) p.path = to;
+            writeSession();
+            refresh();
+            const size_t s = to.find_last_of(L"\\/");
+            notice(L"Renamed to " + (s == std::wstring::npos ? to : to.substr(s + 1)));
+            return;
+        }
+        std::wstring why;
+        switch (r) {
+            case filename::Result::Exists: why = L"There is already a file called \"" + to.substr(to.find_last_of(L"\\/") + 1) + L"\" in that folder. Choose another name."; break;
+            case filename::Result::Invalid: why = L"That name cannot be used for a file. Type another."; break;
+            case filename::Result::NoFile: why = L"The file is no longer where it was opened from (it was moved or deleted), so it cannot be renamed. Use Save as to save it again."; break;
+            default: why = L"The file could not be renamed. Another program may have it open, or the folder may not allow changes."; break;
+        }
+        MessageBoxW(app.wnd, why.c_str(), kAppName, MB_OK | MB_ICONINFORMATION);
+    }
 }
 
 // ---- opening files ----

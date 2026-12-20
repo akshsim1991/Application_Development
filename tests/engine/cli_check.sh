@@ -819,6 +819,29 @@ for operands, op in pikepdf.parse_content_stream(pg):
 " "$W/inlm.pdf"; }
 check "the stencil mask is kept, in its blue" "grep -q 'mask True True True' '$W/inl.txt'"
 
+echo "== a new name for the file (a tab's Rename): names from the document, and the rename on disk"
+python3 - "$W/inv.pdf" <<'PY'
+import sys
+from reportlab.pdfgen import canvas
+c = canvas.Canvas(sys.argv[1], pagesize=(595, 842))
+c.setTitle('Microsoft Word - Invoice 1043.docx')
+c.setFont('Helvetica-Bold', 24); c.drawString(72, 760, 'Invoice 1043')
+c.setFont('Helvetica', 11); c.drawString(72, 730, 'Issued on 15 December 2026 to Example Ltd.')
+c.drawString(72, 712, 'Due: 12/01/2027 (either way round, so not taken)')
+c.save()
+PY
+"$prog" --names "$W/rich.pdf" "$W/names1.txt" </dev/null >/dev/null 2>&1
+"$prog" --names "$W/inv.pdf" "$W/names2.txt" </dev/null >/dev/null 2>&1
+check "the heading is suggested first" "head -1 '$W/names1.txt' | grep -qx 'Quarterly Report'"
+check "the title without Word's words, and with the date written on the page" "head -1 '$W/names2.txt' | grep -qx 'Invoice 1043' && grep -qx 'Invoice 1043 2026-12-15' '$W/names2.txt' && [ \$(wc -l < '$W/names2.txt') -eq 2 ]"
+mkdir -p "$W/ren" && cp "$W/rich.pdf" "$W/ren/a.pdf" && cp "$W/rich.pdf" "$W/ren/taken.pdf"
+ren() { "$prog" --rename "$@" </dev/null 2>/dev/null; }
+check "a name with characters no system allows is cleaned" "ren '$W/ren/a.pdf' ' Quarterly: Report/2026? ' | grep -q '^ok .*/Quarterly Report-2026.pdf$' && [ -f '$W/ren/Quarterly Report-2026.pdf' ] && [ ! -f '$W/ren/a.pdf' ]"
+check "another file of that name is never replaced" "ren '$W/ren/Quarterly Report-2026.pdf' 'taken.pdf' | grep -q '^exists'; [ \$? -eq 0 ] && [ -f '$W/ren/taken.pdf' ] && [ -f '$W/ren/Quarterly Report-2026.pdf' ] && cmp -s '$W/ren/taken.pdf' '$W/rich.pdf'"
+check "a name Windows keeps for devices gets a mark" "ren '$W/ren/taken.pdf' 'con' | grep -q '/con_.pdf$'"
+check "the same name only in other letters' case is a rename" "ren '$W/ren/Quarterly Report-2026.pdf' 'quarterly report-2026' | grep -q '^ok ' && ls '$W/ren' | grep -qx 'quarterly report-2026.pdf'"
+check "a name of nothing usable is refused" "ren '$W/ren/con_.pdf' ' ?? ' | grep -q '^invalid' && [ -f '$W/ren/con_.pdf' ]"
+
 echo "== letter and word spacing (spaced out, justified, kerned, slanted and narrowed), tagged as Word tags a page"
 # PDFium leaves letter and word spacing (Tc, Tw) out when it writes text. Such lines were split into pieces (one a letter
 # for some files: text then read badly and edits worked on fragments); they are kept whole and their letters written

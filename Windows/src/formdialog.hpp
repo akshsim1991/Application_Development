@@ -7,7 +7,7 @@
 struct FormField {
     enum Kind { Text, Password, Choice, Check, Note } kind = Text;
     std::wstring label;
-    std::vector<std::wstring> choices;   // for Choice
+    std::vector<std::wstring> choices;   // for Choice; for Text, names offered in a drop-down (the text can still be typed)
     std::wstring text;                   // Text/Password value; Note shows it as plain text
     int choice = 0;                      // selected index for Choice
     bool checked = false;                // Check

@@ -3077,7 +3077,7 @@ GroupHit groupAt(Document& d, int page, double x, double y) {
     if (!pg) return g;
     // the picked objects are remembered by number while they are moved: split the text that writing the page again would
     // split now, so the numbers stay right
-    if (contentgen::prepare(d.handle(), pg)) { d.resetText(page); d.pinPage(page); }   // kept loaded: the split is not written yet
+    if (contentgen::prepare(d, pg)) { d.resetText(page); d.pinPage(page); }   // kept loaded: the split is not written yet
     const auto& api = pdfium::api();
     auto bounds = [&](const std::vector<int>& idx) {
         float L = 1e9f, B = 1e9f, R = -1e9f, T = -1e9f;
@@ -3195,7 +3195,7 @@ GroupHit groupsIn(Document& d, int page, double l, double b, double r, double t)
     for (int attempt = 0; attempt < 3; ++attempt) {
         FPDF_PAGE pg = d.page(page);
         if (!pg) return out;
-        if (contentgen::prepare(d.handle(), pg)) { d.resetText(page); d.pinPage(page); pg = d.page(page); }
+        if (contentgen::prepare(d, pg)) { d.resetText(page); d.pinPage(page); pg = d.page(page); }
         const int n = api.FPDFPage_CountObjects(pg);
         const auto sz = d.pageSize(page);
         std::set<int> picked;
@@ -3286,7 +3286,7 @@ bool unwrapCore(Document& d, int page, double x, double y) {
     // would no longer be text, and a paragraph with such lines would be edited only in part: then the page is left as it
     // was, unless it is a character or two. (Other text of the page that becomes a picture, a stamp added over it, does
     // not stop it.)
-    contentgen::prepare(d.handle(), pg);
+    contentgen::prepare(d, pg);
     std::set<FPDF_PAGEOBJECT> before;
     for (int i = 0, n = api.FPDFPage_CountObjects(pg); i < n; ++i)
         if (FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(pg, i); o && api.FPDFPageObj_GetType(o) == FPDF_PAGEOBJ_TEXT && opened.count(o)) before.insert(o);

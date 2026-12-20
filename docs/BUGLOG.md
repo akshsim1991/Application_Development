@@ -2109,10 +2109,29 @@ lists 2026.12.31 with the camera permission.
 - **Tests:** cli_check: the move down is read as -180 (from the edit's trace) and a move with a number left out fails;
   the Mac build check runs cli_check with the app.
 
-**Known, not yet fixed:** text with letter or word spacing (Tc, Tw) is written back as pieces, as PDFium cannot write
-the spacing; it looks the same, but copied text can show a stray space inside a word, and spaced text that is also
-clipped becomes a picture of itself when written. One stress file (S2.pdf, pictures shown only in some layers) differs
-by a thin strip after an edit.
+### B-160 Text with letter or word spacing was cut into pieces when a page was written - Medium (all)
+- **Found:** the 2026.12.15 known issue, and the stress files: after any edit on a page, spaced-out headings, justified
+  lines and Word's spaced text came back as many small text objects (pr12564: 389 objects became 3,983;
+  chrome-text-selection: 218 became 3,456). It looked the same, but copied text could show a stray space inside a
+  word, and the next edit worked on fragments of lines.
+- **Cause:** PDFium leaves letter and word spacing (Tc, Tw) out when it writes text, so lines that use it were split
+  into pieces that each start where their first letter is. A first fix, a marker carrying the spacing that the saved
+  file was patched from, failed on tagged files (Word's): PDFium gives every object of a tagged section the same list
+  of markers, so a marker added to one line was added to the others too, with the wrong spacing.
+- **Fix:** shared/contentgen.cpp keeps such lines whole. PDFium writes each letter's position as kerning (a TJ array),
+  less the spacing it still holds for the line; the page is written once with the letters where they are, read back
+  from a copy, and each line found there by its letters; the gap between where a letter is and where it came out is
+  added to its position, and the page written again. No spacing has to be guessed (it is the same for kerned text and
+  for any font). Lines not found written, or that written alone still differ, are split as before. Also: a letter was
+  taken to be off its line when the text was slanted (measured along the slant, not square to the line), which split
+  slanted text letter by letter.
+- **Tests:** cli_check: spaced-out, justified, kerned and spaced, and slanted and narrowed lines in two tagged
+  sections; a shape moved twice in one go: every letter within 0.05 pt of where it was and each line still one text
+  object (the old engine left 64 pieces). On 10 stress files, letters matched against the original: none moved but
+  what was moved; text objects stay as they were (issue8702 57 to 57, was 183).
+
+**Known, not yet fixed:** one stress file (S2.pdf, pictures shown only in some layers) differs by a thin strip after an
+edit.
 
 **Published:** 2026.12.15 "Cortina" for Windows, macOS, Android and iPhone/iPad (15 December), with B-150 to B-159: Chrome-printed
 PDFs editable (their Type 3 letters rebuilt as fonts), moves that keep their clip and their shadow, inline pictures

@@ -819,6 +819,53 @@ for operands, op in pikepdf.parse_content_stream(pg):
 " "$W/inlm.pdf"; }
 check "the stencil mask is kept, in its blue" "grep -q 'mask True True True' '$W/inl.txt'"
 
+echo "== letter and word spacing (spaced out, justified, kerned, slanted and narrowed), tagged as Word tags a page"
+# PDFium leaves letter and word spacing (Tc, Tw) out when it writes text. Such lines were split into pieces (one a letter
+# for some files: text then read badly and edits worked on fragments); they are kept whole and their letters written
+# where they were. Two lines share one tagged section (/P <</MCID 0>> BDC), as in a tagged Word file.
+python3 - "$W/sp.pdf" <<'PY'
+import sys, pikepdf
+c = b'''/P <</MCID 0>> BDC
+BT /F1 12 Tf 1 0 0 1 60 700 Tm 1.5 Tc (Letters spaced out evenly) Tj ET
+BT /F1 12 Tf 1 0 0 1 60 680 Tm 0 Tc 6 Tw (Justified words with wide gaps here) Tj ET
+EMC
+/P <</MCID 1>> BDC
+BT /F1 12 Tf 1 0 0 1 60 660 Tm 0.4 Tc 2 Tw [(Kerned) -300 (and spaced) 120 (out)] TJ ET
+BT /F1 12 Tf 2 0 0.5 1.5 60 630 Tm 0.75 Tc 3 Tw 80 Tz (Narrowed and slanted) Tj ET
+EMC
+q 0 0 1 rg 60 500 80 80 re f Q
+'''
+pdf = pikepdf.new(); pdf.add_blank_page(page_size=(400, 800))
+pg = pdf.pages[0]
+pg.obj.Contents = pdf.make_stream(c)
+pg.obj.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica)))
+pdf.save(sys.argv[1])
+PY
+# the square moved twice in one go: the second write starts from the letters as the first left them in memory
+run --edit "$W/sp.pdf" "$W/spm.pdf" move 1 100 540 0 -100 move 1 100 440 50 0
+python3 - "$W/sp.pdf" "$W/spm.pdf" > "$W/sp.txt" 2>&1 <<'PY'
+import sys, pikepdf
+from pdfminer.high_level import extract_pages
+from pdfminer.layout import LTChar
+def letters(f):
+    out = []
+    def walk(o):
+        if isinstance(o, LTChar): out.append((o.get_text(), o.x0, o.y0))
+        for c in getattr(o, '_objs', []) or []: walk(c)
+    for p in extract_pages(f): walk(p)
+    return sorted(out, key=lambda t: (-round(t[2]), t[1]))
+a, b = letters(sys.argv[1]), letters(sys.argv[2])
+worst = max(abs(x1 - x2) + abs(y1 - y2) for (_, x1, y1), (_, x2, y2) in zip(a, b)) if len(a) == len(b) else 99
+print('letters', len(a) == len(b) and [t[0] for t in a] == [t[0] for t in b], worst < 0.05, round(worst, 4))
+pdf = pikepdf.open(sys.argv[2])   # (kept: its page is read below)
+shows = sum(1 for _, op in pikepdf.parse_content_stream(pdf.pages[0]) if str(op) in ('Tj', 'TJ', "'", '"'))
+print('whole', shows)
+PY
+check "the square moved, twice" "grep -c 'move ok' '$W/spm.pdf.txt' | grep -q 2"
+check "every letter of the spaced lines is where it was (within 0.05 pt)" "grep -q 'letters True True' '$W/sp.txt'"
+check "each line is still one piece of text" "grep -q 'whole 4$' '$W/sp.txt'"
+grep -q 'letters True True' "$W/sp.txt" && grep -q 'whole 4$' "$W/sp.txt" || cat "$W/sp.txt" "$W/spm.pdf.txt"
+
 echo "== a question paper printed from Word (fonts named CIDFont+F1, a ruled table with justified cells and m³)"
 qpmake() { python3 - "$@" <<'PY'
 import sys, os, pikepdf

@@ -7,11 +7,11 @@ class Document;
 
 namespace contentgen {
 
-// Like FPDFPage_GenerateContent, but text keeps its spacing. PDFium writes each text object as one plain string, which
-// drops word and letter spacing (Tw, Tc) and kerning (numbers in TJ arrays): justified and kerned lines elsewhere on the
-// page would shift. Text objects whose letters are not where plain advances put them are first split into pieces that
-// each start exactly where their first letter is. Objects that cannot be split faithfully (ligatures, letters without a
-// Unicode value, clipped text) are left as they are.
+// Like FPDFPage_GenerateContent, but text keeps its spacing. PDFium leaves out word and letter spacing (Tw, Tc) when it
+// writes text: justified and spaced-out lines elsewhere on the page would shift. A text object with spacing is kept whole
+// and written with its letters' positions (as kerning in a TJ array), so it reads as before; one whose spacing cannot be
+// told apart from its kerning is split into pieces that each start exactly where their first letter is. Objects that
+// cannot be split faithfully (ligatures, letters without a Unicode value, clipped text) are left as they are.
 bool generate(FPDF_DOCUMENT doc, FPDF_PAGE page);
 
 // The same, checked: PDFium cannot write every kind of content back (a fill with a pattern - most gradients - becomes
@@ -29,6 +29,9 @@ bool drawnAsPicture(FPDF_PAGEOBJECT o);
 // there is then nothing left to split. True when objects were split (indices taken before are then stale).
 // With `plainText`, objects are split at kerning too: for text that is about to be set again as a plain string.
 bool prepare(FPDF_DOCUMENT doc, FPDF_PAGE page, bool plainText = false);
+// The same for a document's page, as generate() does it: text with letter and word spacing is kept whole where its
+// spacing can be written back, and only split where it cannot.
+bool prepare(Document& d, FPDF_PAGE page);
 
 // Moves (or scales, turns) an object of the page together with the area it is clipped to, so that what is seen of it
 // moves: FPDFPageObj_Transform leaves the clip where it was, and an object moved out of it was cut off or vanished (pages

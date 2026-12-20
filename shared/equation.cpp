@@ -1412,7 +1412,7 @@ Found at(Document& d, int page, double x, double y, bool anyText) {
     FPDF_PAGE pg = d.page(page);
     if (!pg) return f;
     // objects are remembered by number until the equation is set again: split now what writing the page would split
-    if (contentgen::prepare(d.handle(), pg)) { d.resetText(page); d.pinPage(page); }
+    if (contentgen::prepare(d, pg)) { d.resetText(page); d.pinPage(page); }
     FPDF_TEXTPAGE tp = d.text(page);
     if (!tp) return f;
     const auto& api = pdfium::api();

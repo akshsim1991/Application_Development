@@ -221,6 +221,7 @@
     X(FPDFPage_SetMediaBox)      \
     X(FPDFPageObj_NewTextObj)    \
     X(FPDFText_SetText)          \
+    X(FPDFText_SetPositions)     \
     X(FPDFPageObj_SetFillColor)  \
     X(FPDFPageObj_Transform)     \
     X(FPDFPageObj_GetBounds)     \

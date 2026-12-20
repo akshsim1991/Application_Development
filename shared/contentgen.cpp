@@ -1,5 +1,6 @@
 #include "contentgen.hpp"
 #include "document.hpp"
+#include "platform.hpp"
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -51,16 +53,28 @@ double reach(FPDF_DOCUMENT doc, const Style& s, const std::wstring& text) {
     return w;
 }
 
-// Splits one text object if it needs it. Returns false when the page is unchanged.
+// A text object kept whole although PDFium would leave out its letter and word spacing (Tc, Tw) when it writes it. PDFium
+// writes each letter's position as kerning (numbers in a TJ array), less the spacing it still holds for the object; set
+// to the positions with that spacing added on top, the kerning it writes puts every letter where it is drawn now.
+struct Positioned {
+    FPDF_PAGEOBJECT obj;
+    std::vector<float> shown, written;   // each letter after the first: its offset from the first along the line (text space)
+    std::wstring text;                   // its letters, and where the first is drawn: to find it in a written copy
+    double x0, y0;
+};
+
+// Splits one text object if it needs it, or (with `positioned`) keeps it whole, adding it there with the positions that
+// write its spacing back: the text then stays one object, as it reads. Returns false when the page's objects are unchanged.
 bool split(FPDF_DOCUMENT doc, FPDF_PAGE page, FPDF_PAGEOBJECT obj, const std::vector<Letter>& letters,
-           std::map<std::pair<Style, std::wstring>, double>& advances, bool plainText) {
+           std::map<std::pair<Style, std::wstring>, double>& advances, bool plainText, std::vector<Positioned>* positioned) {
     const auto& api = pdfium::api();
     Style s{api.FPDFTextObj_GetFont(obj), 0, {1, 0, 0, 1, 0, 0}};
     if (!s.font || !api.FPDFTextObj_GetFontSize(obj, &s.size) || !api.FPDFPageObj_GetMatrix(obj, &s.m)) return false;
-    if (FPDF_CLIPPATH cp = api.FPDFPageObj_GetClipPath(obj); cp && api.FPDFClipPath_CountPaths(cp) > 0) return false;
+    const bool clipped = [&] { FPDF_CLIPPATH cp = api.FPDFPageObj_GetClipPath(obj); return cp && api.FPDFClipPath_CountPaths(cp) > 0; }();
+    if (clipped && !positioned) return false;   // pieces would each need the clip
     const double un = std::hypot(s.m.a, s.m.b), vn = std::hypot(s.m.c, s.m.d);
     if (un < 1e-6 || vn < 1e-6) return false;
-    const double ux = s.m.a / un, uy = s.m.b / un, vx = s.m.c / vn, vy = s.m.d / vn;
+    const double ux = s.m.a / un, uy = s.m.b / un;
     wchar_t probe = 0;
     for (const auto& l : letters) if (l.ch > L' ') { probe = l.ch; break; }
     if (!probe) return false;
@@ -84,7 +98,7 @@ bool split(FPDF_DOCUMENT doc, FPDF_PAGE page, FPDF_PAGEOBJECT obj, const std::ve
         const double adv = advance(letters[k - 1].ch);
         if (adv < 0) return false;
         const double dx = letters[k].x - letters[k - 1].x, dy = letters[k].y - letters[k - 1].y;
-        const double along = dx * ux + dy * uy, across = dx * vx + dy * vy;
+        const double along = dx * ux + dy * uy, across = dy * ux - dx * uy;   // (square to the line: slanted text too)
         if (std::fabs(along) < 1e-3 && letters[k - 1].ch > L' ') return false;   // two letters drawn by one glyph (a ligature)
         dev[k] = std::fabs(across) > tol ? 1e9 : along - adv;
         (letters[k - 1].ch == L' ' ? afterSpace : afterLetter).push_back(dev[k]);
@@ -96,7 +110,34 @@ bool split(FPDF_DOCUMENT doc, FPDF_PAGE page, FPDF_PAGEOBJECT obj, const std::ve
                          std::fabs(wordSpacing) * static_cast<double>(afterSpace.size());
     bool kerned = false;
     for (double d : dev) if (std::fabs(d) > 0.003) kerned = true;
-    if (plainText ? !kerned : drift <= tol) return false;   // nothing that would be lost
+    // nothing that would be lost (text kept whole: nothing to set where it is)
+    if ((plainText || positioned) ? !kerned : drift <= tol) return false;
+    // the object's place in the page, so the pieces are drawn at the same depth
+    const int n = api.FPDFPage_CountObjects(page);
+    int index = -1;
+    for (int i = 0; i < n; ++i) if (api.FPDFPage_GetObject(page, i) == obj) { index = i; break; }
+    if (index < 0) return false;   // inside a form object: not written again, nothing to do
+    if (positioned && !plainText) {
+        // kept whole where every letter is on the line: its letters are set where they are now (nothing moves), and the
+        // positions that write them there are measured once the page is written (measure())
+        bool level = letters.size() >= 2;
+        for (double d : dev) if (std::fabs(d) > 1e8) level = false;   // a letter above or below the line
+        if (level) {
+            Positioned p{obj, {}, {}, {}, letters[0].x, letters[0].y};
+            for (size_t k = 1; k < letters.size(); ++k) {
+                const double along = (letters[k].x - letters[0].x) * ux + (letters[k].y - letters[0].y) * uy;
+                p.shown.push_back(static_cast<float>(along / un));   // in text space: along the matrix's x axis
+            }
+            for (const auto& l : letters) p.text += l.ch;
+            p.written = p.shown;
+            // refused when the letters read are not one for each of the object's codes (a code read as two, or none)
+            if (api.FPDFText_SetPositions(obj, p.shown.data(), p.shown.size())) {
+                positioned->push_back(std::move(p));
+                return false;
+            }
+        }
+        if (clipped || drift <= tol) return false;
+    }
     // a new piece wherever a letter is not where a plain string would put it (also at kerning, as pieces have none);
     // letter positions are exact to far better than this
     const double eps = 0.003;
@@ -109,11 +150,6 @@ bool split(FPDF_DOCUMENT doc, FPDF_PAGE page, FPDF_PAGEOBJECT obj, const std::ve
         for (size_t k = a; k < b && blank; ++k) blank = letters[k].ch == L' ';
         if (blank) starts.erase(starts.begin() + static_cast<std::ptrdiff_t>(si));
     }
-    // the object's place in the page, so the pieces are drawn at the same depth
-    const int n = api.FPDFPage_CountObjects(page);
-    int index = -1;
-    for (int i = 0; i < n; ++i) if (api.FPDFPage_GetObject(page, i) == obj) { index = i; break; }
-    if (index < 0) return false;   // inside a form object: not written again, nothing to do
     unsigned fr = 0, fg = 0, fb = 0, fa = 255, sr = 0, sg = 0, sb = 0, sa = 255;
     api.FPDFPageObj_GetFillColor(obj, &fr, &fg, &fb, &fa);
     const bool hasStroke = api.FPDFPageObj_GetStrokeColor(obj, &sr, &sg, &sb, &sa) != 0;
@@ -140,28 +176,40 @@ bool split(FPDF_DOCUMENT doc, FPDF_PAGE page, FPDF_PAGEOBJECT obj, const std::ve
 
 } // namespace
 
-bool prepare(FPDF_DOCUMENT doc, FPDF_PAGE page, bool plainText) {
+namespace {
+
+// The letters of each text object, in order, where they are drawn now. Objects with a letter that cannot be read safely
+// (no Unicode value, or none PDFium is sure of; no position) are `unsafe`.
+void readLetters(FPDF_TEXTPAGE tp, std::vector<FPDF_PAGEOBJECT>& order, std::map<FPDF_PAGEOBJECT, std::vector<Letter>>& letters,
+                 std::map<FPDF_PAGEOBJECT, bool>& unsafe) {
+    const auto& api = pdfium::api();
+    const int n = api.FPDFText_CountChars(tp);
+    for (int i = 0; i < n; ++i) {
+        if (api.FPDFText_IsGenerated(tp, i) == 1) continue;   // a space or line break PDFium adds between objects
+        FPDF_PAGEOBJECT o = api.FPDFText_GetTextObject(tp, i);
+        if (!o) continue;
+        const unsigned ch = api.FPDFText_GetUnicode(tp, i);
+        double x = 0, y = 0;
+        if (!letters.count(o)) order.push_back(o);
+        auto& v = letters[o];
+        if (ch == 0 || ch > 0xFFFF || (ch >= 0xD800 && ch <= 0xDFFF) || api.FPDFText_HasUnicodeMapError(tp, i) == 1 ||
+            !api.FPDFText_GetCharOrigin(tp, i, &x, &y)) { unsafe[o] = true; continue; }
+        if (ch == L'\r' || ch == L'\n') continue;
+        v.push_back({static_cast<wchar_t>(ch), x, y});
+    }
+}
+
+// The splitting of the page's text; with `positioned`, objects that can be are kept whole and added there instead (but
+// not those in `refused`: kept whole, they did not write back as they are drawn).
+bool spacingPass(FPDF_DOCUMENT doc, FPDF_PAGE page, bool plainText, std::vector<Positioned>* positioned,
+                 const std::set<FPDF_PAGEOBJECT>& refused = {}) {
     const auto& api = pdfium::api();
     bool changed = false;
     if (FPDF_TEXTPAGE tp = doc && page ? api.FPDFText_LoadPage(page) : nullptr) {
-        // the letters of each text object, in order, where they are drawn now
         std::vector<FPDF_PAGEOBJECT> order;
         std::map<FPDF_PAGEOBJECT, std::vector<Letter>> letters;
         std::map<FPDF_PAGEOBJECT, bool> unsafe;
-        const int n = api.FPDFText_CountChars(tp);
-        for (int i = 0; i < n; ++i) {
-            if (api.FPDFText_IsGenerated(tp, i) == 1) continue;   // a space or line break PDFium adds between objects
-            FPDF_PAGEOBJECT o = api.FPDFText_GetTextObject(tp, i);
-            if (!o) continue;
-            const unsigned ch = api.FPDFText_GetUnicode(tp, i);
-            double x = 0, y = 0;
-            if (!letters.count(o)) order.push_back(o);
-            auto& v = letters[o];
-            if (ch == 0 || ch > 0xFFFF || (ch >= 0xD800 && ch <= 0xDFFF) || api.FPDFText_HasUnicodeMapError(tp, i) == 1 ||
-                !api.FPDFText_GetCharOrigin(tp, i, &x, &y)) { unsafe[o] = true; continue; }
-            if (ch == L'\r' || ch == L'\n') continue;
-            v.push_back({static_cast<wchar_t>(ch), x, y});
-        }
+        readLetters(tp, order, letters, unsafe);
         std::map<std::pair<Style, std::wstring>, double> advances;
         for (FPDF_PAGEOBJECT o : order) {
             const auto& v = letters[o];
@@ -176,16 +224,51 @@ bool prepare(FPDF_DOCUMENT doc, FPDF_PAGE page, bool plainText) {
             for (size_t i = 0; i + 1 < bytes / 2; ++i) if (buf[i] > L' ') own += static_cast<wchar_t>(buf[i]);
             for (const auto& l : v) if (l.ch > L' ') got += l.ch;
             if (own != got) continue;
-            changed |= split(doc, page, o, v, advances, plainText);
+            changed |= split(doc, page, o, v, advances, plainText, refused.count(o) ? nullptr : positioned);
         }
         api.FPDFText_ClosePage(tp);
     }
     return changed;
 }
 
+// Kept-whole objects set to the positions that write their spacing while the page's content is written, and back to the
+// positions they are drawn at after (until then they are drawn with their spacing twice). Objects no longer on the page
+// (made pictures of themselves) are left alone.
+class Writing {
+public:
+    Writing(FPDF_PAGE page, std::vector<Positioned>& p) : page_(page), p_(p) { set(true); }
+    ~Writing() { set(false); }
+    void set(bool writing) {
+        if (writing == writing_) return;
+        writing_ = writing;
+        const auto& api = pdfium::api();
+        std::set<FPDF_PAGEOBJECT> on;
+        for (int i = 0; i < api.FPDFPage_CountObjects(page_); ++i) on.insert(api.FPDFPage_GetObject(page_, i));
+        for (auto& x : p_) {
+            auto& v = writing ? x.written : x.shown;
+            if (on.count(x.obj)) api.FPDFText_SetPositions(x.obj, v.data(), v.size());
+        }
+    }
+private:
+    FPDF_PAGE page_;
+    std::vector<Positioned>& p_;
+    bool writing_ = false;
+};
+
+} // namespace
+
+bool prepare(FPDF_DOCUMENT doc, FPDF_PAGE page, bool plainText) {
+    return spacingPass(doc, page, plainText, nullptr);
+}
+
+bool prepare(Document& d, FPDF_PAGE page) {
+    std::vector<Positioned> positioned;
+    return spacingPass(d.handle(), page, false, &positioned);
+}
+
 bool generate(FPDF_DOCUMENT doc, FPDF_PAGE page) {
     if (!page) return false;
-    prepare(doc, page, false);
+    prepare(doc, page, false);   // (not checked, so not kept whole: where it would be written cannot be measured)
     return pdfium::api().FPDFPage_GenerateContent(page) != 0;
 }
 
@@ -314,6 +397,54 @@ Shot drawSaved(Document& d, int index, double scale) {
     if (FPDF_PAGE tp = api.FPDF_LoadPage(tmp, index)) { s = draw(tp, scale); api.FPDF_ClosePage(tp); }
     api.FPDF_CloseDocument(tmp);
     return s;
+}
+
+// Where PDFium's writing puts the letters of text kept whole: the page is written with them where they are drawn, read
+// back from a copy, and each object found there by its letters (and where the first is drawn). A position in comes out
+// less the spacing PDFium leaves out, gap by gap (whatever letter and word spacing the object has, kerned or not); so a
+// letter written that much further on comes out where it is drawn. Objects not found in the copy are added to `lost`.
+void measure(Document& d, FPDF_PAGE page, int index, std::vector<Positioned>& kept, std::set<FPDF_PAGEOBJECT>& lost) {
+    const auto& api = pdfium::api();
+    bool read = false;
+    if (!kept.empty() && api.FPDFPage_GenerateContent(page)) {
+        if (FPDF_DOCUMENT tmp = api.FPDF_CreateNewDocument()) {
+            if (api.FPDF_ImportPagesByIndex(tmp, d.handle(), &index, 1, 0))
+                if (FPDF_PAGE cp = api.FPDF_LoadPage(tmp, 0)) {
+                    if (FPDF_TEXTPAGE tp = api.FPDFText_LoadPage(cp)) {
+                        read = true;
+                        std::vector<FPDF_PAGEOBJECT> order;
+                        std::map<FPDF_PAGEOBJECT, std::vector<Letter>> letters;
+                        std::map<FPDF_PAGEOBJECT, bool> unsafe;
+                        readLetters(tp, order, letters, unsafe);
+                        std::set<FPDF_PAGEOBJECT> used;
+                        for (auto& k : kept) {
+                            FPDF_PAGEOBJECT match = nullptr;
+                            for (FPDF_PAGEOBJECT o : order) {
+                                const auto& v = letters[o];
+                                if (used.count(o) || unsafe[o] || v.size() != k.text.size() ||
+                                    std::fabs(v[0].x - k.x0) > 0.05 || std::fabs(v[0].y - k.y0) > 0.05) continue;
+                                bool same = true;
+                                for (size_t i = 0; i < v.size() && same; ++i) same = v[i].ch == k.text[i];
+                                if (same) { match = o; break; }
+                            }
+                            FS_MATRIX m;
+                            const double un = match && api.FPDFPageObj_GetMatrix(match, &m) ? std::hypot(m.a, m.b) : 0;
+                            if (un < 1e-6) { lost.insert(k.obj); continue; }
+                            used.insert(match);
+                            const auto& v = letters[match];
+                            for (size_t i = 1; i < v.size(); ++i) {
+                                const double got = ((v[i].x - v[0].x) * m.a + (v[i].y - v[0].y) * m.b) / (un * un);
+                                k.written[i - 1] = static_cast<float>(2.0 * k.shown[i - 1] - got);
+                            }
+                        }
+                        api.FPDFText_ClosePage(tp);
+                    }
+                    api.FPDF_ClosePage(cp);
+                }
+            api.FPDF_CloseDocument(tmp);
+        }
+    }
+    if (!read) for (const auto& k : kept) lost.insert(k.obj);
 }
 
 struct DevBox { int l, t, r, b; };
@@ -497,13 +628,17 @@ bool flatColoured(FPDF_PAGE pg, double scale, const std::vector<FPDF_PAGEOBJECT>
     return ink > 0 && off * 20 <= ink;   // a few stray pixels where it overlaps itself
 }
 
-// Whether the objects of `group`, written alone, read back as they are drawn now.
+// Whether the objects of `group`, written alone, read back as they are drawn now (text kept whole written as `writing`
+// sets it, when given).
 bool writtenFaithfully(Document& d, FPDF_PAGE pg, int index, double scale, const std::vector<FPDF_PAGEOBJECT>& all,
-                       const std::vector<FPDF_PAGEOBJECT>& group) {
+                       const std::vector<FPDF_PAGEOBJECT>& group, Writing* writing = nullptr) {
     activate(all, &group);
     const Shot want = draw(pg, scale);
     bool same = false;
-    if (pdfium::api().FPDFPage_GenerateContent(pg)) {
+    if (writing) writing->set(true);
+    const bool generated = pdfium::api().FPDFPage_GenerateContent(pg) != 0;
+    if (writing) writing->set(false);
+    if (generated) {
         int count = 0;
         differences(want, drawWritten(d, index, scale), count, 4);
         same = count >= 0 && count <= 4;
@@ -514,14 +649,15 @@ bool writtenFaithfully(Document& d, FPDF_PAGE pg, int index, double scale, const
 
 // The objects of `group` that PDFium cannot write: halves are tried until each is found alone.
 void findUnwritable(Document& d, FPDF_PAGE pg, int index, double scale, const std::vector<FPDF_PAGEOBJECT>& all,
-                    const std::vector<FPDF_PAGEOBJECT>& group, std::vector<FPDF_PAGEOBJECT>& out, int& budget) {
+                    const std::vector<FPDF_PAGEOBJECT>& group, std::vector<FPDF_PAGEOBJECT>& out, int& budget,
+                    Writing* writing = nullptr) {
     if (group.empty() || budget <= 0) return;
     --budget;
-    if (writtenFaithfully(d, pg, index, scale, all, group)) return;
+    if (writtenFaithfully(d, pg, index, scale, all, group, writing)) return;
     if (group.size() == 1) { out.push_back(group[0]); return; }
     const auto mid = group.begin() + static_cast<std::ptrdiff_t>(group.size() / 2);
-    findUnwritable(d, pg, index, scale, all, std::vector<FPDF_PAGEOBJECT>(group.begin(), mid), out, budget);
-    findUnwritable(d, pg, index, scale, all, std::vector<FPDF_PAGEOBJECT>(mid, group.end()), out, budget);
+    findUnwritable(d, pg, index, scale, all, std::vector<FPDF_PAGEOBJECT>(group.begin(), mid), out, budget, writing);
+    findUnwritable(d, pg, index, scale, all, std::vector<FPDF_PAGEOBJECT>(mid, group.end()), out, budget, writing);
 }
 
 // PDFium leaves out pictures held in the content itself (inline images: BI ... ID ... EI) when it writes a page: a page of
@@ -745,15 +881,34 @@ bool drawnAsPicture(FPDF_PAGEOBJECT o) {
 bool generate(Document& d, FPDF_PAGE page) {
     if (!page) return false;
     const auto& api = pdfium::api();
-    prepare(d.handle(), page, false);
     const int index = d.indexOfPage(page);
-    if (index < 0) return api.FPDFPage_GenerateContent(page) != 0;   // not one of the document's pages: unchecked
+    if (index < 0) return generate(d.handle(), page);   // not one of the document's pages: unchecked
+    std::vector<Positioned> positioned;
+    std::set<FPDF_PAGEOBJECT> refused;   // kept whole, these did not write back as they are drawn: split instead
+    spacingPass(d.handle(), page, false, &positioned);
     const double scale = checkScale(page);
     const Shot want = draw(page, scale);   // the page as it should be: its objects as held in memory
     std::vector<DevBox> pictured;          // where objects PDFium cannot write were made pictures of themselves
     keepInlineImages(d, page, index, want, pictured);   // (after the drawing above: one set again wrongly shows as a difference)
+    // where text kept whole is to be written; any not found written is split instead
+    auto place = [&] {
+        for (int tries = 0; tries < 2 && !positioned.empty(); ++tries) {
+            std::set<FPDF_PAGEOBJECT> lost;
+            measure(d, page, index, positioned, lost);
+            if (lost.empty()) return;
+            if (std::getenv("FEATHER_TRACE_WRITE")) std::fprintf(stderr, "contentgen: page %d: %zu objects kept whole not found written: split instead\n", index, lost.size());
+            refused.insert(lost.begin(), lost.end());
+            positioned.clear();
+            spacingPass(d.handle(), page, false, &positioned, refused);
+        }
+    };
+    place();
+    Writing writing(page, positioned);   // (after the drawing above too: drawn now, they would show their spacing twice)
+    bool splitInstead = false;
     for (int round = 0; round < 2; ++round) {
+        writing.set(true);
         if (!api.FPDFPage_GenerateContent(page)) return false;
+        writing.set(false);   // (as drawn again: objects are drawn alone below, to find any PDFium cannot write)
         int count = 0;
         Shot got = drawWritten(d, index, scale);
         std::vector<uint8_t> mask = differences(want, got, count);
@@ -795,14 +950,40 @@ bool generate(Document& d, FPDF_PAGE page) {
         if (count <= 4) return true;
         if (round == 1) return false;
         // the objects drawn where the page differs; those of them PDFium cannot write become pictures of themselves
-        std::vector<FPDF_PAGEOBJECT> all, there;
+        std::vector<FPDF_PAGEOBJECT> all, there, keptThere;
+        std::set<FPDF_PAGEOBJECT> kept;
+        for (const auto& x : positioned) kept.insert(x.obj);
         for (int i = 0; i < api.FPDFPage_CountObjects(page); ++i) {
             FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(page, i);
             if (!o) continue;
             all.push_back(o);
             float l, b, r, t;
-            if (api.FPDFPageObj_GetBounds(o, &l, &b, &r, &t) && touches(mask, want, deviceBox(page, want, l, b, r, t))) there.push_back(o);
+            if (api.FPDFPageObj_GetBounds(o, &l, &b, &r, &t) && touches(mask, want, deviceBox(page, want, l, b, r, t)))
+                (kept.count(o) ? keptThere : there).push_back(o);
         }
+        if (!keptThere.empty() && !splitInstead) {
+            // text kept whole there that, written alone, does not come out as it is drawn (a spacing the letters only
+            // seemed to have) is split into pieces instead, as before, and the page written again (once)
+            std::vector<FPDF_PAGEOBJECT> wrong;
+            int tries = 100;
+            findUnwritable(d, page, index, scale, all, keptThere, wrong, tries, &writing);
+            splitInstead = true;
+            if (std::getenv("FEATHER_TRACE_WRITE")) {
+                std::fprintf(stderr, "contentgen: page %d: %zu of %zu objects kept whole there differ: split instead\n", index, wrong.size(), keptThere.size());
+                for (const auto& k : positioned)
+                    if (std::find(wrong.begin(), wrong.end(), k.obj) != wrong.end())
+                        std::fprintf(stderr, "contentgen:   \"%s\" at %.2f %.2f\n", platform::utf8(k.text.substr(0, 40)).c_str(), k.x0, k.y0);
+            }
+            if (!wrong.empty()) {
+                refused.insert(wrong.begin(), wrong.end());
+                positioned.clear();
+                spacingPass(d.handle(), page, false, &positioned, refused);
+                place();
+                --round;
+                continue;
+            }
+        }
+        // (text kept whole is not among the objects tried alone: drawn, it shows as it does, not as it is written)
         std::vector<FPDF_PAGEOBJECT> bad;
         int budget = 400;   // tries; plenty for a few unwritable objects among many
         findUnwritable(d, page, index, scale, all, there, bad, budget);

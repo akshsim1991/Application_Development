@@ -2,6 +2,23 @@
 
 Free forever. Windows, macOS, Android, iPhone and iPad. Newest first.
 
+## 2026.12.20 "Granada" (20 December 2026)
+
+Windows, macOS, Android, iPhone and iPad. Everything happens on the device.
+
+- New: Rename file from a tab. Right-click a tab on Windows and macOS (a long press on Android, iPhone and iPad) and
+  choose Rename file. Feather PDF suggests names read from the document itself: its heading, its title (without
+  "Microsoft Word -" and ".docx"), and one with the document's date, such as "Invoice 1043 2026-12-15". Pick one or
+  type your own. The file is renamed in its folder and never replaces another file; the tab stays open with any
+  unsaved changes, and the recent list and the page you were reading follow the file. On Android, a file opened from
+  another app can be renamed when that app allows it (Feather PDF says so when it does not). A long press on an
+  Android tab now shows a menu (Rename file, Close tab) instead of closing the tab at once.
+- Fixed: after any edit on a page, spaced-out headings, justified lines and Word's spaced text were cut into many small
+  pieces. They looked the same, but copied text could show a stray space inside a word and the next edit worked on
+  fragments. Such lines now stay whole, every letter where it was. This includes slanted text, which was cut a letter
+  at a time.
+- Fixed (macOS): a file moved or renamed in Finder while open kept showing its old place in Properties.
+
 ## 2026.12.15 "Cortina" (15 December 2026)
 
 Windows, macOS, Android, iPhone and iPad. Editing fixes found with your study notes printed from Chrome and with a

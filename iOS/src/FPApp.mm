@@ -558,7 +558,6 @@
     NSURL* work = [lib URLByAppendingPathComponent:@"Work"];
     NSURL* sub = [work URLByAppendingPathComponent:@"Old"];
     __block FPFiles* files = nil;
-    NSFileManager* fm = NSFileManager.defaultManager;
     auto exists = ^BOOL(NSURL* u) { return [fm fileExistsAtPath:u.path]; };
     [self step:@"file manager" do:^{
         [fm createDirectoryAtURL:sub withIntermediateDirectories:YES attributes:nil error:nil];

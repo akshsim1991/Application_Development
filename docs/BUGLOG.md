@@ -2109,6 +2109,19 @@ lists 2026.12.31 with the camera permission.
 - **Tests:** cli_check: the move down is read as -180 (from the edit's trace) and a move with a number left out fails;
   the Mac build check runs cli_check with the app.
 
+**Known, not yet fixed:** text with letter or word spacing (Tc, Tw) is written back as pieces, as PDFium cannot write
+the spacing; it looks the same, but copied text can show a stray space inside a word, and spaced text that is also
+clipped becomes a picture of itself when written. One stress file (S2.pdf, pictures shown only in some layers) differs
+by a thin strip after an edit.
+
+**Published:** 2026.12.15 "Cortina" for Windows, macOS, Android and iPhone/iPad (15 December), with B-150 to B-159: Chrome-printed
+PDFs editable (their Type 3 letters rebuilt as fonts), moves that keep their clip and their shadow, inline pictures
+kept, edited paragraphs at their place, tables keeping their words, and the Mac command line keeping negative numbers.
+The golden check, cli_check and the real-world check passed on Linux; the Mac build check (cli_check with the app,
+after B-159), the Android build and the Windows UI check passed in CI. Every download matches latest.json. The iPhone
+build waited for a Mac runner (GitHub had none for several tries); it then built and passed its simulator check, and
+2026.12.15 was published for iPhone and iPad the same evening (2026.12.150 in Apple's fields and AltStore's source).
+
 ### B-160 Text with letter or word spacing was cut into pieces when a page was written - Medium (all)
 - **Found:** the 2026.12.15 known issue, and the stress files: after any edit on a page, spaced-out headings, justified
   lines and Word's spaced text came back as many small text objects (pr12564: 389 objects became 3,983;
@@ -2130,13 +2143,31 @@ lists 2026.12.31 with the camera permission.
   object (the old engine left 64 pieces). On 10 stress files, letters matched against the original: none moved but
   what was moved; text objects stay as they were (issue8702 57 to 57, was 183).
 
-**Known, not yet fixed:** one stress file (S2.pdf, pictures shown only in some layers) differs by a thin strip after an
-edit.
+### B-161 New: Rename file from a tab - Feature (all)
+- **Asked:** right-clicking a tab should offer to rename its file, with a name suggested from the document or typed.
+- **Made:** shared/filename.cpp suggests names from the document: its heading (the largest text near the top of page
+  1, on two lines when it goes on, not run into a numbered line after it), its title as the file gives it (without
+  "Microsoft Word - " and ".docx", and not "Untitled" or "Document1"), and one of them with the document's date
+  (written on page 1, read only when day and month cannot be taken for each other, else the day it was made) as
+  YYYY-MM-DD. A typed name is cleaned for every system (no / \ : * ? " < > |, no names Windows keeps for devices). The
+  rename never replaces another file (a change of case alone is allowed) and keeps the file's ending.
+  Windows and macOS: Rename file... in the tab's right-click menu, the names offered in a box that can also be typed
+  in. Android: a long press on a tab shows Rename file... and Close tab (it closed the tab at once), also in the menu;
+  a file from a file app is renamed when that app allows it, else the reason is given. iPhone and iPad: a long press on
+  a tab's name shows Rename File... and Close Tab, each suggested name one tap. On every platform the tab stays open with
+  its unsaved changes and its page, and the recent list and the remembered reading place follow the file.
+- **Found on the way:** a header with a left and a right part ("Annual Plant Report" ... "30 October 2026") was read as
+  one line and suggested as one name; text far apart on a line is now taken as separate pieces.
+- **Tests:** cli_check (engine_check --names and --rename): the heading first, the Word title cleaned and with the
+  date on the page, a header's left part alone, a name with forbidden characters cleaned, another file never replaced,
+  a device name marked, a change of case renamed, a name of nothing refused. 400 corpus files: no crash, and against
+  the names before the header fix only three test files changed. The Mac build check renames a tab's file through the
+  sheet (the name the document suggests) and checks the file, the window's title and the engine's path; the Android
+  and iPhone build checks rename a tab's file, check the tab and the title, and that a file of that name is not
+  replaced.
 
-**Published:** 2026.12.15 "Cortina" for Windows, macOS, Android and iPhone/iPad (15 December), with B-150 to B-159: Chrome-printed
-PDFs editable (their Type 3 letters rebuilt as fonts), moves that keep their clip and their shadow, inline pictures
-kept, edited paragraphs at their place, tables keeping their words, and the Mac command line keeping negative numbers.
-The golden check, cli_check and the real-world check passed on Linux; the Mac build check (cli_check with the app,
-after B-159), the Android build and the Windows UI check passed in CI. Every download matches latest.json. The iPhone
-build waited for a Mac runner (GitHub had none for several tries); it then built and passed its simulator check, and
-2026.12.15 was published for iPhone and iPad the same evening (2026.12.150 in Apple's fields and AltStore's source).
+### B-162 The Mac app kept the old path of a file moved or renamed in Finder while open - Low (macOS)
+- **Found:** reading the Mac code for B-161: macOS tells a document when its file moves and the window's title
+  follows, but the engine kept the path the file was opened from, so Properties showed the old place.
+- **Fix:** FPDocument's setFileURL: gives the engine the new path (macOS/src/FPDocument.mm); Rename File uses it too.
+- **Tests:** the Mac build check's rename checks the engine's path after the rename.

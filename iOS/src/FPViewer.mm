@@ -1,5 +1,6 @@
 #import "FPScan.h"
 #import "FPViewer.h"
+#import "FPFiles.h"
 #import "FPSettings.h"
 #import "FPSheets.h"
 #import "FPSettingsController.h"
@@ -405,6 +406,7 @@
         [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
             act(@"Open another PDF…", @"plus.rectangle.on.rectangle", ^{ [me pickDocument]; }),
             act(@"Scan with the camera…", @"doc.viewfinder", ^{ [me scanWithCamera]; }),
+            act(@"Rename File\u2026", @"pencil", ^{ [me renameTab:me.currentTab]; }),
             act(@"Close this tab", @"xmark.rectangle", ^{ [me closeTab:me.currentTab]; }),
             act(@"Settings", @"gear", ^{ [me showSettings]; }),
         ]],
@@ -611,7 +613,8 @@
     [self updateMenus];
 }
 
-/** The tab strip: each document's name (a dot while it has unsaved changes), × to close it, and + to open another. */
+/** The tab strip: each document's name (a dot while it has unsaved changes), × to close it, and + to open another.
+ *  A long press on a name shows what can be done with the tab (as the desktop apps' right-click): rename its file, close it. */
 - (void)refreshTabs {
     for (UIView* v in _tabStack.arrangedSubviews) { [_tabStack removeArrangedSubview:v]; [v removeFromSuperview]; }
     for (NSUInteger i = 0; i < _tabs.count; ++i) {
@@ -629,6 +632,13 @@
         title.tag = (NSInteger)i;
         [title addTarget:self action:@selector(tabPressed:) forControlEvents:UIControlEventTouchUpInside];
         title.accessibilityLabel = [NSString stringWithFormat:@"Tab %lu: %@", (unsigned long)i + 1, t.name];
+        __weak FPViewer* me = self;
+        const NSInteger index = (NSInteger)i;
+        title.menu = [UIMenu menuWithTitle:t.name children:@[
+            [UIAction actionWithTitle:@"Rename File\u2026" image:[UIImage systemImageNamed:@"pencil"] identifier:nil handler:^(UIAction*) { [me renameTab:index]; }],
+            [UIAction actionWithTitle:@"Close Tab" image:[UIImage systemImageNamed:@"xmark"] identifier:nil handler:^(UIAction*) { [me closeTab:index]; }],
+        ]];
+        title.showsMenuAsPrimaryAction = NO;   // a tap shows the tab; a long press, the menu
         UIButton* close = [UIButton buttonWithType:UIButtonTypeSystem];
         [close setImage:[UIImage systemImageNamed:@"xmark" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightBold]] forState:UIControlStateNormal];
         close.tintColor = on ? UIColor.labelColor : UIColor.whiteColor;
@@ -656,6 +666,90 @@
 }
 
 - (void)tabPressed:(UIButton*)b { [self switchToTab:b.tag]; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Rename File: a name made from the document (its heading, its title, either with its date) or one typed. The tab stays,
+// with its unsaved changes and its page; Recent follows the file. Another file is never replaced.
+
+/** The tab's file, when there is one to rename: the file it came from, or one in Feather PDF's own folder (not a copy
+ *  kept in the caches when the original could not be reached). */
+- (nullable NSURL*)renameableFile:(FPTab*)t {
+    if (t.url) return t.url;
+    NSString* own = [[FPPlaces library].path.stringByStandardizingPath stringByAppendingString:@"/"];
+    NSString* p = t.localPath.stringByStandardizingPath;
+    return p && [p hasPrefix:own] ? [NSURL fileURLWithPath:p] : nil;
+}
+
+- (void)renameTab:(NSInteger)i {
+    if (i < 0 || i >= (NSInteger)_tabs.count) return;
+    [self switchToTab:i];
+    [self askNewName:nil];
+}
+
+- (void)askNewName:(nullable NSString*)typed {
+    if (_current < 0) return;
+    FPTab* t = _tabs[_current];
+    if (![self renameableFile:t]) {
+        [self tell:@"Rename File" message:@"This is the copy Feather PDF kept (the file it came from could not be reached), so there is no file to rename. Use Save a copy\u2026 to keep it under a new name."];
+        return;
+    }
+    NSArray<NSString*>* names = [FPEngine suggestedNames:t.doc];
+    NSString* now = t.name.stringByDeletingPathExtension;
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Rename File"
+        message:[NSString stringWithFormat:@"A new name for \u201C%@\u201D in the same folder.%@", t.name,
+                 names.count ? @" Type one, or choose a name made from the document." : @""] preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField* f) {
+        f.text = typed ?: names.firstObject ?: now;
+        f.clearButtonMode = UITextFieldViewModeWhileEditing;
+        f.autocapitalizationType = UITextAutocapitalizationTypeSentences;
+    }];
+    __weak FPViewer* me = self;
+    __weak UIAlertController* wa = a;
+    void (^rename)(NSString*) = ^(NSString* name) {
+        [me renameShownTo:name done:^(NSString* problem) {
+            if (!problem) return;
+            UIAlertController* b = [UIAlertController alertControllerWithTitle:@"Not renamed" message:problem preferredStyle:UIAlertControllerStyleAlert];
+            [b addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+            [b addAction:[UIAlertAction actionWithTitle:@"Another Name\u2026" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [me askNewName:name]; }]];
+            [me presentViewController:b animated:YES completion:nil];
+        }];
+    };
+    UIAlertAction* typedName = [UIAlertAction actionWithTitle:@"Rename" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        rename(wa.textFields.firstObject.text ?: @""); }];
+    [a addAction:typedName];
+    for (NSString* n in names)
+        [a addAction:[UIAlertAction actionWithTitle:[@"Use \u201C" stringByAppendingFormat:@"%@\u201D", n] style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { rename(n); }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    a.preferredAction = typedName;
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)renameShownTo:(NSString*)typed done:(void (^)(NSString* _Nullable))done {
+    if (_current < 0) { done(nil); return; }
+    FPTab* t = _tabs[_current];
+    NSURL* file = [self renameableFile:t];
+    if (!file) { done(@"There is no file to rename: this is the copy Feather PDF kept."); return; }
+    NSString* clean = [FPEngine cleanName:typed];
+    if (!clean.length) { done(@"That name cannot be used for a file. Type another."); return; }
+    const BOOL scoped = t.url && [t.url startAccessingSecurityScopedResource];
+    NSURL* to = nil;
+    NSString* problem = [FPFiles rename:file to:clean result:&to];   // (coordinated; never over another file; Recent follows)
+    NSURL* kept = nil;
+    if (!problem && to && t.url) {   // the new place as one that can be reached again (made while the permission is in force)
+        NSData* b = [to bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+        BOOL stale = NO;
+        if (b) kept = [NSURL URLByResolvingBookmarkData:b options:0 relativeToURL:nil bookmarkDataIsStale:&stale error:nil];
+    }
+    if (scoped) [t.url stopAccessingSecurityScopedResource];
+    if (problem) { done(problem); return; }
+    if (to && ![to.path isEqualToString:file.path]) {
+        if (t.url) t.url = kept ?: to;
+        else t.localPath = to.path;
+        t.name = to.lastPathComponent;
+        [self updateMenus];
+    }
+    done(nil);
+}
 - (void)tabClosePressed:(UIButton*)b { [self closeTab:b.tag]; }
 
 /** The house: back to the recent documents; each document with unsaved changes is asked about first. */

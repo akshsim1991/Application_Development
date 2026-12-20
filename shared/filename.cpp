@@ -84,6 +84,8 @@ std::vector<Line> firstPageLines(Document& d, double& bodySize) {
     const int n = std::min(api.FPDFText_CountChars(tp), 20000);
     Line cur;
     std::vector<double> sizes, all;
+    double lastRight = 0;
+    const double farApart = d.pageSize(0).w * 0.15;   // a gap this wide on a line parts two pieces of text
     auto finish = [&] {
         cur.text = trim(cur.text);
         if (!sizes.empty() && !cur.text.empty()) {
@@ -105,11 +107,15 @@ std::vector<Line> firstPageLines(Document& d, double& bodySize) {
         if (!api.FPDFText_GetLooseCharBox(tp, i, &r)) continue;
         const double h = std::fabs(r.top - r.bottom);
         if (h <= 0 || h > 2000) continue;
-        if (!sizes.empty() && (h > sizes.back() * 1.3 || h * 1.3 < sizes.back())) {   // text of another size on the line
+        // text of another size on the line, or text far along it (a header's left and right parts: "Annual Report"
+        // ... "30 October 2026"): each a line of its own
+        const double left = std::min(r.left, r.right);
+        if (!sizes.empty() && (h > sizes.back() * 1.3 || h * 1.3 < sizes.back() || left - lastRight > std::max(6 * std::max(h, sizes.back()), farApart))) {
             cur.text.pop_back();
             finish();
             cur.text += c;
         }
+        lastRight = std::max(r.left, r.right);
         sizes.push_back(h);
         all.push_back(h);
         cur.top = sizes.size() == 1 ? std::max(r.top, r.bottom) : std::max<double>(cur.top, std::max(r.top, r.bottom));

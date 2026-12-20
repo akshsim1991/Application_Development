@@ -260,6 +260,32 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
             shot("16-scan")
             a.closeTab(1)
         }
+        // ---- as on Windows and macOS: a tab's Rename file, with a name made from the document ----
+        val original = File(a.intent.getStringExtra(ViewerActivity.EXTRA_PATH) ?: "")
+        val toRename = File(original.parentFile, "rename-me.pdf")
+        stepWhen("rename a tab's file", { a.tabCount == 1 }) {
+            original.copyTo(toRename, true)
+            a.openPathInTab(toRename.path)
+        }
+        stepWhen("renamed", { a.tabCount == 2 && a.documentView.settled }) {
+            val names = Engine.suggestNames(a.documentHandle)
+            check("names are made from the document (${names.joinToString(" | ")})", names.isNotEmpty())
+            val to = File(toRename.parentFile, (names.firstOrNull() ?: "Renamed") + ".pdf")
+            to.delete()
+            var problem: String? = "never answered"
+            a.renameShown(names.firstOrNull() ?: "Renamed") { problem = it }
+            check("the file has the name picked, the tab and title follow (${a.titleShown}; ${problem ?: "ok"})",
+                problem == null && to.exists() && !toRename.exists() && a.titleShown == to.name && a.tabCount == 2)
+            original.copyTo(toRename, true)
+            var clash: String? = null
+            a.renameShown("rename-me") { clash = it }
+            check("another file of that name is never replaced (${clash ?: "renamed"})", clash?.contains("already") == true && to.exists() && toRename.exists() && a.titleShown == to.name)
+            var again: String? = "never answered"
+            a.renameShown(to.name.removeSuffix(".pdf")) { again = it }
+            check("its own name again changes nothing", again == null && to.exists() && a.titleShown == to.name)
+            a.closeTab(1)
+            to.delete(); toRename.delete()
+        }
         main.postDelayed({ next(0) }, 600)
     }
 

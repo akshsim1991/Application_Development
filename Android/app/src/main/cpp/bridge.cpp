@@ -17,6 +17,7 @@
 #include "document.hpp"
 #include "equation.hpp"
 #include "exporter.hpp"
+#include "filename.hpp"
 #include "image.hpp"
 #include "pageobjects.hpp"
 #include "pagecolours.hpp"
@@ -646,6 +647,32 @@ JNIEXPORT jboolean FN(redo)(JNIEnv*, jclass, jlong h) { LOCK; return h && docOf(
 JNIEXPORT jboolean FN(canUndo)(JNIEnv*, jclass, jlong h) { LOCK; return h && docOf(h)->d.canUndo() ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT jboolean FN(canRedo)(JNIEnv*, jclass, jlong h) { LOCK; return h && docOf(h)->d.canRedo() ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT jboolean FN(isModified)(JNIEnv*, jclass, jlong h) { LOCK; return h && docOf(h)->d.dirty() ? JNI_TRUE : JNI_FALSE; }
+
+// Names the file could be given (a tab's Rename file), best first, from the document itself (filename.hpp).
+JNIEXPORT jobjectArray FN(suggestNames)(JNIEnv* env, jclass, jlong h) {
+    LOCK;
+    std::vector<std::wstring> rows;
+    if (h) rows = filename::suggestions(docOf(h)->d);
+    jclass str = env->FindClass("java/lang/String");
+    jobjectArray a = env->NewObjectArray(static_cast<jsize>(rows.size()), str, nullptr);
+    for (size_t i = 0; i < rows.size(); ++i) {
+        jstring s = jstr(env, rows[i]);
+        env->SetObjectArrayElement(a, static_cast<jsize>(i), s);
+        env->DeleteLocalRef(s);
+    }
+    return a;
+}
+
+// A name typed for a file, made one every system accepts (no ".pdf"); empty when nothing usable is left.
+JNIEXPORT jstring FN(cleanName)(JNIEnv* env, jclass, jstring name) { return jstr(env, filename::clean(wstr(env, name))); }
+
+// Renames the file at `path` in its folder, never over another file: "ok|same|exists|invalid|nofile|failed <new path>".
+JNIEXPORT jstring FN(renameFile)(JNIEnv* env, jclass, jstring path, jstring name) {
+    std::wstring to;
+    const filename::Result r = filename::renameFile(wstr(env, path), wstr(env, name), to);
+    static const wchar_t* words[] = {L"ok", L"same", L"exists", L"invalid", L"nofile", L"failed"};
+    return jstr(env, std::wstring(words[static_cast<int>(r)]) + L" " + to);
+}
 
 // The document as it is to be saved (null when it could not be written).
 JNIEXPORT jbyteArray FN(bytesToSave)(JNIEnv* env, jclass, jlong h) {

@@ -64,6 +64,13 @@ NSNotificationName const FPDocumentReloaded = @"FPDocumentReloaded";
 
 - (Document*)pdf { return _pdf.get(); }
 
+// The file has a new place or name (Rename File, Save As, or moved in Finder while open, which macOS tells the document):
+// the engine's path follows, so what it writes or reads by path (reopening, Save) goes to the file where it is now.
+- (void)setFileURL:(NSURL*)url {
+    [super setFileURL:url];
+    if (_pdf && url.isFileURL && url.fileSystemRepresentation) _pdf->setPath(platform::wide(url.fileSystemRepresentation));
+}
+
 - (void)close {
     FPRecoveryForget(self);
     [super close];

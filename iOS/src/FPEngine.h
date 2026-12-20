@@ -94,6 +94,11 @@ typedef NS_ENUM(int, FPExport) { FPExportPNG = 0, FPExportJPEG = 1, FPExportText
 + (BOOL)canUndo:(FPDoc)doc;
 + (BOOL)canRedo:(FPDoc)doc;
 + (BOOL)isModified:(FPDoc)doc;
+/** Names the file could be given (a tab's Rename File), best first, made from the document: its heading, its title, one
+ *  with its date. Without ".pdf". */
++ (NSArray<NSString*>*)suggestedNames:(FPDoc)doc;
+/** A typed name made one every system accepts (no / : and the like), without ".pdf"; empty when nothing is left. */
++ (NSString*)cleanName:(NSString*)name;
 + (nullable NSData*)bytesToSave:(FPDoc)doc;
 + (void)markSaved:(FPDoc)doc;
 

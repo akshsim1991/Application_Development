@@ -42,6 +42,13 @@ object Recents {
         write(ctx, old.map { if (it.uri == uri) it.copy(page = page) else it })
     }
 
+    /** The file was renamed (its address changed): its entry, in its place, with the new address and name. */
+    @Synchronized fun moved(ctx: Context, old: String, new: String, name: String) {
+        val items = list(ctx)
+        if (items.none { it.uri == old }) return
+        write(ctx, items.filter { it.uri != new }.map { if (it.uri == old) it.copy(uri = new, name = name) else it })
+    }
+
     @Synchronized fun remove(ctx: Context, uri: String) = write(ctx, list(ctx).filter { it.uri != uri })
     @Synchronized fun clear(ctx: Context) = write(ctx, emptyList())
     fun pageOf(ctx: Context, uri: String): Int = list(ctx).firstOrNull { it.uri == uri }?.page ?: 0

@@ -11,7 +11,7 @@ namespace form {
 struct Field {
     enum Kind { Text, Password, Choice, Check, Note } kind = Text;
     std::wstring label;
-    std::vector<std::wstring> choices;   // Choice
+    std::vector<std::wstring> choices;   // Choice; Text: names offered beside the box (typed, or one picked)
     std::wstring text;                   // Text / Password value; Note: the text shown
     int choice = 0;                      // Choice: selected index
     bool checked = false;                // Check

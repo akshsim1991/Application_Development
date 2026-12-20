@@ -80,6 +80,8 @@ jobs:
           run env FEATHER_UI_CHECK="$PWD/ui-box" FEATHER_UI_ACTION=uiBoxSelect: FEATHER_UI_WAIT=6 "$app" "$in/hf_basic.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-bar" FEATHER_UI_ACTION=uiToolbarButtons: FEATHER_UI_WAIT=6 "$app" "$in/hf_basic.pdf"
           mkdir -p ui-samples && cp "$in/hf_basic.pdf" ui-samples/hf.pdf
+          cp "$in/hf_basic.pdf" ui-samples/rename-me.pdf
+          run env FEATHER_UI_CHECK="$PWD/ui-rename" FEATHER_UI_ACTION=uiRenameTab: FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=8 "$app" "$PWD/ui-samples/rename-me.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-hf" FEATHER_UI_ACTION=deleteHeaderFooter: FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=8 "$app" "$PWD/ui-samples/hf.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-print" FEATHER_UI_ACTION=printDocument: FEATHER_UI_WAIT=8 "$app" "$in/hf_basic.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-sbs" FEATHER_UI_ACTION=sideBySideWithTab: FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=7 "$app" "$in/qp.pdf" "$in/hf_basic.pdf"
@@ -137,7 +139,10 @@ jobs:
           grep -q "edit bar 1" ui-editmode/trace.txt && grep -Eq "edit mode: tool [0-9]+, page 1 blocks [1-9]" ui-editmode/trace.txt   # one click: the bar and the outlines
           grep -Eq "edit mode click at 200,750: editor 1, caret [0-9]+ of [1-9]" ui-editmode/trace.txt   # a click in text opens the editor there
           grep -q "edit at 200,750: found 1" ui-edpara/trace.txt && grep -q "hidden [1-9]" ui-edpara/trace.txt   # the paragraph editor opens, the page's own text hidden
-          grep -q "tab menu: Open Directory Having This File | Copy the File's Path | Open in New Window | Close Tab | Close Other Tabs" ui-tabmenu/trace.txt
+          grep -q "tab menu: Open Directory Having This File | Copy the File's Path | Rename File… | Open in New Window | Close Tab | Close Other Tabs" ui-tabmenu/trace.txt
+          cat ui-rename/trace.txt | grep -i "rename"
+          grep -q "renamed rename-me.pdf -> Annual Plant Report 2026.pdf" ui-rename/trace.txt && [ -f "ui-samples/Annual Plant Report 2026.pdf" ] && [ ! -f ui-samples/rename-me.pdf ]   # the name the document suggests, on disk
+          grep -Eq "after rename: file Annual Plant Report 2026.pdf, title Annual Plant Report 2026(.pdf)?, engine path .*/ui-samples/Annual Plant Report 2026.pdf, edited 0" ui-rename/trace.txt   # the window and the engine follow
           cat ui-rotate/trace.txt | grep "rotate toolbar"
           grep "box select\|objects picked" ui-box/trace.txt
           grep -Eq "box select: ([2-9]|[1-9][0-9]+) objects" ui-box/trace.txt   # a box with the Move tool picks several, each whole

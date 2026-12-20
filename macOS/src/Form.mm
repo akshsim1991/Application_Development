@@ -90,7 +90,15 @@ void show(NSWindow* window, const std::wstring& title, Fields given, const std::
         switch (f.kind) {
             case Field::Text:
             case Field::Password: {
-                NSTextField* t = f.kind == Field::Password ? [NSSecureTextField textFieldWithString:ns(f.text)] : [NSTextField textFieldWithString:ns(f.text)];
+                NSTextField* t = nil;
+                if (f.kind == Field::Text && !f.choices.empty()) {   // typed, or one of the choices picked (an NSTextField too)
+                    NSComboBox* c = [[NSComboBox alloc] initWithFrame:NSZeroRect];
+                    for (const auto& choice : f.choices) [c addItemWithObjectValue:ns(choice)];
+                    c.completes = NO;
+                    c.numberOfVisibleItems = std::min<NSInteger>(10, static_cast<NSInteger>(f.choices.size()));
+                    c.stringValue = ns(f.text);
+                    t = c;
+                } else t = f.kind == Field::Password ? [NSSecureTextField textFieldWithString:ns(f.text)] : [NSTextField textFieldWithString:ns(f.text)];
                 [t.widthAnchor constraintGreaterThanOrEqualToConstant:280].active = YES;
                 control = t;
                 label = [NSTextField labelWithString:ns(f.label)];

@@ -1,13 +1,16 @@
 // Right-click on a tab, as on Windows: open the folder with the tab's file (Finder, the file selected), copy its path,
-// close it, close the others, move it to a window of its own. macOS draws the tabs itself and its tab menu cannot be
+// rename the file, close it, close the others, move it to a window of its own. macOS draws the tabs itself and its tab menu cannot be
 // added to, so a right-click on a tab shows this menu instead (with macOS's own items in it). When the tab under the
 // pointer cannot be told, macOS's own menu shows as before. The File menu has the folder item too.
 #import <Cocoa/Cocoa.h>
 #import "WindowController.h"
 #import "Trace.h"
 #import "Settings.h"
+#import "FPDocument.h"
+#import "Form.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <algorithm>
+#include "filename.hpp"
 #include "platform.hpp"
 
 // A menu item that runs a block (kept by the item).
@@ -101,6 +104,82 @@ void FPShowFileInFolder(NSDocument* doc) {
     else NSBeep();
 }
 
+// Gives the document's file a new name in its folder (never over another file). The window, its unsaved changes and its
+// place stay; the recent list and the remembered reading place follow the file. Empty when renamed, else why not.
+static std::wstring renameDocument(NSDocument* doc, const std::wstring& name, std::wstring& to) {
+    NSURL* old = doc.fileURL;
+    if (!old.isFileURL || !old.fileSystemRepresentation) return L"The file is not on this Mac's disk, so it cannot be renamed here.";
+    const std::wstring from = platform::wide(old.fileSystemRepresentation);
+    __block filename::Result r = filename::Result::Failed;
+    __block std::wstring got;
+    // coordinated, as macOS asks (the document itself is the presenter: it is told nothing, and is updated below)
+    NSFileCoordinator* c = [[NSFileCoordinator alloc] initWithFilePresenter:doc];
+    NSError* err = nil;
+    [c coordinateWritingItemAtURL:old options:NSFileCoordinatorWritingForMoving error:&err byAccessor:^(NSURL* at) {
+        r = filename::renameFile(platform::wide(at.fileSystemRepresentation), name, got);
+        if (r == filename::Result::Ok) [c itemAtURL:at didMoveToURL:[NSURL fileURLWithPath:form::ns(got)]];
+    }];
+    to = got;
+    if (err && r == filename::Result::Failed) return L"The file could not be renamed: " + form::ws(err.localizedDescription);
+    const std::wstring file = got.substr(got.find_last_of(L'/') + 1);
+    switch (r) {
+        case filename::Result::Ok: break;
+        case filename::Result::Same: return {};
+        case filename::Result::Exists: return L"There is already a file called \u201C" + file + L"\u201D in that folder. Choose another name.";
+        case filename::Result::Invalid: return L"That name cannot be used for a file. Type another.";
+        case filename::Result::NoFile: return L"The file is no longer where it was opened from (it was moved or deleted), so it cannot be renamed. Use Save As to save it again.";
+        default: return L"The file could not be renamed. Another app may be using it, or the folder may not allow changes.";
+    }
+    NSURL* now = [NSURL fileURLWithPath:form::ns(got)];
+    [doc setFileURL:now];   // (FPDocument gives the engine the new path too)
+    for (NSWindowController* w in doc.windowControllers) [w synchronizeWindowTitleWithDocumentName];
+    // the recent list, in its order, with the new name in place of the old one
+    NSDocumentController* dc = [NSDocumentController sharedDocumentController];
+    NSArray<NSURL*>* recent = dc.recentDocumentURLs;
+    BOOL listed = NO;
+    for (NSURL* u in recent) listed = listed || [u.path isEqualToString:old.path] || [u.path isEqualToString:now.path];
+    if (listed) {
+        [dc clearRecentDocuments:nil];
+        for (NSURL* u in recent.reverseObjectEnumerator) [dc noteNewRecentDocumentURL:[u.path isEqualToString:old.path] ? now : u];
+    }
+    // the place the file was being read at
+    NSUserDefaults* ud = NSUserDefaults.standardUserDefaults;
+    NSMutableDictionary* all = [[ud dictionaryForKey:@"positions"] mutableCopy];
+    if (all[old.path]) {
+        all[now.path] = all[old.path];
+        [all removeObjectForKey:old.path];
+        [ud setObject:all forKey:@"positions"];
+        NSMutableArray* order = [[ud arrayForKey:@"positionsOrder"] mutableCopy] ?: [NSMutableArray array];
+        const NSUInteger k = [order indexOfObject:old.path];
+        if (k != NSNotFound) order[k] = now.path;
+        [ud setObject:order forKey:@"positionsOrder"];
+    }
+    FPTrace(@"renamed %@ -> %@", old.lastPathComponent, now.lastPathComponent);
+    return {};
+}
+
+// Rename File...: a name made from the document (its heading, its title, either with its date), or one typed.
+static void renameFile(NSDocument* doc, NSWindow* window) {
+    if (!doc.fileURL || !window) { NSBeep(); return; }
+    std::vector<std::wstring> names;
+    if ([doc isKindOfClass:[FPDocument class]] && ((FPDocument*)doc).pdf) names = filename::suggestions(*((FPDocument*)doc).pdf);
+    std::wstring now = form::ws(doc.fileURL.lastPathComponent.stringByDeletingPathExtension);
+    form::Fields f(2);
+    f[0].kind = form::Field::Note;
+    f[0].text = L"A new name for \u201C" + form::ws(doc.fileURL.lastPathComponent) + L"\u201D in the same folder. " +
+                (names.empty() ? L"Type the name." : L"Pick a name made from the document (the arrow), or type your own.");
+    f[1].label = L"New name:";
+    f[1].text = names.empty() ? now : names[0];
+    f[1].choices = names;
+    __weak NSDocument* weakDoc = doc;
+    form::show(window, L"Rename File", f, L"Rename", [weakDoc](const form::Fields& got) -> std::wstring {
+        NSDocument* d = weakDoc;
+        if (!d) return {};
+        std::wstring to;
+        return renameDocument(d, got[1].text, to);   // a reason keeps the form open, to try another name
+    }, nullptr);
+}
+
 NSMenu* FPTabMenuFor(NSWindow* tab) {
     NSDocument* doc = tab.windowController.document;
     NSURL* url = doc.fileURL;
@@ -114,6 +193,7 @@ NSMenu* FPTabMenuFor(NSWindow* tab) {
         [NSPasteboard.generalPasteboard clearContents];
         [NSPasteboard.generalPasteboard setString:weakDoc.fileURL.path ?: @"" forType:NSPasteboardTypeString];
     });
+    add(m, @"Rename File\u2026", onDisk, ^{ renameFile(weakDoc, weakTab); });
     [m addItem:[NSMenuItem separatorItem]];
     add(m, @"Open in New Window", tab.tabbedWindows.count > 1, ^{ [weakTab moveTabToNewWindow:nil]; });
     [m addItem:[NSMenuItem separatorItem]];
@@ -132,6 +212,16 @@ NSMenu* FPTabMenuFor(NSWindow* tab) {
     NSMutableArray* titles = [NSMutableArray array];
     for (NSMenuItem* i in FPTabMenuFor(self.window).itemArray) if (!i.separatorItem) [titles addObject:[NSString stringWithFormat:@"%@%@", i.title, i.enabled ? @"" : @" (greyed)"]];
     FPTrace(@"tab menu: %@", [titles componentsJoinedByString:@" | "]);
+}
+- (IBAction)uiRenameTab:(id)sender {   // the build check: Rename File... from the tab menu (FEATHER_UI_PRESS presses Rename)
+    FPTrace(@"rename from %@", [(NSDocument*)self.document fileURL].lastPathComponent);
+    for (NSMenuItem* i in FPTabMenuFor(self.window).itemArray)
+        if ([i.title hasPrefix:@"Rename File"]) { [NSApp sendAction:i.action to:i.target from:i]; break; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        FPDocument* d = self.document;
+        FPTrace(@"after rename: file %@, title %@, engine path %s, edited %d", d.fileURL.lastPathComponent, self.window.title,
+                d.pdf ? platform::utf8(d.pdf->path()).c_str() : "", d.isDocumentEdited);
+    });
 }
 @end
 

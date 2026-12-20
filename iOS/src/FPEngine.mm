@@ -12,6 +12,7 @@
 #include "document.hpp"
 #include "equation.hpp"
 #include "exporter.hpp"
+#include "filename.hpp"
 #include "pageobjects.hpp"
 #include "pagecolours.hpp"
 #include "pdfium_api.hpp"
@@ -400,6 +401,14 @@ NSValue* box(double l, double b, double r, double t) { return [NSValue valueWith
 + (BOOL)canUndo:(FPDoc)doc { LOCK; return doc && docOf(doc)->d.canUndo(); }
 + (BOOL)canRedo:(FPDoc)doc { LOCK; return doc && docOf(doc)->d.canRedo(); }
 + (BOOL)isModified:(FPDoc)doc { LOCK; return doc && docOf(doc)->d.dirty(); }
+
++ (NSArray<NSString*>*)suggestedNames:(FPDoc)doc {
+    LOCK;
+    NSMutableArray* out = [NSMutableArray array];
+    if (doc) for (const auto& n : filename::suggestions(docOf(doc)->d)) [out addObject:ns(n)];
+    return out;
+}
++ (NSString*)cleanName:(NSString*)name { return ns(filename::clean(ws(name ?: @""))); }
 
 + (NSData*)bytesToSave:(FPDoc)doc {
     LOCK;

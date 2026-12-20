@@ -830,9 +830,20 @@ c.setFont('Helvetica', 11); c.drawString(72, 730, 'Issued on 15 December 2026 to
 c.drawString(72, 712, 'Due: 12/01/2027 (either way round, so not taken)')
 c.save()
 PY
+python3 - "$W/hdr.pdf" <<'PY'
+import sys
+from reportlab.pdfgen import canvas
+c = canvas.Canvas(sys.argv[1], pagesize=(595, 842))
+c.setFont('Helvetica', 9); c.drawString(40, 810, 'Annual Plant Report'); c.drawRightString(555, 810, '30 October 2026')
+c.setFont('Helvetica', 11)
+for i in range(12): c.drawString(72, 760 - 15 * i, 'Body text that runs on in lines of the same size, as a report does.')
+c.save()
+PY
 "$prog" --names "$W/rich.pdf" "$W/names1.txt" </dev/null >/dev/null 2>&1
 "$prog" --names "$W/inv.pdf" "$W/names2.txt" </dev/null >/dev/null 2>&1
 check "the heading is suggested first" "head -1 '$W/names1.txt' | grep -qx 'Quarterly Report'"
+"$prog" --names "$W/hdr.pdf" "$W/names3.txt" </dev/null >/dev/null 2>&1
+check "a header's left part alone (not run into the date at its right)" "head -1 '$W/names3.txt' | grep -qx 'Annual Plant Report' && grep -qx 'Annual Plant Report 2026-10-30' '$W/names3.txt'"
 check "the title without Word's words, and with the date written on the page" "head -1 '$W/names2.txt' | grep -qx 'Invoice 1043' && grep -qx 'Invoice 1043 2026-12-15' '$W/names2.txt' && [ \$(wc -l < '$W/names2.txt') -eq 2 ]"
 mkdir -p "$W/ren" && cp "$W/rich.pdf" "$W/ren/a.pdf" && cp "$W/rich.pdf" "$W/ren/taken.pdf"
 ren() { "$prog" --rename "$@" </dev/null 2>/dev/null; }

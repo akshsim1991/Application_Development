@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.text.InputType
 import android.view.Gravity
@@ -291,7 +292,8 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         updateMenus()
     }
 
-    /** The tab strip: each document's name (a dot while it has unsaved changes), × to close it, and + to open another. */
+    /** The tab strip: each document's name (a dot while it has unsaved changes), × to close it, and + to open another.
+     *  A long press shows what can be done with the tab (as the desktop apps' right-click): rename its file, close it. */
     private fun refreshTabs() {
         if (!::tabStrip.isInitialized) return
         tabStrip.removeAllViews()
@@ -308,7 +310,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
                     cornerRadii = floatArrayOf(dp(8).toFloat(), dp(8).toFloat(), dp(8).toFloat(), dp(8).toFloat(), 0f, 0f, 0f, 0f)
                 }
                 setOnClickListener { switchTo(i) }
-                setOnLongClickListener { closeTab(i); true }
+                setOnLongClickListener { v -> tabMenu(i, v); true }
                 contentDescription = "Tab ${i + 1}: ${t.name}"
             }
             cell.addView(TextView(this).apply {
@@ -339,6 +341,149 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             setOnClickListener { pickDocument() }
         }, LinearLayout.LayoutParams(dp(44), dp(40)).apply { setMargins(0, dp(4), 0, 0) })
         tabScroll.post { tabStrip.getChildAt(current)?.let { c -> tabScroll.requestChildRectangleOnScreen(c, android.graphics.Rect(0, 0, c.width, c.height), false) } }
+    }
+
+    /** A long press on tab `i`: rename its file, or close it. */
+    private fun tabMenu(i: Int, anchor: View) {
+        val m = android.widget.PopupMenu(this, anchor)
+        m.menu.add(0, 1, 0, "Rename file\u2026")
+        m.menu.add(0, 2, 1, "Close tab")
+        m.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> { switchTo(i); renameFile() }
+                2 -> closeTab(i)
+            }
+            true
+        }
+        m.show()
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Rename file: a name made from the document (its heading, its title, either with its date) or one typed. The tab
+    // stays, with its unsaved changes and its page; the recent list follows the file. Another file is never replaced.
+
+    /** Whether the app the document came from lets its file be renamed (a document of a file app that says so). */
+    private fun renameable(u: Uri): Boolean = runCatching {
+        DocumentsContract.isDocumentUri(this, u) &&
+            contentResolver.query(u, arrayOf(DocumentsContract.Document.COLUMN_FLAGS), null, null, null)?.use { c ->
+                c.moveToFirst() && (c.getInt(0) and DocumentsContract.Document.FLAG_SUPPORTS_RENAME) != 0
+            } == true
+    }.getOrDefault(false)
+
+    /** The file's own ending (".pdf", ".PDF"), kept when it is renamed. */
+    private fun endingOf(n: String): String = n.substringAfterLast('.', "").let { if (it.isNotEmpty() && it.length <= 5 && n.length > it.length + 1) ".$it" else ".pdf" }
+
+    fun renameFile() {
+        if (doc == 0L) return
+        val u = uri
+        val path = if (u == null) localPath?.takeIf { File(it).exists() } else null
+        if (path == null && (u == null || !renameable(u))) {
+            AlertDialog.Builder(this).setTitle("Rename file")
+                .setMessage("The app that gave Feather PDF \u201C$name\u201D does not let it be renamed from here. Rename it in the Files app, or use Save a copy\u2026 to keep it under a new name.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val names = Engine.suggestNames(doc).toList()
+        val ending = endingOf(name)
+        val now = if (name.endsWith(ending, ignoreCase = true)) name.dropLast(ending.length) else name
+        val field = EditText(this).apply {
+            setText(names.firstOrNull() ?: now)
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setSelectAllOnFocus(true)
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(field) }
+        if (names.isNotEmpty()) {
+            box.addView(TextView(this).apply {
+                text = "Made from the document (tap one):"
+                textSize = 13f
+                setPadding(0, dp(12), 0, dp(2))
+            })
+            for (n in names) box.addView(TextView(this).apply {
+                text = n
+                textSize = 16f
+                setPadding(0, dp(10), 0, dp(10))
+                setTextColor(Color.rgb(0x1E, 0x6F, 0xD9))
+                setOnClickListener { field.setText(n); field.setSelection(n.length) }
+            })
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Rename file")
+            .setMessage("A new name for \u201C$name\u201D in the same folder.")
+            .setView(padded(box)).setPositiveButton("Rename", null).setNegativeButton("Cancel", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                renameShown(field.text.toString()) { problem -> if (problem == null) dialog.dismiss() else field.error = problem }
+            }
+        }
+        field.setOnEditorActionListener { _, id, _ ->
+            if (id == EditorInfo.IME_ACTION_DONE) { dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick(); true } else false
+        }
+        dialog.show()
+        field.requestFocus()
+    }
+
+    /** Renames the shown document's file to `typed` (cleaned; its ending kept); `done` gets null, or why not. */
+    fun renameShown(typed: String, done: (String?) -> Unit) {
+        if (doc == 0L) { done(null); return }
+        val u = uri
+        val path = if (u == null) localPath else null
+        if (path != null) {   // a file of the app's own (the build check)
+            val r = Engine.renameFile(path, typed)
+            val to = r.substringAfter(' ', "")
+            when (r.substringBefore(' ')) {
+                "ok" -> {
+                    localPath = to; name = File(to).name
+                    tabs.getOrNull(current)?.let { it.localPath = to; it.name = name }
+                    renamed(name, null)
+                    done(null)
+                }
+                "same" -> done(null)
+                "exists" -> done("There is already a file called \u201C${File(to).name}\u201D in that folder. Choose another name.")
+                "invalid" -> done("That name cannot be used for a file. Type another.")
+                "nofile" -> done("The file is no longer where it was opened from, so it cannot be renamed. Use Save a copy\u2026 to save it again.")
+                else -> done("The file could not be renamed.")
+            }
+            return
+        }
+        if (u == null) { done(null); return }
+        val clean = Engine.cleanName(typed)
+        if (clean.isEmpty()) { done("That name cannot be used for a file. Type another."); return }
+        val wanted = clean + endingOf(name)
+        if (wanted == name) { done(null); return }
+        busy.visibility = View.VISIBLE
+        val shown = doc
+        io.execute {
+            val r = runCatching { DocumentsContract.renameDocument(contentResolver, u, wanted) }
+            main.post {
+                busy.visibility = View.GONE
+                val nu = r.getOrNull()
+                if (nu == null) {
+                    done(when (r.exceptionOrNull()) {
+                        is java.io.FileNotFoundException -> "The file is no longer where it was opened from, so it cannot be renamed. Use Save a copy\u2026 to save it again."
+                        is SecurityException, is UnsupportedOperationException -> "The app that gave Feather PDF this file does not let it be renamed from here. Rename it in the Files app."
+                        else -> "The file could not be renamed${r.exceptionOrNull()?.message?.let { ": $it" } ?: "."}"
+                    })
+                    return@post
+                }
+                runCatching { contentResolver.takePersistableUriPermission(nu, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                val newName = displayName(nu)
+                Recents.moved(this, u.toString(), nu.toString(), newName)
+                // the tab of that document (the one shown, unless another was shown meanwhile)
+                val t = tabs.firstOrNull { it.uri == u } ?: tabs.getOrNull(current)
+                if (doc == shown && uri == u) { uri = nu; name = newName }
+                t?.let { it.uri = nu; it.name = newName }
+                renamed(newName, if (newName != wanted) "A file called \u201C$wanted\u201D is already there, so this one is now \u201C$newName\u201D." else null)
+                done(null)
+            }
+        }
+    }
+
+    private fun renamed(newName: String, note: String?) {
+        title = name
+        refreshTabs()
+        updateMenus()
+        Toast.makeText(this, note ?: "Renamed to $newName", if (note != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
     }
 
     /** + in the tab strip: one or more PDFs, each in a tab. */
@@ -727,6 +872,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         menu.add(0, M_REDACT, 9, "Redact the marked areas…")
         menu.add(0, M_SCAN, 13, "Scan with the camera…")
         menu.add(0, M_OPEN, 13, "Open another PDF…")
+        menu.add(0, M_RENAME, 14, "Rename file\u2026")
         menu.add(0, M_CLOSE_TAB, 14, "Close this tab")
         menu.add(0, M_COLOURS, 8, "Page colours…")
         menu.add(0, M_ROTATE, 9, "Turn this page")
@@ -740,7 +886,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
     private fun updateMenus() {
         val m = menuRef ?: return
         val open = doc != 0L
-        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_EXPORT, M_BLUR_FIND, M_SENSITIVE))
+        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_RENAME, M_EXPORT, M_BLUR_FIND, M_SENSITIVE))
             m.findItem(id)?.isEnabled = open
         m.findItem(M_REDACT)?.isEnabled = open && Engine.redactionMarks(doc).isNotEmpty()
         m.findItem(M_UNDO)?.isEnabled = open && Engine.canUndo(doc)
@@ -762,6 +908,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             M_PAGES -> { setSidebar(true); showSidebarPage(0) }
             M_OPEN -> pickDocument()
             M_CLOSE_TAB -> closeTab(current)
+            M_RENAME -> renameFile()
             M_COLOURS -> chooseColours()
             M_ROTATE -> if (Engine.rotatePages(doc, intArrayOf(view.currentPage), 1)) changedDocument()
             M_DELETE -> deletePage()
@@ -1450,6 +1597,6 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         private const val REQ_OPEN = 2
         private const val REQ_SCAN = 3
         private const val M_EXPORT = 17; private const val M_BLUR_FIND = 18; private const val M_SENSITIVE = 19; private const val M_REDACT = 20
-        private const val M_SCAN = 21
+        private const val M_SCAN = 21; private const val M_RENAME = 22
     }
 }

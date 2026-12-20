@@ -25,6 +25,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^opened)(void);   // the build check: called when a document has opened
 - (void)switchToTab:(NSInteger)i;
 - (void)closeTab:(NSInteger)i;
+/** Rename File (a long press on the tab): asks for the new name, one made from the document or typed. */
+- (void)renameTab:(NSInteger)i;
+/** Renames the shown document's file to `name` in its folder; `done` gets nil, or why not (the build check). */
+- (void)renameShownTo:(NSString*)name done:(void (^)(NSString* _Nullable problem))done;
 - (void)setSidebar:(BOOL)open;
 - (void)setFullScreen:(BOOL)on;
 - (void)chooseTool:(FPTool)t;

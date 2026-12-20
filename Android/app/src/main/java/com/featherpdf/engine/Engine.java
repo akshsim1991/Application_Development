@@ -106,6 +106,12 @@ public final class Engine {
     public static native boolean canUndo(long doc);
     public static native boolean canRedo(long doc);
     public static native boolean isModified(long doc);
+    /** Names the file could be given, best first, made from the document (its heading, its title, with its date). */
+    public static native String[] suggestNames(long doc);
+    /** A typed name made one every system accepts, without ".pdf"; empty when nothing usable is left. */
+    public static native String cleanName(String name);
+    /** Renames the file at path in its folder, never over another file: "ok|same|exists|invalid|nofile|failed newPath". */
+    public static native String renameFile(String path, String name);
     /**
      * Blur out (the desktop apps' Blur out): areas holds page, left, bottom, right, top for each area. What is under them
      * is taken out of the file and a blurred picture put in its place; the rest of the page stays. One undo step.

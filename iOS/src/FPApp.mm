@@ -518,6 +518,33 @@
         [me shot:@"18-scan"];
         if (v.tabCount == 2) [v closeTab:1];
     }];
+    // ---- as on Windows, macOS and Android: a tab's Rename File, with a name made from the document ----
+    NSString* renameMe = [_out stringByAppendingPathComponent:@"rename-me.pdf"];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    [self step:@"rename a tab's file" when:^BOOL { return v.tabCount == 1; } do:^{
+        [fm removeItemAtPath:renameMe error:nil];
+        [fm copyItemAtPath:self->_in toPath:renameMe error:nil];
+        [v openPath:renameMe];
+    }];
+    [self step:@"renamed" when:^BOOL { return v.tabCount == 2 && v.pagesView.settled; } do:^{
+        NSArray<NSString*>* names = [FPEngine suggestedNames:v.document];
+        [me check:[NSString stringWithFormat:@"names are made from the document (%@)", [names componentsJoinedByString:@" | "]] ok:names.count > 0];
+        NSString* want = names.firstObject ?: @"Renamed";
+        NSString* to = [self->_out stringByAppendingPathComponent:[want stringByAppendingString:@".pdf"]];
+        [fm removeItemAtPath:to error:nil];
+        __block NSString* problem = @"never answered";
+        [v renameShownTo:want done:^(NSString* p) { problem = p; }];
+        [me check:[NSString stringWithFormat:@"the file has the name picked, the tab and title follow (%@; %@)", v.title, problem ?: @"ok"]
+               ok:!problem && [fm fileExistsAtPath:to] && ![fm fileExistsAtPath:renameMe] && [v.title isEqualToString:to.lastPathComponent] && v.tabCount == 2];
+        [fm copyItemAtPath:self->_in toPath:renameMe error:nil];
+        __block NSString* clash = nil;
+        [v renameShownTo:@"rename-me" done:^(NSString* p) { clash = p; }];
+        [me check:[NSString stringWithFormat:@"another file of that name is never replaced (%@)", clash ?: @"renamed"]
+               ok:[clash containsString:@"already"] && [fm fileExistsAtPath:to] && [fm fileExistsAtPath:renameMe] && [v.title isEqualToString:to.lastPathComponent]];
+        [v closeTab:1];
+        [fm removeItemAtPath:to error:nil];
+        [fm removeItemAtPath:renameMe error:nil];
+    }];
     [self step:@"settings" do:^{
         UINavigationController* n = [[UINavigationController alloc] initWithRootViewController:[FPSettingsController new]];
         [v presentViewController:n animated:NO completion:nil];

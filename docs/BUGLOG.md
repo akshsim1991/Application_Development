@@ -2171,3 +2171,11 @@ build waited for a Mac runner (GitHub had none for several tries); it then built
   follows, but the engine kept the path the file was opened from, so Properties showed the old place.
 - **Fix:** FPDocument's setFileURL: gives the engine the new path (macOS/src/FPDocument.mm); Rename File uses it too.
 - **Tests:** the Mac build check's rename checks the engine's path after the rename.
+
+**Published:** 2026.12.20 "Granada" for Windows, macOS, Android and iPhone/iPad (20 December), with B-160 to B-162:
+Rename file from a tab (names made from the document, or typed; never over another file), spaced and justified text
+kept whole when a page is written, and the Mac's engine following a file moved in Finder. The golden check, cli_check
+and the real-world check passed on Linux; the Mac build check (cli_check with the app, and a rename through the sheet),
+the Android emulator check and the iPhone simulator check (each renaming a tab's file) and the Windows UI check passed
+in CI. On the way, the iPhone build stopped on a variable declared twice in its self-test (fixed before the release
+build). Every download matches latest.json.

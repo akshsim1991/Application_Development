@@ -19,8 +19,8 @@ A self-signed certificate does **not** help real users: Windows does not trust i
 Install the Windows SDK (it contains `signtool.exe`), then after building:
 ```bat
 signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a build\FeatherClipboardManager.exe
-signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a releases\FeatherClipboardManager-Setup-3.2.0.exe
-signtool verify /pa /v releases\FeatherClipboardManager-Setup-3.2.0.exe
+signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a releases\FeatherClipboardManager-Setup-3.2.1.exe
+signtool verify /pa /v releases\FeatherClipboardManager-Setup-3.2.1.exe
 ```
 (`/a` picks the best certificate; your certificate seller's instructions may add options for their token or cloud service.) Build the unsigned installer first with `scripts/make_installer.sh` (it needs NSIS and MinGW, so on Windows run it in WSL), sign the program **before** the installer is built if you want the signed program inside it, then sign the installer.
 

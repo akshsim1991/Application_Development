@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.2.1
+* **Automatic updates (optional):** Settings > General > "Install new versions by itself when the window is hidden in the tray". The installer is downloaded in the background, its SHA-256 is checked, and it is installed quietly and the program restarts. If the window is open or the history is locked, nothing is interrupted: the normal "Update now / Later" prompt is used instead. Off by default. Compiled only, not run.
+
 ## 3.2.0 — automation
 * **Macros** (More > Macros, Settings > Automation): a named list of steps (paste an item, type text, press Tab/Enter, wait). Record one by pasting items in order.
 * **Nine clipboard slots:** Shift+F1..F9 puts the selected item in a slot, F1..F9 pastes it (optionally Ctrl+Alt+F1..F9 from any program).

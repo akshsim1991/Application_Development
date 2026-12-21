@@ -247,7 +247,7 @@ std::vector<Field> Fields(Settings& s) {
         {L"MaxEntryMB", 0, &s.maxEntryMB, 0, 100000, true}, {L"MaskPreviews", 1, &s.maskPreviews, 0, 1, true}, {L"FontSize", 0, &s.fontSize, 0, 2, true},
         {L"Accent", 0, &s.accent, 0, 4, true}, {L"PreviewLen", 0, &s.previewLen, 0, 2, true}, {L"AlwaysOnTop", 1, &s.alwaysOnTop, 0, 1, true}, {L"Logging", 1, &s.logging, 0, 1, true},
         {L"Pipelines", 2, &s.pipelines, 0, 0, true}, {L"AskedAutostart", 1, &s.askedAutostart, 0, 1, false}, {L"ToldAboutTray", 1, &s.toldAboutTray, 0, 1, false},
-        {L"CheckUpdates", 1, &s.checkUpdates, 0, 1, true}, {L"SkipVersion", 2, &s.skipVersion, 0, 0, false},
+        {L"CheckUpdates", 1, &s.checkUpdates, 0, 1, true}, {L"AutoInstallUpdates", 1, &s.autoInstallUpdates, 0, 1, true}, {L"SkipVersion", 2, &s.skipVersion, 0, 0, false},
         {L"PinnedFirst", 1, &s.pinnedFirst, 0, 1, true}, {L"MonoPreview", 0, &s.monoPreview, 0, 2, true},
         {L"Encrypt", 1, &s.encrypt, 0, 1, false}, {L"LockEnabled", 1, &s.lockEnabled, 0, 1, true}, {L"LockMinutes", 0, &s.lockMinutes, 0, 1440, true}, {L"LockOnSession", 1, &s.lockOnSession, 0, 1, true},
         {L"GridView", 1, &s.gridView, 0, 1, true}, {L"RowSpacing", 0, &s.rowSpacing, 0, 2, true}, {L"ThumbCacheMB", 0, &s.thumbCacheMB, 4, 1024, true},

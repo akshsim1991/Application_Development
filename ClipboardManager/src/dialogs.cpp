@@ -432,6 +432,7 @@ void ShowSettingsDialog(HWND parent) {
     HWND cSound = chk(0, T(L"Play a sound when something is copied"), g_set.sound);
     HWND cToast = chk(0, T(L"Show a small notification when something is copied"), g_set.toast);
     HWND cUpd = chk(0, T(L"Look for new versions when it starts (reads only a small version file)"), g_set.checkUpdates);
+    HWND cAutoUpd = chk(0, T(L"Install new versions by itself when the window is hidden in the tray (then restarts quietly)"), g_set.autoInstallUpdates);
     y += 6;
     oneLine(0, T(L"Language:"), y, 120);
     std::vector<std::wstring> langs;
@@ -703,6 +704,7 @@ void ShowSettingsDialog(HWND parent) {
             n.sound = GetCheck(cSound);
             n.toast = GetCheck(cToast);
             n.checkUpdates = GetCheck(cUpd);
+            n.autoInstallUpdates = GetCheck(cAutoUpd);
             n.language = d.chosen[600];
             n.recordImages = GetCheck(cPics);
             n.recordFiles = GetCheck(cFiles);

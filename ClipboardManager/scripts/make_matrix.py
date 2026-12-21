@@ -206,7 +206,7 @@ S = {
 'A11Y-009': (N, 'Not implemented.'),
 'MAINT-001': (UU, 'Per-user, no administrator, no service, statically linked (no runtime to install).'),
 'MAINT-002': (T, 'Run under Wine: asks (or /DELETEDATA) about history; keeps it by default.'),
-'MAINT-003': (UU, 'About dialog and file properties show 3.2.0.'),
+'MAINT-003': (UU, 'About dialog and file properties show 3.2.1.'),
 'MAINT-004': (T, 'Single self-contained installer (about 0.7 MB).'),
 'MAINT-005': (X, 'EXCLUDED by your decision (not portable).'),
 'MAINT-006': (T, 'W: content-free local log.'),
@@ -266,7 +266,7 @@ S.update({
 'ADV-006': (UU, 'More > Timeline: items per day with bars; pick a day to filter. DayHistogram is unit-tested.'),
 'ADV-002': (UU, 'Tags and saved searches act as named collections; snippets are a reusable library.'),
 })
-# ---- 3.2.0 changes (compiled only; portable parts - hashes, highlighting, Markdown, macro/profile/binding parsing, export, generations - are unit-tested)
+# ---- 3.2.1 changes (compiled only; portable parts - hashes, highlighting, Markdown, macro/profile/binding parsing, export, generations - are unit-tested)
 S.update({
 'PASTE-015': (UU, 'Macros (Settings > Automation, More > Macros): paste items, text, Tab/Enter, pauses in order; can be recorded. ParseMacro is unit-tested; playback was not run.'),
 'ADV-001': (UU, 'Nine clipboard slots: Shift+F1..F9 puts the selected item in a slot, F1..F9 pastes it; optionally Ctrl+Alt+F1..F9 from any program.'),

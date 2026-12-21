@@ -2475,6 +2475,32 @@ static void RunUpdateFlow(const UpdateInfo& info) {
     DestroyWindow(g_main);     // the installer waits for this process to end, installs, and starts the new version
 }
 
+static std::atomic<bool> g_autoUpdating{false};
+static void LaunchInstaller(const std::wstring& path) {
+    std::wstring args = L"/S /relaunch /waitfor=" + std::to_wstring(GetCurrentProcessId());
+    if ((INT_PTR)ShellExecuteW(g_main, L"open", path.c_str(), args.c_str(), nullptr, SW_HIDE) <= 32) { LogEvent(L"The automatic update could not start the installer."); return; }
+    DestroyWindow(g_main);
+}
+// downloads and checks the installer on a worker thread; the UI thread installs it only while the window is still hidden
+static void StartAutoUpdate(const UpdateInfo& info) {
+    if (g_autoUpdating.exchange(true)) return;
+    HWND notify = g_main;
+    std::string url = info.rel.url, via = info.via, sha = info.rel.sha256;
+    std::wstring version = core::FromUtf8(info.rel.version);
+    std::thread([=]() {
+        std::string setup; std::wstring err;
+        bool ok = UpdateDownload(url, setup, err, via, [](long long, long long) { return true; });
+        std::wstring* path = nullptr;
+        if (ok && !sha.empty() && core::Sha256Hex(setup) == core::ToUtf8(core::Lower(core::FromUtf8(sha)))) {
+            wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
+            std::wstring p = std::wstring(tmp) + L"FeatherClipboardManager-Setup-" + version + L".exe";
+            if (WriteFileAtomic(p, setup.data(), setup.size())) path = new std::wstring(p);
+        }
+        if (!path || !PostMessageW(notify, WM_UPDATE_READY, 0, (LPARAM)path)) { delete path; }
+        g_autoUpdating = false;
+    }).detach();
+}
+
 static void OnUpdateChecked(UpdateInfo* info, bool manual) {
     std::unique_ptr<UpdateInfo> own(info);
     if (!info->problem.empty()) {
@@ -2488,6 +2514,7 @@ static void OnUpdateChecked(UpdateInfo* info, bool manual) {
         return;
     }
     if (!manual && version == g_set.skipVersion) return;
+    if (!manual && g_set.autoInstallUpdates && !IsWindowVisible(g_main) && !g_locked) { StartAutoUpdate(*info); return; }
     if (manual || IsWindowVisible(g_main)) { RunUpdateFlow(*info); return; }
     // the window is hidden in the tray: tell quietly, and ask when the window is opened or the notice is clicked
     delete g_pendingUpdate;
@@ -3172,6 +3199,11 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             delete r;
             if (IsWindowVisible(h)) { Rebuild(true); }
         }
+        return 0;
+    }
+    case WM_UPDATE_READY: {
+        std::unique_ptr<std::wstring> p((std::wstring*)l);
+        if (p && !IsWindowVisible(h) && g_set.autoInstallUpdates) LaunchInstaller(*p);   // the window was opened meanwhile: it is not interrupted, the next start asks again
         return 0;
     }
     case WM_UPDATE_RESULT: OnUpdateChecked((UpdateInfo*)l, w != 0); return 0;

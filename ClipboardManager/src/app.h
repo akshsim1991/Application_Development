@@ -35,7 +35,7 @@ using std::max;
 #include "core.h"
 
 #define APP_NAME L"Feather Clipboard Manager"
-#define APP_VERSION L"3.2.0"
+#define APP_VERSION L"3.2.1"
 #define APP_VERSION_SHORT L"3.2"
 #define APP_AUTHOR L"Akshaya Simha"
 #define APP_YEAR L"2026"
@@ -108,6 +108,7 @@ struct Settings {
     int listWidth = 0;
     bool askedAutostart = false;
     bool toldAboutTray = false;
+    bool autoInstallUpdates = false; // download and install a new version by itself while the window is hidden in the tray
     bool checkUpdates = true;      // look for a new version when the program starts (like Feather PDF)
     std::wstring skipVersion;      // "do not remind me about this version"
     int maxEntryMB = 20;           // a single copy larger than this is not kept (0 = no limit)
@@ -346,6 +347,7 @@ enum {
     WM_SEARCH_RESULT = WM_APP + 7,
     WM_UNLOCK_REQUEST = WM_APP + 8,
     WM_THUMB_READY = WM_APP + 10,
+    WM_UPDATE_READY = WM_APP + 11,   // lParam: new std::wstring* (installer path), receiver deletes it
 };
 
 int RunApp(HINSTANCE inst, const std::wstring& cmdline);

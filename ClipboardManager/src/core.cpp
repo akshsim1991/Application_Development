@@ -7,6 +7,7 @@
 #include <set>
 #include <regex>
 #include <cstdio>
+#include <ctime>
 
 namespace core {
 
@@ -1186,6 +1187,127 @@ bool PathLooksCloudSynced(const std::wstring& path) {
             return true;
     }
     return false;
+}
+
+// ---------------------------------------------------------------- tags
+std::wstring CleanTag(const std::wstring& tag) {
+    std::wstring t;
+    for (wchar_t c : tag) if (c != L',' && c != L'\r' && c != L'\n' && c != L'\t') t += c;
+    t = Trim(t);
+    if (t.size() > 40) t.resize(40);
+    return t;
+}
+
+std::vector<std::wstring> TagList(const std::wstring& tags) {
+    std::vector<std::wstring> v;
+    size_t i = 0;
+    while (i <= tags.size()) {
+        size_t j = tags.find(L',', i);
+        if (j == std::wstring::npos) j = tags.size();
+        std::wstring t = Trim(tags.substr(i, j - i));
+        bool dup = false;
+        for (auto& e : v) if (Lower(e) == Lower(t)) dup = true;
+        if (!t.empty() && !dup) v.push_back(t);
+        i = j + 1;
+    }
+    return v;
+}
+
+bool TagHas(const std::wstring& tags, const std::wstring& tag) {
+    std::wstring want = Lower(Trim(tag));
+    for (auto& t : TagList(tags)) if (Lower(t) == want) return true;
+    return false;
+}
+
+std::wstring TagAdd(const std::wstring& tags, const std::wstring& tag) {
+    std::wstring c = CleanTag(tag);
+    if (c.empty() || TagHas(tags, c)) return tags;
+    auto v = TagList(tags);
+    v.push_back(c);
+    return Join(v, L", ");
+}
+
+std::wstring TagRemove(const std::wstring& tags, const std::wstring& tag) {
+    std::wstring want = Lower(Trim(tag));
+    std::vector<std::wstring> keep;
+    for (auto& t : TagList(tags)) if (Lower(t) != want) keep.push_back(t);
+    return Join(keep, L", ");
+}
+
+// ---------------------------------------------------------------- named lines and rules
+std::vector<std::pair<std::wstring, std::wstring>> ParseNamedLines(const std::wstring& text) {
+    std::vector<std::pair<std::wstring, std::wstring>> v;
+    for (auto& line : SplitLines(text)) {
+        std::wstring t = Trim(line);
+        if (t.empty() || t[0] == L'#') continue;
+        size_t eq = t.find(L'=');
+        if (eq == std::wstring::npos || eq == 0) continue;
+        std::wstring name = Trim(t.substr(0, eq)), val = Trim(t.substr(eq + 1));
+        if (!name.empty() && !val.empty()) v.push_back({name, val});
+    }
+    return v;
+}
+
+std::vector<Rule> ParseRules(const std::wstring& text, std::vector<std::wstring>* problems) {
+    std::vector<Rule> rules;
+    for (auto& line : SplitLines(text)) {
+        std::wstring t = Trim(line);
+        if (t.empty() || t[0] == L'#') continue;
+        size_t arrow = t.find(L"=>");
+        if (arrow == std::wstring::npos) { if (problems) problems->push_back(L"No => in: " + t); continue; }
+        Rule r;
+        r.query = Trim(t.substr(0, arrow));
+        std::wstring acts = t.substr(arrow + 2);
+        size_t i = 0;
+        bool bad = false;
+        while (i <= acts.size()) {
+            size_t j = acts.find(L',', i);
+            if (j == std::wstring::npos) j = acts.size();
+            std::wstring a = Trim(acts.substr(i, j - i));
+            i = j + 1;
+            if (a.empty()) continue;
+            std::wstring la = Lower(a);
+            RuleAction ra;
+            if (StartsWith(la, L"tag:")) { ra.kind = RuleAction::Tag; ra.arg = CleanTag(a.substr(4)); if (ra.arg.empty()) { bad = true; break; } }
+            else if (la == L"pin") ra.kind = RuleAction::Pin;
+            else if (la == L"favorite" || la == L"favourite") ra.kind = RuleAction::Favorite;
+            else if (la == L"skip" || la == L"delete") ra.kind = RuleAction::Skip;
+            else if (StartsWith(la, L"expire:")) { ra.kind = RuleAction::Expire; ra.number = wcstoll(a.c_str() + 7, nullptr, 10); if (ra.number < 5) { bad = true; break; } }
+            else { bad = true; break; }
+            r.actions.push_back(ra);
+        }
+        if (bad || r.query.empty() || r.actions.empty()) { if (problems) problems->push_back(L"Not understood: " + t); continue; }
+        rules.push_back(r);
+    }
+    return rules;
+}
+
+std::wstring NormalizeForSimilar(const std::wstring& text) {
+    std::wstring o;
+    bool space = true;
+    for (wchar_t c : text) {
+        if (std::iswalnum(c) || c > 127) { o += (wchar_t)std::towlower(c); space = false; }
+        else if (!space) { o += L' '; space = true; }
+    }
+    while (!o.empty() && o.back() == L' ') o.pop_back();
+    return o;
+}
+
+std::vector<DayCount> DayHistogram(const std::vector<long long>& times, size_t maxDays) {
+    std::vector<DayCount> out;
+    std::vector<long long> sorted = times;
+    std::sort(sorted.rbegin(), sorted.rend());
+    for (long long t : sorted) {
+        time_t tt = (time_t)t;
+        struct tm lt;
+        struct tm* p = localtime(&tt);
+        if (!p) continue;
+        lt = *p;
+        if (!out.empty() && out.back().year == lt.tm_year + 1900 && out.back().month == lt.tm_mon + 1 && out.back().day == lt.tm_mday) { out.back().count++; continue; }
+        if (out.size() >= maxDays) break;
+        out.push_back({lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, 1});
+    }
+    return out;
 }
 
 }  // namespace core

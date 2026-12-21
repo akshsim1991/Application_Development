@@ -209,7 +209,7 @@ bool ClipCapture(HWND owner, Captured& out, bool wantImages, bool wantFiles, boo
 
 // ---------------------------------------------------------------- putting things back
 // Opens a PNG that is in memory (the stored file may be encrypted, so it is never opened by path).
-static Gdiplus::Bitmap* BitmapFromBytes(const std::string& png) {
+Gdiplus::Bitmap* BitmapFromBytes(const std::string& png) {
     HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, png.size());
     if (!g) return nullptr;
     memcpy(GlobalLock(g), png.data(), png.size());

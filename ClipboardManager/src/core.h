@@ -92,4 +92,26 @@ bool LooksLikeCode(const std::wstring& text);       // indentation, braces, semi
 // True when a path runs through a folder that is normally synchronised to the cloud (OneDrive, Dropbox, Google Drive, iCloud, Box, MEGA ...).
 bool PathLooksCloudSynced(const std::wstring& path);
 
+// ---- tags: an item can carry several, kept as one comma-separated text (3.1)
+std::vector<std::wstring> TagList(const std::wstring& tags);                       // trimmed, without empty entries or repeats
+bool TagHas(const std::wstring& tags, const std::wstring& tag);                    // not case-sensitive
+std::wstring TagAdd(const std::wstring& tags, const std::wstring& tag);
+std::wstring TagRemove(const std::wstring& tags, const std::wstring& tag);
+std::wstring CleanTag(const std::wstring& tag);                                    // no commas, no line breaks, at most 40 characters
+
+// ---- "Name = value" lines (saved searches, pipelines, macros, paste profiles)
+std::vector<std::pair<std::wstring, std::wstring>> ParseNamedLines(const std::wstring& text);
+
+// ---- rules: "search => action, action" ; actions: tag:Name  pin  favorite  expire:SECONDS  skip
+struct RuleAction { enum Kind { Tag, Pin, Favorite, Expire, Skip } kind; std::wstring arg; long long number = 0; };
+struct Rule { std::wstring query; std::vector<RuleAction> actions; };
+std::vector<Rule> ParseRules(const std::wstring& text, std::vector<std::wstring>* problems = nullptr);
+
+// ---- similar items: the same text apart from case, spacing and punctuation
+std::wstring NormalizeForSimilar(const std::wstring& text);
+
+// ---- timeline: number of items per local day, newest day first
+struct DayCount { int year, month, day; int count; };
+std::vector<DayCount> DayHistogram(const std::vector<long long>& times, size_t maxDays);
+
 }  // namespace core

@@ -10,7 +10,7 @@ HINSTANCE g_inst;
 HWND g_main;
 Theme g_th;
 HFONT g_font, g_fontBold, g_fontSmall, g_fontIcon;
-static HFONT g_fontMono;
+HFONT g_fontMono;
 static int g_dpi = 96;
 static int S(int v) { return MulDiv(v, g_dpi, 96); }
 
@@ -36,11 +36,14 @@ enum {
     IDM_RECENT_BASE = 1600,
     IDM_PIPE_BASE = 1700,
     IDM_FINDREPL = 1750, IDM_TEMPLATE, IDM_QUEUE_ADD, IDM_QUEUE_CLEAR, IDM_DIFF, IDM_UNICODE, IDM_TABLE, IDM_FORMATS, IDM_SHORTCUTS, IDM_TOPMOST, IDM_INTEGRITY, IDM_LOG, IDM_FAV, IDM_CLEARALL,
-    IDM_REGEXTEST = 2000, IDM_PERF, IDM_LOCKNOW, IDM_PROTECT, IDM_UNLOCK, IDM_AUDIT = CMD_AUDIT, IDM_EXPSET = CMD_EXPSET, IDM_IMPSET = CMD_IMPSET,
+    IDM_REGEXTEST = 2000, IDM_PERF, IDM_LOCKNOW, IDM_PROTECT, IDM_UNLOCK, IDM_AUDIT = CMD_AUDIT,
+    IDM_SAVESEARCH = 2010, IDM_EDITSAVED, IDM_PALETTE, IDM_TIMELINE, IDM_POPOUT, IDM_DEDUP, IDM_GRID, IDM_EDITRULES,
+    IDM_EXPSET = CMD_EXPSET, IDM_IMPSET = CMD_IMPSET,
+    IDM_SAVED_BASE = 2100,    // + index of a saved search / smart collection (up to 50)
 };
 enum Filter { FL_ALL = 0, FL_TEXT, FL_PICS, FL_FILES, FL_PINNED, FL_TODAY, FL_SNIPPETS, FL_TRASH, FL_LINKS, FL_EMAILS, FL_PHONES, FL_COLOURS, FL_PATHS, FL_JSON, FL_GROUP, FL_FAVS, FL_PROTECTED, FL_SIMILAR, FL_COUNT };
 enum { TM_CAPTURE = 1, TM_PASTE, TM_CLEAN, TM_SEARCH, TM_STATUS, TM_HOTKEYS, TM_UPDATE, TM_IDLELOCK };
-enum { HK_OPEN = 1, HK_PLAIN = 2, HK_QUEUE = 3, HK_QUICK = 10 };
+enum { HK_OPEN = 1, HK_PLAIN = 2, HK_QUEUE = 3, HK_QUICK = 10, HK_FAV = 20 };
 
 static HWND hSearch, hFilterBtn, hList, hPrev, hPrevText, hStatus, hTip;
 static HWND hBtn[6];
@@ -58,6 +61,7 @@ static Gdiplus::Bitmap* g_prevBmp;
 static uint64_t g_prevBmpId;
 static bool g_actualSize;
 static std::vector<std::wstring> g_menuGroups;
+static std::vector<std::pair<std::wstring, std::wstring>> g_menuSaved;   // the saved searches shown in the filter menu
 static std::vector<uint64_t> g_recentIds;
 static bool g_locked = false;                               // 3.0: the history is not in memory until Windows has confirmed it is you
 bool g_busy = false;                                        // a long job (encrypting) is running: do not record meanwhile
@@ -85,6 +89,8 @@ static void UpdateStatus();
 static void Layout();
 static void SetStatus(const std::wstring& s, int ms = 4000);
 static void SetButtonGlyphs();
+static void ApplyViewMode();
+static void DoCommand(int id);
 static void LockNow();
 static bool TryUnlock();
 static bool EnsureProtectedUnlocked();
@@ -369,12 +375,30 @@ static Item* SelectedOne() {
 static std::set<uint64_t> g_pendSel;                         // selection to restore when the list is filled
 static int g_pendTop = 0;
 
+// Items that have a near-identical twin (same words apart from case, spacing and punctuation), grouped, newest group first.
+static std::vector<int> SimilarItems(const core::Query* q) {
+    std::map<std::wstring, std::vector<int>> groups;
+    for (size_t i = g_store.items.size(); i-- > 0;) {
+        const Item& it = g_store.items[i];
+        if (it.deleted || (it.flags & F_PROTECTED) || (it.kind != K_TEXT && it.kind != K_FILES)) continue;
+        std::wstring key = core::NormalizeForSimilar(it.head);
+        if (key.size() < 3) continue;
+        groups[key].push_back((int)i);
+    }
+    std::vector<std::vector<int>> gs;
+    for (auto& kv : groups) if (kv.second.size() >= 2) gs.push_back(kv.second);
+    std::sort(gs.begin(), gs.end(), [](const std::vector<int>& a, const std::vector<int>& b) { return a[0] > b[0]; });
+    std::vector<int> out;
+    for (auto& g : gs) for (int i : g) if (!q || q->empty() || g_store.Matches(g_store.items[i], *q)) out.push_back(i);
+    return out;
+}
+
 struct SearchBatch { uint64_t gen, version; std::vector<int> ids; bool final; double ms; };
 
 // Puts a result into the list (called for partial and final results).
 static void ApplyView(std::vector<int> ids, bool final) {
     view.swap(ids);
-    if (g_set.pinnedFirst)                                    // pinned items stay on top, each group newest first
+    if (g_set.pinnedFirst && curFilter != FL_SIMILAR)         // pinned items stay on top, each group newest first
         std::stable_partition(view.begin(), view.end(), [](int i) { const Item& p = g_store.items[i]; return p.pinned && p.kind != K_SNIPPET; });
     SendMessageW(hList, WM_SETREDRAW, FALSE, 0);
     ListView_SetItemCountEx(hList, (int)view.size(), LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL);
@@ -432,7 +456,7 @@ static void Rebuild(bool keepSelection) {
     SetWindowTextW(hFilterBtn, (name + L"  \u25BE").c_str());
     g_searchGen++;                                            // any search still running is obsolete
     if (g_locked) { view.clear(); ListView_SetItemCountEx(hList, 0, 0); return; }
-    bool async = !q.empty() && g_store.items.size() > 4000;
+    bool async = !q.empty() && g_store.items.size() > 4000 && curFilter != FL_SIMILAR;
     if (async) {
         SearchSpec sp{curFilter, curGroup, q, StartOfToday(), ProtectedOpen()};
         uint64_t gen = g_searchGen.load();
@@ -440,6 +464,7 @@ static void Rebuild(bool keepSelection) {
         std::thread(SearchWorker, sp, gen, g_main).detach();
         return;
     }
+    if (curFilter == FL_SIMILAR) { ApplyView(SimilarItems(&q), true); return; }
     double t0 = NowMs();
     std::vector<int> ids;
     time_t today = StartOfToday();
@@ -711,9 +736,11 @@ static void Layout() {
     SetWindowPos(hUnlockBtn, nullptr, (cw - S(160)) / 2, (bottom - top) / 2 + S(20), S(160), S(38), SWP_NOZORDER);
     if (g_locked) { ShowWindow(hPrev, SW_HIDE); ShowWindow(hPrevText, SW_HIDE); }
     int colW = lw - S(76) - S(128) - GetSystemMetrics(SM_CXVSCROLL) - S(6);
-    ListView_SetColumnWidth(hList, 0, S(76));
-    ListView_SetColumnWidth(hList, 1, std::max(S(80), colW));
-    ListView_SetColumnWidth(hList, 2, S(128));
+    if (!g_set.gridView) {
+        ListView_SetColumnWidth(hList, 0, S(76));
+        ListView_SetColumnWidth(hList, 1, std::max(S(80), colW));
+        ListView_SetColumnWidth(hList, 2, S(128));
+    }
     InvalidateRect(g_main, nullptr, TRUE);
     if (!compact) UpdatePreview();
 }
@@ -949,6 +976,88 @@ static void GlobalPasteNth(int n, bool plain) {
     }
 }
 
+// The Nth favourite (newest first), pasted into the program in front.
+static Item* FavNth(int n) {
+    int seen = 0;
+    for (size_t i = g_store.items.size(); i-- > 0;) {
+        Item& it = g_store.items[i];
+        if (it.deleted || !(it.flags & F_FAV) || (it.flags & F_PROTECTED)) continue;
+        if (++seen == n) return &it;
+    }
+    return nullptr;
+}
+
+static void GlobalPasteFav(int n) {
+    if (g_locked) { Balloon(APP_NAME, T(L"Locked. Open the window and let Windows confirm it is you.")); return; }
+    Item* it = FavNth(n);
+    HWND fg = GetForegroundWindow();
+    if (!it || !fg || IsShellWindow(fg)) return;
+    g_prevWnd = fg;
+    if (ClipPutItem(g_main, *it, false) == PUT_OK) SetTimer(g_main, TM_PASTE, 150, nullptr);
+}
+
+static void ToggleFavorite() {
+    auto ids = SelectedIds();
+    if (ids.empty()) return;
+    bool all = true;
+    for (auto id : ids) if (Item* it = g_store.Find(id)) if (!(it->flags & F_FAV)) all = false;
+    for (auto id : ids) g_store.Modify(id, [all](Item& i) { if (all) i.flags &= ~F_FAV; else i.flags |= F_FAV; });
+    Rebuild(true);
+}
+
+// Tags: an item can carry several. Choosing a tag in the menu adds it to every selected item, or removes it when they all have it.
+static void ToggleTagOnSelected(const std::wstring& tag) {
+    auto ids = SelectedIds();
+    bool all = !ids.empty();
+    for (auto id : ids) if (Item* it = g_store.Find(id)) if (!core::TagHas(it->group, tag)) all = false;
+    for (auto id : ids) g_store.Modify(id, [&](Item& i) { i.group = all ? core::TagRemove(i.group, tag) : core::TagAdd(i.group, tag); });
+    Rebuild(true);
+}
+
+static void ClearTagsOnSelected() {
+    for (auto id : SelectedIds()) g_store.Modify(id, [](Item& i) { i.group.clear(); });
+    Rebuild(true);
+}
+
+// Rules ("search => tag:Work, favorite, pin, expire:3600, skip") are applied to every new copy once it is recorded.
+static void ApplyRules(uint64_t id) {
+    static std::wstring cachedText;
+    static std::vector<core::Rule> cached;
+    if (g_set.rules != cachedText) { cached = core::ParseRules(g_set.rules); cachedText = g_set.rules; }
+    if (cached.empty()) return;
+    Item* it = g_store.Find(id);
+    if (!it) return;
+    long long now = (long long)time(nullptr);
+    for (auto& r : cached) {
+        core::Query q = core::ParseQuery(r.query, now, (long long)StartOfToday());
+        if (q.empty() || !g_store.Matches(*it, q)) continue;
+        for (auto& a : r.actions) {
+            switch (a.kind) {
+            case core::RuleAction::Tag: { std::wstring t = a.arg; g_store.Modify(id, [&](Item& i) { i.group = core::TagAdd(i.group, t); }); break; }
+            case core::RuleAction::Pin: g_store.SetPinned(id, true); break;
+            case core::RuleAction::Favorite: g_store.Modify(id, [](Item& i) { i.flags |= F_FAV; }); break;
+            case core::RuleAction::Expire: { long long s = a.number; g_store.Modify(id, [&](Item& i) { if (!i.pinned) i.expires = now + s; }); break; }
+            case core::RuleAction::Skip: g_store.Purge({id}); return;
+            }
+        }
+    }
+}
+
+static void RunSavedSearch(size_t i) {
+    if (i >= g_menuSaved.size()) return;
+    curFilter = FL_ALL;
+    SetWindowTextW(hSearch, g_menuSaved[i].second.c_str());
+    curQuery = g_menuSaved[i].second;
+    Rebuild(false);
+}
+
+static void EditMultiline(const wchar_t* title, const wchar_t* label, std::wstring& value) {
+    std::wstring text = value;
+    SetDialogLabels(nullptr, label);
+    std::wstring dummy;
+    if (EditTextDialog(g_main, title, nullptr, text, true)) { value = text; g_set.Save(); }
+}
+
 static void GlobalPasteQueue() {
     if (g_locked) { Balloon(APP_NAME, T(L"Locked. Open the window and let Windows confirm it is you.")); return; }
     while (!g_queue.empty() && !g_store.Find(g_queue.front())) g_queue.erase(g_queue.begin());
@@ -1039,6 +1148,7 @@ static void OnCapture() {
         return;
     }
     if (c.kind == K_PICTURE && isNew && g_set.ocr) OcrStartItem(g_main, id);
+    if (isNew) ApplyRules(id);
     if (g_set.sound) MessageBeep(MB_OK);
     if (g_set.toast && g_inTray) {
         Item* it = g_store.Find(id);
@@ -1058,7 +1168,7 @@ static bool RegHK(int id, UINT mods, UINT vk, const wchar_t* name) {
 }
 
 static void RegisterHotkeys() {
-    for (int i = 0; i < 20; i++) UnregisterHotKey(g_main, i);
+    for (int i = 0; i < 40; i++) UnregisterHotKey(g_main, i);
     g_startupHotkeyProblem.clear();
     auto reg = [&](int id, int packed) {
         if (!packed) return;
@@ -1068,6 +1178,8 @@ static void RegisterHotkeys() {
     reg(HK_OPEN, g_set.keyOpen);
     reg(HK_PLAIN, g_set.keyPlain);
     reg(HK_QUEUE, g_set.keyQueue);
+    if (g_set.favKeysGlobal)
+        for (int n = 1; n <= 9; n++) RegHK(HK_FAV + n - 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT, '0' + n, (L"Ctrl+Alt+Shift+" + std::to_wstring(n)).c_str());
     if (g_set.quickNumbers)
         for (int n = 1; n <= 9; n++) RegHK(HK_QUICK + n - 1, MOD_CONTROL | MOD_ALT, '0' + n, (L"Ctrl+Alt+" + std::to_wstring(n)).c_str());
 }
@@ -1085,6 +1197,7 @@ void SettingsChanged() {
     SetFontAll(g_main, g_font);
     SendMessageW(hList, WM_SETFONT, (WPARAM)g_font, TRUE);
     SetButtonGlyphs();
+    ApplyViewMode();
     ApplyTheme();
     SetWindowPos(g_main, g_set.alwaysOnTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     RegisterHotkeys();
@@ -1315,7 +1428,14 @@ static void ShowFilterMenu() {
     if (g_menuGroups.empty()) AppendMenuW(groups, MF_STRING | MF_GRAYED, 0, T(L"No groups yet"));
     for (size_t i = 0; i < g_menuGroups.size() && i < 90; i++)
         AppendMenuW(groups, MF_STRING | (curFilter == FL_GROUP && curGroup == g_menuGroups[i] ? MF_CHECKED : 0), IDM_FGROUP_BASE + (UINT)i, g_menuGroups[i].c_str());
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)groups, T(L"Groups"));
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)groups, T(L"Tags"));
+    g_menuSaved = core::ParseNamedLines(g_set.savedSearches);
+    HMENU sv = CreatePopupMenu();
+    for (size_t i = 0; i < g_menuSaved.size() && i < 50; i++) AppendMenuW(sv, MF_STRING, IDM_SAVED_BASE + (UINT)i, g_menuSaved[i].first.c_str());
+    if (!g_menuSaved.empty()) AppendMenuW(sv, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(sv, MF_STRING, IDM_SAVESEARCH, T(L"Save the current search\u2026"));
+    AppendMenuW(sv, MF_STRING, IDM_EDITSAVED, T(L"Edit the list\u2026"));
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)sv, T(L"Saved searches"));
     RECT r;
     GetWindowRect(hFilterBtn, &r);
     TrackPopupMenu(m, TPM_LEFTALIGN | TPM_TOPALIGN, r.left, r.bottom, 0, g_main, nullptr);
@@ -1337,6 +1457,9 @@ static HMENU BuildMoreMenu() {
     AppendMenuW(m, MF_STRING | (g_set.alwaysOnTop ? MF_CHECKED : 0), IDM_TOPMOST, T(L"Keep on &top"));
     AppendMenuW(m, MF_STRING, IDM_QUEUE_CLEAR, T(L"Clear the paste &queue"));
     AppendMenuW(m, MF_STRING | (g_set.compact ? MF_CHECKED : 0), IDM_COMPACT, T(L"&Compact view (list only)"));
+    AppendMenuW(m, MF_STRING | (g_set.gridView ? MF_CHECKED : 0), IDM_GRID, T(L"&Grid view (tiles)"));
+    AppendMenuW(m, MF_STRING, IDM_TIMELINE, T(L"Time&line\u2026"));
+    AppendMenuW(m, MF_STRING, IDM_PALETTE, (std::wstring(T(L"Command &palette\u2026")) + L"\tCtrl+Shift+P").c_str());
     AppendMenuW(m, MF_STRING, IDM_STATS, T(L"S&tatistics"));
     HMENU tools = CreatePopupMenu();
     AppendMenuW(tools, MF_STRING, IDM_FORMATS, T(L"Clipboard &format inspector"));
@@ -1439,15 +1562,26 @@ static void ShowContextMenu(POINT screen) {
             for (auto id : ids) if (Item* it = g_store.Find(id)) if (!(it->flags & F_PROTECTED)) allProt = false;
             AppendMenuW(m, MF_STRING, IDM_PROTECT, allProt ? T(L"Take out of the &protected collection") : T(L"Move to the &protected collection"));
         }
-        // groups
+        {
+            bool allFav = !ids.empty();
+            for (auto id : ids) if (Item* it = g_store.Find(id)) if (!(it->flags & F_FAV)) allFav = false;
+            AppendMenuW(m, MF_STRING | (allFav ? MF_CHECKED : 0), IDM_FAV, (std::wstring(T(L"&Favourite")) + L" \u2605\tCtrl+D").c_str());
+        }
+        // tags
         g_menuGroups = g_store.Groups();
         HMENU gm = CreatePopupMenu();
-        AppendMenuW(gm, MF_STRING, IDM_GROUP_NEW, T(L"New group…"));
-        AppendMenuW(gm, MF_STRING, IDM_GROUP_NONE, T(L"No group"));
+        AppendMenuW(gm, MF_STRING, IDM_GROUP_NEW, T(L"New tag\u2026"));
+        AppendMenuW(gm, MF_STRING, IDM_GROUP_NONE, T(L"Remove all tags"));
         if (!g_menuGroups.empty()) AppendMenuW(gm, MF_SEPARATOR, 0, nullptr);
-        for (size_t i = 0; i < g_menuGroups.size() && i < 90; i++) AppendMenuW(gm, MF_STRING, IDM_GROUP_BASE + (UINT)i, g_menuGroups[i].c_str());
-        AppendMenuW(m, MF_POPUP, (UINT_PTR)gm, T(L"&Group"));
+        for (size_t i = 0; i < g_menuGroups.size() && i < 90; i++) {
+            bool all = !ids.empty();
+            for (auto id : ids) if (Item* it = g_store.Find(id)) if (!core::TagHas(it->group, g_menuGroups[i])) all = false;
+            AppendMenuW(gm, MF_STRING | (all ? MF_CHECKED : 0), IDM_GROUP_BASE + (UINT)i, g_menuGroups[i].c_str());
+        }
+        AppendMenuW(m, MF_POPUP, (UINT_PTR)gm, T(L"&Tags"));
+        AppendMenuW(m, MF_STRING, IDM_POPOUT, T(L"Open in a separate &window"));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        if (curFilter == FL_SIMILAR) AppendMenuW(m, MF_STRING, IDM_DEDUP, T(L"Delete the &older copies (keep the newest of each)"));
         AppendMenuW(m, MF_STRING, IDM_DELETE, (std::wstring(T(L"&Delete")) + L"\tDel").c_str());
         AppendMenuW(m, MF_STRING, IDM_SELECTALL, (std::wstring(T(L"Select &all")) + L"\tCtrl+A").c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -1567,6 +1701,86 @@ static void ImportSettingsFile() {
     MsgInfo(g_main, std::to_wstring(count) + L" " + T(L"settings were applied."));
 }
 
+// The command palette: every command, found by typing a few of its words.
+static void ShowCommandPalette() {
+    std::vector<std::pair<std::wstring, int>> cmds;
+    auto add = [&](const wchar_t* n, int id) { cmds.push_back({T(n), id}); };
+    add(L"Paste into the program in front", IDM_PASTE); add(L"Paste as plain text", IDM_PASTE_PLAIN); add(L"Copy", IDM_COPY);
+    add(L"Pin or unpin", IDM_PIN); add(L"Favourite or not", IDM_FAV); add(L"Move to or out of the protected collection", IDM_PROTECT);
+    add(L"Delete", IDM_DELETE); add(L"Undo delete", IDM_UNDO); add(L"Edit the text or the picture", IDM_EDIT); add(L"New snippet", IDM_SNIPPET_NEW);
+    add(L"Save as snippet", IDM_SNIPPET_FROM); add(L"Open in a separate window", IDM_POPOUT); add(L"Add to the paste queue", IDM_QUEUE_ADD);
+    add(L"Clear the paste queue", IDM_QUEUE_CLEAR); add(L"Compare the two selected items", IDM_DIFF); add(L"Paste with find and replace", IDM_FINDREPL);
+    add(L"Paste with today's date and time", IDM_TEMPLATE); add(L"Select all", IDM_SELECTALL);
+    for (int f = 0; f < FL_GROUP; f++) cmds.push_back({std::wstring(T(L"Show")) + L": " + FilterName(f), IDM_FILTER_BASE + f});
+    cmds.push_back({std::wstring(T(L"Show")) + L": " + FilterName(FL_FAVS), IDM_FILTER_BASE + FL_FAVS});
+    cmds.push_back({std::wstring(T(L"Show")) + L": " + FilterName(FL_PROTECTED), IDM_FILTER_BASE + FL_PROTECTED});
+    cmds.push_back({std::wstring(T(L"Show")) + L": " + FilterName(FL_SIMILAR), IDM_FILTER_BASE + FL_SIMILAR});
+    auto pipes = PipelineList();
+    for (size_t i = 0; i < pipes.size() && i < 20; i++) cmds.push_back({std::wstring(T(L"Paste through")) + L": " + pipes[i].first, IDM_PIPE_BASE + (int)i});
+    g_menuSaved = core::ParseNamedLines(g_set.savedSearches);
+    for (size_t i = 0; i < g_menuSaved.size() && i < 50; i++) cmds.push_back({std::wstring(T(L"Search")) + L": " + g_menuSaved[i].first, IDM_SAVED_BASE + (int)i});
+    g_menuGroups = g_store.Groups();
+    for (size_t i = 0; i < g_menuGroups.size() && i < 90; i++) cmds.push_back({std::wstring(T(L"Show tag")) + L": " + g_menuGroups[i], IDM_FGROUP_BASE + (int)i});
+    add(L"Timeline", IDM_TIMELINE); add(L"Grid view", IDM_GRID); add(L"Compact view", IDM_COMPACT); add(L"Keep on top", IDM_TOPMOST);
+    add(L"Pause or resume recording", IDM_PAUSE); add(L"Lock now", IDM_LOCKNOW); add(L"Settings", IDM_SETTINGS); add(L"Statistics", IDM_STATS);
+    add(L"Security check", IDM_AUDIT); add(L"Performance", IDM_PERF); add(L"Regular-expression tester", IDM_REGEXTEST); add(L"Clipboard format inspector", IDM_FORMATS);
+    add(L"Check the history integrity", IDM_INTEGRITY); add(L"Diagnostic log", IDM_LOG); add(L"Keyboard shortcuts", IDM_SHORTCUTS);
+    add(L"Export backup", IDM_EXPORT); add(L"Import backup", IDM_IMPORT); add(L"Export settings", IDM_EXPSET); add(L"Import settings", IDM_IMPSET);
+    add(L"Delete all unpinned items", IDM_DELALL); add(L"Empty recently deleted", IDM_EMPTY_TRASH); add(L"Delete everything", IDM_CLEARALL);
+    add(L"Update to new version", IDM_UPDATE); add(L"About", IDM_ABOUT); add(L"Open the history folder", IDM_OPENFOLDER); add(L"Hide the window", IDM_HIDE); add(L"Exit", IDM_EXIT);
+    std::vector<std::wstring> names;
+    for (auto& c : cmds) names.push_back(c.first);
+    int pick = PickFromList(g_main, T(L"Command palette"), names, true, T(L"Type a few words of what you want to do, then press Enter"));
+    if (pick >= 0) DoCommand(cmds[(size_t)pick].second);
+}
+
+static void ShowTimeline() {
+    std::vector<long long> times;
+    for (auto& it : g_store.items) if (!it.deleted && !(it.flags & F_PROTECTED) && it.kind != K_SNIPPET) times.push_back(it.created);
+    auto days = core::DayHistogram(times, 200);
+    std::vector<std::wstring> lines;
+    int maxc = 1;
+    for (auto& d : days) maxc = std::max(maxc, d.count);
+    static const wchar_t* wd[] = {L"Sun", L"Mon", L"Tue", L"Wed", L"Thu", L"Fri", L"Sat"};
+    for (auto& d : days) {
+        struct tm t = {};
+        t.tm_year = d.year - 1900; t.tm_mon = d.month - 1; t.tm_mday = d.day; t.tm_hour = 12;
+        mktime(&t);
+        wchar_t b[96];
+        _snwprintf(b, 96, L"%04d-%02d-%02d  %ls   %5d   ", d.year, d.month, d.day, wd[t.tm_wday], d.count);
+        lines.push_back(std::wstring(b) + std::wstring((size_t)std::max(1, d.count * 30 / maxc), L'\u25A0'));
+    }
+    if (lines.empty()) { SetStatus(T(L"Nothing copied yet"), 3000); return; }
+    int pick = PickFromList(g_main, T(L"Timeline"), lines, false, T(L"Pick a day to see what you copied then"));
+    if (pick < 0) return;
+    wchar_t q[32];
+    _snwprintf(q, 32, L"date:%04d-%02d-%02d", days[(size_t)pick].year, days[(size_t)pick].month, days[(size_t)pick].day);
+    curFilter = FL_ALL;
+    SetWindowTextW(hSearch, q);
+    curQuery = q;
+    Rebuild(false);
+}
+
+// From a view of near-identical copies: keep the newest of each group, delete the older ones (pinned, favourite and snippets stay).
+static void DeleteOlderCopies() {
+    std::vector<int> v = SimilarItems(nullptr);
+    std::vector<uint64_t> kill;
+    std::set<std::wstring> seen;
+    for (int i : v) {
+        const Item& it = g_store.items[i];
+        std::wstring key = core::NormalizeForSimilar(it.head);
+        if (seen.insert(key).second) continue;                     // the newest of its group stays
+        if (it.pinned || (it.flags & F_FAV) || it.kind == K_SNIPPET) continue;
+        kill.push_back(it.id);
+    }
+    if (kill.empty()) { SetStatus(T(L"There are no older copies to delete."), 3000); return; }
+    if (!MsgAsk(g_main, std::to_wstring(kill.size()) + L" " + T(L"older copies will be deleted (they go to Recently deleted for 7 days). Continue?"))) return;
+    g_store.SoftDelete(kill);
+    g_lastDeleted = kill;
+    Rebuild(false);
+    SetStatus(std::to_wstring(kill.size()) + L" " + T(L"deleted. Press Ctrl+Z to bring them back."), 6000);
+}
+
 static void DoCommand(int id) {
     if (g_locked) {                                          // only what does not need the history
         switch (id) {
@@ -1592,9 +1806,10 @@ static void DoCommand(int id) {
     }
     if (id >= IDM_GROUP_BASE && id < IDM_GROUP_BASE + 100) {
         size_t i = (size_t)(id - IDM_GROUP_BASE);
-        if (i < g_menuGroups.size()) SetGroupForSelected(g_menuGroups[i]);
+        if (i < g_menuGroups.size()) ToggleTagOnSelected(g_menuGroups[i]);
         return;
     }
+    if (id >= IDM_SAVED_BASE && id < IDM_SAVED_BASE + 50) { RunSavedSearch((size_t)(id - IDM_SAVED_BASE)); return; }
     if (id >= IDM_PIPE_BASE && id < IDM_PIPE_BASE + 20) {
         auto pipes = PipelineList();
         size_t i = (size_t)(id - IDM_PIPE_BASE);
@@ -1677,6 +1892,26 @@ static void DoCommand(int id) {
         break;
     }
     case IDM_UNLOCK: TryUnlock(); break;
+    case IDM_FAV: ToggleFavorite(); break;
+    case IDM_PALETTE: ShowCommandPalette(); break;
+    case IDM_TIMELINE: ShowTimeline(); break;
+    case IDM_POPOUT: if (Item* it = SelectedOne()) ShowPopout(g_main, *it); break;
+    case IDM_DEDUP: DeleteOlderCopies(); break;
+    case IDM_GRID: g_set.gridView = !g_set.gridView; g_set.Save(); ApplyViewMode(); break;
+    case IDM_SAVESEARCH: {
+        if (core::Trim(curQuery).empty()) { MsgInfo(g_main, T(L"Type a search first, then save it.")); break; }
+        std::wstring name, q = curQuery;
+        if (EditTextDialog(g_main, T(L"Save the search"), nullptr, name, false) && !core::Trim(name).empty()) {
+            std::wstring n = core::Trim(name);
+            for (auto& ch : n) if (ch == L'=' || ch == L'\r' || ch == L'\n') ch = L' ';
+            g_set.savedSearches += (g_set.savedSearches.empty() ? L"" : L"\r\n") + n + L" = " + core::OneLinePreview(q, 200);
+            g_set.Save();
+            SetStatus(T(L"Search saved. It is in the filter menu under Saved searches."), 4000);
+        }
+        break;
+    }
+    case IDM_EDITSAVED: EditMultiline(T(L"Saved searches"), T(L"One per line:  Name = search"), g_set.savedSearches); break;
+    case IDM_EDITRULES: EditMultiline(T(L"Rules"), T(L"One per line:  search => action, action"), g_set.rules); break;
     case IDM_LOCKNOW: LockNow(); break;
     case IDM_AUDIT: TextBoxDialog(g_main, T(L"Security check"), BuildSecurityAudit()); break;
     case IDM_PROTECT: {
@@ -1764,10 +1999,10 @@ static void DoCommand(int id) {
     case IDM_OPEN_LINK: if (Item* it = SelectedOne()) { std::wstring t = core::Trim(g_store.ReadText(*it)); if (core::StartsWith(core::Lower(t), L"www.")) t = L"https://" + t; OpenShell(g_main, t); } break;
     case IDM_OPEN_MAIL: if (Item* it = SelectedOne()) OpenShell(g_main, L"mailto:" + core::Trim(g_store.ReadText(*it))); break;
     case IDM_OPEN_PATH: if (Item* it = SelectedOne()) { std::wstring p = core::Trim(g_store.ReadText(*it)); if (FileExistsW(p)) OpenShell(g_main, p); else SetStatus(T(L"That path does not exist."), 3000); } break;
-    case IDM_GROUP_NONE: SetGroupForSelected(L""); break;
+    case IDM_GROUP_NONE: ClearTagsOnSelected(); break;
     case IDM_GROUP_NEW: {
         std::wstring g;
-        if (EditTextDialog(g_main, T(L"New group"), nullptr, g, false) && !core::Trim(g).empty()) SetGroupForSelected(core::Trim(g));
+        if (EditTextDialog(g_main, T(L"New tag"), nullptr, g, false) && !core::CleanTag(g).empty()) ToggleTagOnSelected(core::CleanTag(g));
         break;
     }
     }
@@ -1856,6 +2091,9 @@ static bool HandleKey(MSG* msg) {
     if (ctrl && k == 'F') { SetFocus(hSearch); SendMessageW(hSearch, EM_SETSEL, 0, -1); return true; }
     if (ctrl && k == 'N') { DoCommand(IDM_SNIPPET_NEW); return true; }
     if (ctrl && k == 'Z' && !inSearch) { UndoDelete(); return true; }
+    if (ctrl && shift && k == 'P') { ShowCommandPalette(); return true; }
+    if (ctrl && k == 'D') { ToggleFavorite(); return true; }
+    if (alt && !ctrl && k >= '1' && k <= '9') { if (Item* f = FavNth((int)(k - '0'))) AfterPut(ClipPutItem(g_main, *f, false), true); return true; }
     if (ctrl && k == 'P') { TogglePin(); return true; }
     if (ctrl && k == 'E') { EditSelected(); return true; }
     if (ctrl && k == 'Q') { DoCommand(IDM_QUEUE_ADD); return true; }
@@ -1881,6 +2119,88 @@ static bool HandleKey(MSG* msg) {
 }
 
 // ---------------------------------------------------------------- list rows, with the search words highlighted
+// ---------------------------------------------------------------- row height, thumbnails and the grid
+static int RowHeight() { static const int h[3] = {28, 36, 50}; return S(h[std::clamp(g_set.rowSpacing, 0, 2)]); }
+
+static void ApplyRowHeight() {
+    HIMAGELIST il = ImageList_Create(1, RowHeight(), ILC_COLOR32, 1, 1);          // an empty image list makes the rows as tall as we want
+    HIMAGELIST old = ListView_SetImageList(hList, il, LVSIL_SMALL);
+    if (old) ImageList_Destroy(old);
+}
+
+struct ThumbEntry { Gdiplus::Bitmap* bmp = nullptr; DWORD used = 0; bool failed = false; };
+static std::map<uint64_t, ThumbEntry> g_thumbs;           // UI thread only
+static size_t g_thumbBytes = 0;
+
+static void ThumbDropAll() {
+    for (auto& kv : g_thumbs) delete kv.second.bmp;
+    g_thumbs.clear();
+    g_thumbBytes = 0;
+    ThumbClearQueue();
+}
+
+static void ThumbEvict() {                                  // least recently used first, until the cache fits the setting
+    size_t budget = (size_t)std::max(g_set.thumbCacheMB, 4) * 1048576ULL;
+    while (g_thumbBytes > budget && g_thumbs.size() > 1) {
+        auto victim = g_thumbs.begin();
+        for (auto it = g_thumbs.begin(); it != g_thumbs.end(); ++it) if (it->second.used < victim->second.used) victim = it;
+        if (victim->second.bmp) g_thumbBytes -= (size_t)victim->second.bmp->GetWidth() * victim->second.bmp->GetHeight() * 4;
+        delete victim->second.bmp;
+        g_thumbs.erase(victim);
+    }
+}
+
+static void ThumbReady(ThumbResult* r) {
+    std::unique_ptr<ThumbResult> own(r);
+    ThumbEntry& e = g_thumbs[r->id];
+    if (e.bmp) { g_thumbBytes -= (size_t)e.bmp->GetWidth() * e.bmp->GetHeight() * 4; delete e.bmp; }
+    e.bmp = r->bmp;
+    e.failed = r->bmp == nullptr;
+    e.used = GetTickCount();
+    if (e.bmp) g_thumbBytes += (size_t)e.bmp->GetWidth() * e.bmp->GetHeight() * 4;
+    ThumbEvict();
+    InvalidateRect(hList, nullptr, FALSE);
+}
+
+// The thumbnail of a picture item (null while it is being made).
+static Gdiplus::Bitmap* ThumbGet(uint64_t id) {
+    auto it = g_thumbs.find(id);
+    if (it != g_thumbs.end()) { it->second.used = GetTickCount(); return it->second.bmp; }
+    g_thumbs[id] = ThumbEntry();                              // a placeholder so that it is requested only once
+    ThumbRequest(g_main, id);
+    return nullptr;
+}
+
+static void DrawThumbIn(HDC dc, Gdiplus::Bitmap* bmp, RECT box) {
+    if (!bmp) {
+        HPEN pen = CreatePen(PS_SOLID, 1, g_th.border);
+        HGDIOBJ op = SelectObject(dc, pen), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        Rectangle(dc, box.left, box.top, box.right, box.bottom);
+        SelectObject(dc, op);
+        SelectObject(dc, ob);
+        DeleteObject(pen);
+        return;
+    }
+    int bw = (int)bmp->GetWidth(), bh = (int)bmp->GetHeight();
+    int aw = box.right - box.left, ah = box.bottom - box.top;
+    double sc = std::min((double)aw / bw, (double)ah / bh);
+    int dw = std::max(1, (int)(bw * sc)), dh = std::max(1, (int)(bh * sc));
+    Gdiplus::Graphics g(dc);
+    g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBilinear);
+    g.DrawImage(bmp, box.left + (aw - dw) / 2, box.top + (ah - dh) / 2, dw, dh);
+}
+
+static void ApplyViewMode() {
+    LONG_PTR st = GetWindowLongPtrW(hList, GWL_STYLE);
+    st &= ~(LONG_PTR)(LVS_TYPEMASK | LVS_NOCOLUMNHEADER);
+    st |= g_set.gridView ? LVS_ICON : (LVS_REPORT | LVS_NOCOLUMNHEADER);
+    SetWindowLongPtrW(hList, GWL_STYLE, st);
+    if (g_set.gridView) ListView_SetIconSpacing(hList, S(160), S(138));
+    else ApplyRowHeight();
+    Layout();
+    InvalidateRect(hList, nullptr, TRUE);
+}
+
 // While searching, long texts show the part around the first match (with "..." before it), so the match can be seen.
 static std::wstring SearchExcerpt(const Item& it) {
     if (g_hlNeedles.empty() || it.kind != K_TEXT || it.head.empty()) return L"";
@@ -1900,7 +2220,7 @@ static std::wstring CellText(const Item& it, int sub) {
     if (sub == 0) return KindLabel(it);
     if (sub == 1) {
         std::wstring ex = SearchExcerpt(it);
-        return (it.pinned && it.kind != K_SNIPPET ? L"\u25CF " : L"") + (ex.empty() ? ItemTitle(it) : ex);
+        return std::wstring(it.flags & F_FAV ? L"\u2605 " : L"") + (it.pinned && it.kind != K_SNIPPET ? L"\u25CF " : L"") + (ex.empty() ? ItemTitle(it) : ex);
     }
     return FormatTime((time_t)it.created);
 }
@@ -1959,7 +2279,53 @@ static void DrawCellText(HDC dc, std::wstring text, RECT rc, COLORREF fg, bool s
 static LRESULT DrawListItem(NMLVCUSTOMDRAW* cd) {
     switch (cd->nmcd.dwDrawStage) {
     case CDDS_PREPAINT: return CDRF_NOTIFYITEMDRAW;
-    case CDDS_ITEMPREPAINT: return CDRF_NOTIFYSUBITEMDRAW;
+    case CDDS_ITEMPREPAINT: {
+        if (!g_set.gridView) return CDRF_NOTIFYSUBITEMDRAW;
+        int idx = (int)cd->nmcd.dwItemSpec;                              // grid: one tile per item
+        if (idx < 0 || idx >= (int)view.size()) return CDRF_DODEFAULT;
+        const Item& it = g_store.items[view[idx]];
+        RECT cell;
+        ListView_GetItemRect(hList, idx, &cell, LVIR_BOUNDS);
+        InflateRect(&cell, -S(3), -S(3));
+        HDC dc = cd->nmcd.hdc;
+        bool sel = (ListView_GetItemState(hList, idx, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+        FillCell(dc, cell, sel ? g_th.sel : g_th.edit);
+        HPEN pen = CreatePen(PS_SOLID, 1, sel ? g_th.accent : g_th.border);
+        HGDIOBJ op = SelectObject(dc, pen), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        Rectangle(dc, cell.left, cell.top, cell.right, cell.bottom);
+        SelectObject(dc, op);
+        SelectObject(dc, ob);
+        DeleteObject(pen);
+        SetBkMode(dc, TRANSPARENT);
+        RECT inner = cell;
+        InflateRect(&inner, -S(6), -S(6));
+        HGDIOBJ of = SelectObject(dc, g_fontSmall);
+        if (it.kind == K_PICTURE) {
+            RECT box = {inner.left, inner.top, inner.right, inner.bottom - S(16)};
+            DrawThumbIn(dc, ThumbGet(it.id), box);
+            RECT cap = {inner.left, inner.bottom - S(16), inner.right, inner.bottom};
+            SetTextColor(dc, sel ? g_th.selText : g_th.sub);
+            std::wstring c = FormatTime((time_t)it.created);
+            DrawTextW(dc, c.c_str(), -1, &cap, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        } else {
+            RECT kr = {inner.left, inner.top, inner.right, inner.top + S(14)};
+            SetTextColor(dc, sel ? g_th.selText : g_th.accent);
+            std::wstring k = (it.flags & F_FAV ? L"\u2605 " : L"") + KindLabel(it);
+            DrawTextW(dc, k.c_str(), -1, &kr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+            RECT body = {inner.left, inner.top + S(18), inner.right, inner.bottom - S(16)};
+            SelectObject(dc, g_font);
+            SetTextColor(dc, sel ? g_th.selText : g_th.text);
+            std::wstring t = ItemTitle(it);
+            DrawTextW(dc, t.c_str(), -1, &body, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
+            RECT cap = {inner.left, inner.bottom - S(14), inner.right, inner.bottom};
+            SelectObject(dc, g_fontSmall);
+            SetTextColor(dc, sel ? g_th.selText : g_th.sub);
+            std::wstring c = FormatTime((time_t)it.created);
+            DrawTextW(dc, c.c_str(), -1, &cap, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        }
+        SelectObject(dc, of);
+        return CDRF_SKIPDEFAULT;
+    }
     case CDDS_ITEMPREPAINT | CDDS_SUBITEM: {
         int idx = (int)cd->nmcd.dwItemSpec, sub = cd->iSubItem;
         if (idx < 0 || idx >= (int)view.size()) return CDRF_DODEFAULT;
@@ -1979,6 +2345,12 @@ static LRESULT DrawListItem(NMLVCUSTOMDRAW* cd) {
         tr.left += S(8);
         tr.right -= S(8);
         COLORREF fg = sel ? g_th.selText : (sub == 1 ? g_th.text : g_th.sub);
+        if (sub == 1 && it.kind == K_PICTURE) {                                  // a thumbnail in front of the text
+            int th = (cell.bottom - cell.top) - S(6);
+            RECT box = {tr.left, cell.top + S(3), tr.left + th * 4 / 3, cell.top + S(3) + th};
+            DrawThumbIn(dc, ThumbGet(it.id), box);
+            tr.left = box.right + S(8);
+        }
         DrawCellText(dc, CellText(it, sub), tr, fg, sel, sub == 2, sub == 1 && !g_hlNeedles.empty());
         SelectObject(dc, oldFont);
         if (sub == 2 && (ListView_GetItemState(hList, idx, LVIS_FOCUSED) & LVIS_FOCUSED) && GetFocus() == hList) {
@@ -2043,6 +2415,8 @@ static void LockNow() {
     curQuery.clear();
     g_hlNeedles.clear();
     LoadPreviewBitmap(nullptr);
+    ThumbDropAll();
+    ClosePopouts();
     g_queue.clear();
     g_lastDeleted.clear();
     g_recentIds.clear();
@@ -2102,8 +2476,7 @@ static void CreateChildren() {
     ListView_InsertColumn(hList, 1, &c);
     c.fmt = LVCFMT_RIGHT;
     ListView_InsertColumn(hList, 2, &c);
-    HIMAGELIST il = ImageList_Create(1, S(30), ILC_COLOR32, 1, 1);   // makes the rows taller
-    ListView_SetImageList(hList, il, LVSIL_SMALL);
+    ApplyRowHeight();
     hPrev = CreateWindowExW(0, L"CmPreview", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 10, 10, g_main, (HMENU)IDC_PREVIEW, g_inst, nullptr);
     hPrevText = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_NOHIDESEL | WS_VSCROLL, 0, 0, 10, 10, g_main, (HMENU)IDC_PREVTEXT, g_inst, nullptr);
     hStatus = CreateWindowExW(0, L"CmStatus", L"", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, g_main, (HMENU)IDC_STATUS, g_inst, nullptr);
@@ -2129,9 +2502,7 @@ static void ApplyDpi(int dpi) {
     MakeFonts();
     SetFontAll(g_main, g_font);
     SetButtonGlyphs();
-    HIMAGELIST il = ImageList_Create(1, S(30), ILC_COLOR32, 1, 1);
-    HIMAGELIST old = ListView_SetImageList(hList, il, LVSIL_SMALL);
-    if (old) ImageList_Destroy(old);
+    if (!g_set.gridView) ApplyRowHeight();
 }
 
 static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -2269,6 +2640,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else ShowMain(true);
         } else if (w == HK_PLAIN) GlobalPasteNth(1, true);
         else if (w == HK_QUEUE) GlobalPasteQueue();
+        else if (w >= HK_FAV && w < HK_FAV + 9) GlobalPasteFav((int)(w - HK_FAV + 1));
         else if (w >= HK_QUICK && w < HK_QUICK + 9) GlobalPasteNth((int)(w - HK_QUICK + 1), false);
         return 0;
     case WM_COMMAND: {
@@ -2357,6 +2729,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_UNLOCK_REQUEST: TryUnlock(); return 0;
+    case WM_THUMB_READY: ThumbReady((ThumbResult*)l); return 0;
     case WM_WTSSESSION_CHANGE:
         if ((w == WTS_SESSION_LOCK || w == WTS_REMOTE_DISCONNECT) && g_set.lockEnabled && g_set.lockOnSession) { LockNow(); HideMain(); }
         return 0;
@@ -2375,9 +2748,10 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         SavePlacement();
         g_set.Save();
         RemoveClipboardFormatListener(h);
-        for (int i = 0; i < 20; i++) UnregisterHotKey(h, i);
+        for (int i = 0; i < 40; i++) UnregisterHotKey(h, i);
         TrayRemove();
         WTSUnRegisterSessionNotification(h);
+        ThumbShutdown();
         g_store.Save();                                         // does nothing while locked (the items are not in memory)
         g_store.CleanOpenDir();
         g_store.ForgetKey();
@@ -2481,6 +2855,7 @@ int RunApp(HINSTANCE inst, const std::wstring& cmdline) {
     CreateChildren();
     if (wdpi != g_dpi) ApplyDpi(wdpi);
     SetButtonGlyphs();
+    ApplyViewMode();
     SendMessageW(hSearch, EM_SETCUEBANNER, TRUE, (LPARAM)T(L"Search everything you copied  (Ctrl+F)"));
     ApplyTheme();
     SettingsChanged();

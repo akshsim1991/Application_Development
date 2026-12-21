@@ -16,10 +16,10 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 
 | Priority | rows | DONE-T | DONE-U | PARTIAL | NOT DONE | EXCLUDED |
 |---|---|---|---|---|---|---|
-| P0 | 69 | 22 | 35 | 12 | 0 | 0 |
-| P1 | 89 | 26 | 40 | 11 | 10 | 2 |
-| P2 | 58 | 7 | 16 | 8 | 27 | 0 |
-| **all** | **216** | **55** | **91** | **31** | **37** | **2** |
+| P0 | 69 | 22 | 37 | 10 | 0 | 0 |
+| P1 | 89 | 26 | 48 | 10 | 3 | 2 |
+| P2 | 58 | 7 | 25 | 6 | 20 | 0 |
+| **all** | **216** | **55** | **110** | **26** | **23** | **2** |
 
 
 ## 1. Clipboard Capture and History Management
@@ -51,19 +51,19 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | SEARCH-002 | P0 | Case-insensitive search | DONE-T | W/U. |
 | SEARCH-003 | P0 | Search highlighting | DONE-U | Matches are highlighted in the list rows (long texts show the part around the first match) and the first match is selected in the preview. Seen under Wine (V); fuzzy and regex matches are not highlighted. |
 | SEARCH-004 | P0 | Pinned items | DONE-T | W: pinned items survive cleanup. Sensitive expiry overrides pinning only until you pin it (pinning rescues it). |
-| SEARCH-005 | P0 | Favorites | PARTIAL | Pinned items and snippets serve as favourites; there is no separate favourites flag. |
-| SEARCH-006 | P1 | Tags | PARTIAL | One group label per item (tag: syntax, Group menu). No multiple tags per item. |
+| SEARCH-005 | P0 | Favorites | DONE-U | Favourites: a real flag (star, filter, Ctrl+D), spared from automatic cleanup like pinned items. |
+| SEARCH-006 | P1 | Tags | DONE-U | Several tags per item (comma-separated list; Tags submenu with ticks; tag: search). The list logic is unit-tested. |
 | SEARCH-007 | P1 | Categories | PARTIAL | Automatic kinds (text, picture, files, link, email, phone, colour, path, JSON) plus manual groups. No "code" category. |
 | SEARCH-008 | P1 | Date filters | DONE-T | U/B: date:today, date:yesterday, date:7d, date:2026-11-13. |
 | SEARCH-009 | P1 | Application filters | DONE-T | W/B: app:chrome. |
 | SEARCH-010 | P1 | Content-type filters | DONE-T | W/B: type: filter and the Filter menu. |
 | SEARCH-011 | P1 | Multi-keyword search | DONE-T | W: every word must match. |
 | SEARCH-012 | P1 | Exact phrase search | DONE-T | W/U: "exact phrase". |
-| SEARCH-013 | P1 | Saved searches | NOT DONE | Saved searches are not implemented. |
+| SEARCH-013 | P1 | Saved searches | DONE-U | Filter button > Saved searches: save the current search, pick it later, edit the list. |
 | SEARCH-014 | P2 | Regular expression search | DONE-T | U/W/B: re:pattern (ECMAScript, 200-char pattern, first 400 chars of each item). Slow at scale: about 0.6 s at 100,000 items (B, Wine). |
 | SEARCH-015 | P2 | Fuzzy search | DONE-T | U/W/B: ~word tolerates one wrong, missing or extra letter, first 300 characters. About 0.7 s at 100,000 items (B, Wine). |
-| SEARCH-016 | P2 | Duplicate grouping | NOT DONE | Duplicates are merged at capture time; there is no grouping view. |
-| SEARCH-017 | P2 | Smart collections | NOT DONE | No rule-based smart collections (groups are manual). |
+| SEARCH-016 | P2 | Duplicate grouping | DONE-U | Filter > Similar items groups near-identical copies; "Delete the older copies" keeps the newest of each group. NormalizeForSimilar is unit-tested. |
+| SEARCH-017 | P2 | Smart collections | DONE-U | Saved searches are smart collections: they re-evaluate every time. Rules (below) can tag new items automatically. |
 
 ## 3. Copy, Paste, and Productivity Operations
 
@@ -101,14 +101,14 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | UI-008 | P0 | Tooltips | DONE-U | Tooltips on toolbar buttons. |
 | UI-009 | P1 | Resizable window | DONE-U | Resizable, draggable splitter; layout seen (V). |
 | UI-010 | P1 | Adjustable preview length | DONE-U | Settings > Appearance > Length of each line. |
-| UI-011 | P1 | List and grid layouts | NOT DONE | List layout only; no thumbnail grid. |
+| UI-011 | P1 | List and grid layouts | DONE-U | More > Grid view: tiles with thumbnails (pictures) or the start of the text. |
 | UI-012 | P1 | Adjustable font size | DONE-U | Settings > Appearance > Text size (small/normal/large). |
 | UI-013 | P1 | Always-on-top mode | DONE-U | More > Keep on top, and Settings. |
 | UI-014 | P1 | Window position memory | DONE-U | Window placement saved in the registry (HKCU). |
 | UI-015 | P1 | Multi-monitor positioning | DONE-U | Opens near the caret or cursor, clamped to that monitor. |
 | UI-016 | P1 | Customizable toolbar | NOT DONE | The toolbar is fixed. |
-| UI-017 | P2 | Detachable preview pane | NOT DONE | The preview pane is fixed (can be hidden by Compact view). |
-| UI-018 | P2 | Command palette | NOT DONE | No command palette. |
+| UI-017 | P2 | Detachable preview pane | DONE-U | Right-click > Open in a separate window: the item in a window of its own (closes on lock). |
+| UI-018 | P2 | Command palette | DONE-U | Ctrl+Shift+P or More > Command palette: every command, filtered as you type. |
 | UI-019 | P2 | Workspace layouts | NOT DONE | Only Compact view is saved. |
 
 ## 5. Keyboard Shortcuts and Navigation
@@ -120,7 +120,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | KEY-003 | P0 | Enter-to-paste | DONE-U | Enter pastes; Shift+Enter plain. |
 | KEY-004 | P0 | Escape-to-close | DONE-U | Esc clears the search, then hides. |
 | KEY-005 | P1 | Numbered quick-paste | DONE-U | Ctrl+1..9 in the window; Ctrl+Alt+1..9 from any program. |
-| KEY-006 | P1 | Favorite-item shortcuts | NOT DONE | No per-favourite shortcuts. |
+| KEY-006 | P1 | Favorite-item shortcuts | DONE-U | Alt+1..9 in the window and optionally Ctrl+Alt+Shift+1..9 from any program paste the Nth favourite. |
 | KEY-007 | P1 | Shortcut conflict detection | DONE-U | A shortcut that cannot be registered is reported at start and after Settings changes; two of our own actions cannot share a shortcut; reserved/unsafe shortcuts are refused (U). |
 | KEY-008 | P1 | Keyboard shortcut reference | DONE-U | More > Tools > Keyboard shortcuts. |
 | KEY-009 | P2 | Context-sensitive shortcuts | NOT DONE | Not implemented. |
@@ -131,7 +131,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | ID | Pri | Feature | Status | Notes / evidence |
 |---|---|---|---|---|
 | IMG-001 | P0 | Screenshot history | DONE-T | W: PNG/DIB from the clipboard stored as PNG. |
-| IMG-002 | P0 | Image thumbnails | PARTIAL | Pictures show in the preview pane; the list shows text ("Picture, 480x300") not thumbnails. |
+| IMG-002 | P0 | Image thumbnails | DONE-U | Thumbnails (<=160 px) in the list rows and as tiles in the grid view; made on a background thread, stored beside the picture (encrypted with the history), cached in memory. |
 | IMG-003 | P0 | Original image preservation | DONE-U | A PNG offered by the source is stored byte for byte; a bitmap-only source is converted to PNG. |
 | IMG-004 | P1 | Full-size image preview | DONE-U | Preview pane; double-click for actual size. |
 | IMG-005 | P1 | Save image to file | DONE-U | Save as PNG, JPEG or BMP. |
@@ -140,9 +140,9 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | IMG-008 | P1 | Image compression | PARTIAL | JPEG save at quality 90; stored history pictures are not recompressed. |
 | IMG-009 | P1 | Format conversion | DONE-U | Save as PNG/JPEG/BMP. No WebP/TIFF/GIF. |
 | IMG-010 | P2 | Image cropping | DONE-U | Picture editor: Crop. |
-| IMG-011 | P2 | Image annotation | PARTIAL | Freehand pen and highlighter only; no arrows, shapes or text labels. |
+| IMG-011 | P2 | Image annotation | DONE-U | Picture editor: pen, highlighter, arrows, rectangles, ellipses, text labels, six colours, undo. |
 | IMG-012 | P2 | Offline OCR | DONE-U | Optional, OFF by default (spec: modules are off until enabled). Uses the OCR engine built into Windows through the Windows PowerShell that ships with Windows; nothing is downloaded. Not run (needs Windows). |
-| IMG-013 | P2 | Color picker | NOT DONE | No colour picker for images (text colours like #0067C0 are recognised). |
+| IMG-013 | P2 | Color picker | DONE-U | Picture editor > Pick colour: click a pixel; #RRGGBB goes on the clipboard and rgb() is shown. |
 
 ## 7. Security and Privacy
 
@@ -177,8 +177,8 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | PERF-005 | P0 | Asynchronous database operations | PARTIAL | Search now runs on its own thread in slices with cancellation and partial results; recording a copy and the journal write are still on the UI thread (0.25 ms). OCR and downloads are on worker threads. |
 | PERF-006 | P0 | Lazy loading | PARTIAL | Only 300 characters of each item are kept in memory; text, pictures and formatting are read from their files when needed. |
 | PERF-007 | P0 | Database indexing | PARTIAL | No database. A 128-bit three-letter prefilter per item rejects most items for word and phrase searches before any text is scanned; fuzzy and regex searches still scan. Not measured on Windows. |
-| PERF-008 | P1 | Thumbnail caching | NOT DONE | No thumbnail cache. |
-| PERF-009 | P1 | Configurable cache size | NOT DONE | No cache setting. |
+| PERF-008 | P1 | Thumbnail caching | DONE-U | Thumbnails are made once, stored beside the picture and cached in memory (least recently used first). |
+| PERF-009 | P1 | Configurable cache size | DONE-U | Settings > Appearance: memory for picture thumbnails (4-1024 MB). |
 | PERF-010 | P1 | Automatic database maintenance | DONE-U | Journal compaction at start and exit; cleanup every 5 s. |
 | PERF-011 | P1 | Storage usage dashboard | PARTIAL | Statistics shows the total space used and counts, not a split into database/image/cache. |
 | PERF-012 | P1 | Large-content safeguards | DONE-U | Settings > What to keep: largest single copy (default 20 MB). |
@@ -251,8 +251,8 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | AUTO-001 | P1 | Automatic text cleanup | DONE-U | On request only: Paste as > trim / remove blank lines / one line, and pipelines. |
 | AUTO-002 | P1 | Content-aware actions | DONE-U | Open the link, Write an email, Open the path, Show as table, Edit picture. |
 | AUTO-003 | P1 | Rule-based classification | DONE-T | U: links, emails, phones, colours, paths, JSON. |
-| AUTO-004 | P1 | Automatic tagging | NOT DONE | Not implemented. |
-| AUTO-005 | P2 | Rule engine | NOT DONE | Not implemented. |
+| AUTO-004 | P1 | Automatic tagging | DONE-U | Rules with tag: actions tag new copies automatically (Settings > Text tools). ParseRules is unit-tested. |
+| AUTO-005 | P2 | Rule engine | DONE-U | Rule engine: "search => tag:X, favorite, pin, expire:N, skip" applied to every new copy using the same search language. No user scripts. |
 | AUTO-006 | P2 | Offline text summarization | NOT DONE | Not implemented. |
 | AUTO-007 | P2 | Offline language detection | NOT DONE | Not implemented. |
 | AUTO-008 | P2 | Offline translation | NOT DONE | Not implemented. |
@@ -266,7 +266,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | CUST-001 | P0 | Theme selection | DONE-T | V: light, dark, same as Windows. |
 | CUST-002 | P0 | Configurable hotkeys | DONE-U | See KEY-001. The in-window keys and Ctrl+Alt+1..9 are fixed. |
 | CUST-003 | P1 | Accent color selection | DONE-U | Five highlight colours. |
-| CUST-004 | P1 | Adjustable spacing | NOT DONE | No spacing setting. |
+| CUST-004 | P1 | Adjustable spacing | DONE-U | Settings > Appearance > Row height: tight, normal, roomy. |
 | CUST-005 | P1 | Configurable startup behavior | DONE-U | Start with Windows, start in tray, close to tray. |
 | CUST-006 | P1 | Configurable history retention | DONE-U | Days, items, MB. |
 | CUST-007 | P1 | Configurable paste behavior | DONE-U | Enter pastes or only copies. |
@@ -294,7 +294,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 |---|---|---|---|---|
 | MAINT-001 | P0 | Clean installation | DONE-U | Per-user, no administrator, no service, statically linked (no runtime to install). |
 | MAINT-002 | P0 | Clean uninstallation | DONE-T | Run under Wine: asks (or /DELETEDATA) about history; keeps it by default. |
-| MAINT-003 | P0 | Application version display | DONE-U | About dialog and file properties show 3.0.0. |
+| MAINT-003 | P0 | Application version display | DONE-U | About dialog and file properties show 3.1.0. |
 | MAINT-004 | P1 | Offline installer | DONE-T | Single self-contained installer (about 0.7 MB). |
 | MAINT-005 | P1 | Portable executable distribution | EXCLUDED | EXCLUDED by your decision (not portable). |
 | MAINT-006 | P1 | Local diagnostic logging | DONE-T | W: content-free local log. |
@@ -308,11 +308,11 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | ID | Pri | Feature | Status | Notes / evidence |
 |---|---|---|---|---|
 | ADV-001 | P2 | Multiple clipboard slots | NOT DONE | Not implemented. |
-| ADV-002 | P2 | Clipboard collections | PARTIAL | Groups act as named libraries; snippets are a reusable library. |
+| ADV-002 | P2 | Clipboard collections | DONE-U | Tags and saved searches act as named collections; snippets are a reusable library. |
 | ADV-003 | P2 | Drag-and-drop paste | NOT DONE | Not implemented. |
 | ADV-004 | P2 | Table-aware clipboard handling | PARTIAL | Tables from Excel/Word paste as tables because HTML/RTF are kept; no structural handling. |
 | ADV-005 | P2 | CSV/TSV preview | DONE-U | Core FormatTable unit-tested; "Show as a table" command not driven. |
-| ADV-006 | P2 | Clipboard timeline | NOT DONE | Not implemented. |
+| ADV-006 | P2 | Clipboard timeline | DONE-U | More > Timeline: items per day with bars; pick a day to filter. DayHistogram is unit-tested. |
 | ADV-007 | P2 | Temporary clipboard sessions | NOT DONE | Not implemented. |
 | ADV-008 | P2 | Local plugin architecture | NOT DONE | Not implemented (deliberately). |
 | ADV-009 | P2 | Clipboard event debugger | PARTIAL | The format inspector shows the current clipboard state; no event log. |

@@ -2,6 +2,7 @@
 #include "../src/core.h"
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 using namespace core;
 
 static int fails = 0, total = 0;
@@ -162,6 +163,28 @@ int main() {
 
     CHECK(PathLooksCloudSynced(L"C:\\Users\\me\\OneDrive\\Backups\\x.cmbackup") && PathLooksCloudSynced(L"C:\\Users\\me\\OneDrive - Contoso\\a") && PathLooksCloudSynced(L"D:/Dropbox/a") && PathLooksCloudSynced(L"G:\\My Drive\\a"));
     CHECK(!PathLooksCloudSynced(L"C:\\Backups\\clip") && !PathLooksCloudSynced(L"D:\\Data\\Documents\\x.cmbackup") && !PathLooksCloudSynced(L"C:\\boxes\\a"));
+
+    // tags, named lines, rules, similar items, timeline
+    CHECK(TagList(L" Work, home ,work,, Home ").size() == 2 && TagHas(L"Work, Home", L"home") && !TagHas(L"Work, Home", L"hom"));
+    CHECK(TagAdd(L"Work", L"Home") == L"Work, Home" && TagAdd(L"Work, Home", L"work") == L"Work, Home" && TagAdd(L"", L"  ") == L"" && TagAdd(L"a", L"x,y") == L"a, xy");
+    CHECK(TagRemove(L"Work, Home, Fun", L"home") == L"Work, Fun" && TagRemove(L"Work", L"work") == L"" && CleanTag(L"a,b\nc") == L"abc");
+    auto nl = ParseNamedLines(L"# comment\nClean = trim | upper\n\n Bad line\nTwo=a = b\n= noname\nEmpty =\n");
+    CHECK(nl.size() == 2 && nl[0].first == L"Clean" && nl[0].second == L"trim | upper" && nl[1].first == L"Two" && nl[1].second == L"a = b");
+    std::vector<std::wstring> probs;
+    auto rules = ParseRules(L"app:outlook => tag:Mail, favorite\ntype:link app:chrome => expire:3600\nno arrow here\nbad => nonsense\napp:x => tag:,\n# c\ntype:email => pin, skip", &probs);
+    CHECK(rules.size() == 3 && probs.size() == 3);
+    CHECK(rules[0].query == L"app:outlook" && rules[0].actions.size() == 2 && rules[0].actions[0].kind == RuleAction::Tag && rules[0].actions[0].arg == L"Mail" && rules[0].actions[1].kind == RuleAction::Favorite);
+    CHECK(rules[1].actions[0].kind == RuleAction::Expire && rules[1].actions[0].number == 3600 && rules[2].actions[1].kind == RuleAction::Skip);
+    CHECK(NormalizeForSimilar(L"  Hello,   WORLD!! ") == L"hello world" && NormalizeForSimilar(L"Hello world") == NormalizeForSimilar(L"hello, world."));
+    CHECK(NormalizeForSimilar(L"a-b") == L"a b" && NormalizeForSimilar(L"") == L"");
+#ifdef __linux__
+    setenv("TZ", "UTC", 1);
+    tzset();
+    std::vector<long long> tm = {1700000000, 1700000100, 1700086400 + 5, 1699900000};      // 2023-11-14 22:13 (x2), 2023-11-15 22:13, 2023-11-13 18:26
+    auto days = DayHistogram(tm, 10);
+    CHECK(days.size() == 3 && days[0].day == 15 && days[0].count == 1 && days[1].day == 14 && days[1].count == 2 && days[2].day == 13);
+    CHECK(DayHistogram(tm, 2).size() == 2);
+#endif
 
     std::printf("%d checks, %d failed\n", total, fails);
     return fails ? 1 : 0;

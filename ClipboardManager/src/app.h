@@ -35,8 +35,8 @@ using std::max;
 #include "core.h"
 
 #define APP_NAME L"Feather Clipboard Manager"
-#define APP_VERSION L"3.0.0"
-#define APP_VERSION_SHORT L"3.0"
+#define APP_VERSION L"3.1.0"
+#define APP_VERSION_SHORT L"3.1"
 #define APP_AUTHOR L"Akshaya Simha"
 #define APP_YEAR L"2026"
 
@@ -282,6 +282,13 @@ bool PngToSizedCopy(const std::wstring& srcPng, const std::wstring& dstPath, con
 bool GdiplusStart();
 CLSID EncoderFor(const wchar_t* mime);
 bool LoadImageSize(const std::wstring& path, int& w, int& h);
+Gdiplus::Bitmap* BitmapFromBytes(const std::string& png);     // a PNG held in memory (stored files may be encrypted, so they are never opened by path)
+
+// thumbs.cpp
+struct ThumbResult { uint64_t id; Gdiplus::Bitmap* bmp; };   // posted as WM_THUMB_READY; the receiver owns bmp (null: no thumbnail)
+void ThumbRequest(HWND notify, uint64_t id);
+void ThumbClearQueue();
+void ThumbShutdown();
 extern DWORD g_ignoreSeq;                       // clipboard sequence number of our own last write
 
 // ------------------------------------------------------------------ backup.cpp
@@ -338,6 +345,7 @@ enum {
     WM_PASTE_NOW = WM_APP + 6,
     WM_SEARCH_RESULT = WM_APP + 7,
     WM_UNLOCK_REQUEST = WM_APP + 8,
+    WM_THUMB_READY = WM_APP + 10,
 };
 
 int RunApp(HINSTANCE inst, const std::wstring& cmdline);
@@ -351,6 +359,11 @@ void ShowAbout(HWND parent);
 void ShowClipboardFormats(HWND parent);
 void ShowShortcuts(HWND parent);
 std::wstring BuildSecurityAudit();
+extern HFONT g_fontMono;
+// A list to pick from, optionally with a box that filters it as you type (command palette, timeline). Returns the index in items, or -1.
+int PickFromList(HWND parent, const wchar_t* title, const std::vector<std::wstring>& items, bool filterable, const wchar_t* hint);
+void ShowPopout(HWND parent, const Item& it);                                   // the item in a window of its own, next to the history
+void ClosePopouts();
 extern bool g_busy;                                                // a long job (converting the history) is running: nothing is recorded meanwhile
 bool RunWithProgress(HWND parent, const std::wstring& title, const std::function<bool(const std::function<bool(int, int)>&, std::wstring&)>& job, std::wstring& err);
 void ShowRegexTester(HWND parent, const std::wstring& sampleText);

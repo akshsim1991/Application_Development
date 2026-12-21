@@ -206,7 +206,7 @@ S = {
 'A11Y-009': (N, 'Not implemented.'),
 'MAINT-001': (UU, 'Per-user, no administrator, no service, statically linked (no runtime to install).'),
 'MAINT-002': (T, 'Run under Wine: asks (or /DELETEDATA) about history; keeps it by default.'),
-'MAINT-003': (UU, 'About dialog and file properties show 3.0.0.'),
+'MAINT-003': (UU, 'About dialog and file properties show 3.1.0.'),
 'MAINT-004': (T, 'Single self-contained installer (about 0.7 MB).'),
 'MAINT-005': (X, 'EXCLUDED by your decision (not portable).'),
 'MAINT-006': (T, 'W: content-free local log.'),
@@ -225,7 +225,7 @@ S = {
 'ADV-009': (P, 'The format inspector shows the current clipboard state; no event log.'),
 'ADV-010': (N, 'Not implemented.'),
 }
-# ---- 3.0.0 changes
+# ---- 3.1.0 changes
 S.update({
 'IMG-006': (UU, 'Width, height, "PNG" (the stored format) and file size are shown in the preview.'),
 'DEV-001': (UU, 'Fixed-width font for code, JSON, XML, SQL and paths (detected by LooksLikeCode, unit-tested); Settings > Appearance.'),
@@ -243,6 +243,28 @@ S.update({
 'PERF-005': (P, 'Search now runs on its own thread in slices with cancellation and partial results; recording a copy and the journal write are still on the UI thread (0.25 ms). OCR and downloads are on worker threads.'),
 'PERF-006': (P, 'Only 300 characters of each item are kept in memory; text, pictures and formatting are read from their files when needed.'),
 'PERF-007': (P, 'No database. A 128-bit three-letter prefilter per item rejects most items for word and phrase searches before any text is scanned; fuzzy and regex searches still scan. Not measured on Windows.'),
+})
+# ---- 3.1.0 changes (compiled; the portable parts - tags, rules, similar items, timeline counts - are unit-tested; the screens were not seen)
+S.update({
+'IMG-002': (UU, 'Thumbnails (<=160 px) in the list rows and as tiles in the grid view; made on a background thread, stored beside the picture (encrypted with the history), cached in memory.'),
+'IMG-011': (UU, 'Picture editor: pen, highlighter, arrows, rectangles, ellipses, text labels, six colours, undo.'),
+'IMG-013': (UU, 'Picture editor > Pick colour: click a pixel; #RRGGBB goes on the clipboard and rgb() is shown.'),
+'UI-011': (UU, 'More > Grid view: tiles with thumbnails (pictures) or the start of the text.'),
+'UI-017': (UU, 'Right-click > Open in a separate window: the item in a window of its own (closes on lock).'),
+'UI-018': (UU, 'Ctrl+Shift+P or More > Command palette: every command, filtered as you type.'),
+'CUST-004': (UU, 'Settings > Appearance > Row height: tight, normal, roomy.'),
+'PERF-008': (UU, 'Thumbnails are made once, stored beside the picture and cached in memory (least recently used first).'),
+'PERF-009': (UU, 'Settings > Appearance: memory for picture thumbnails (4-1024 MB).'),
+'SEARCH-005': (UU, 'Favourites: a real flag (star, filter, Ctrl+D), spared from automatic cleanup like pinned items.'),
+'SEARCH-006': (UU, 'Several tags per item (comma-separated list; Tags submenu with ticks; tag: search). The list logic is unit-tested.'),
+'SEARCH-013': (UU, 'Filter button > Saved searches: save the current search, pick it later, edit the list.'),
+'SEARCH-016': (UU, 'Filter > Similar items groups near-identical copies; "Delete the older copies" keeps the newest of each group. NormalizeForSimilar is unit-tested.'),
+'SEARCH-017': (UU, 'Saved searches are smart collections: they re-evaluate every time. Rules (below) can tag new items automatically.'),
+'KEY-006': (UU, 'Alt+1..9 in the window and optionally Ctrl+Alt+Shift+1..9 from any program paste the Nth favourite.'),
+'AUTO-004': (UU, 'Rules with tag: actions tag new copies automatically (Settings > Text tools). ParseRules is unit-tested.'),
+'AUTO-005': (UU, 'Rule engine: "search => tag:X, favorite, pin, expire:N, skip" applied to every new copy using the same search language. No user scripts.'),
+'ADV-006': (UU, 'More > Timeline: items per day with bars; pick a day to filter. DayHistogram is unit-tested.'),
+'ADV-002': (UU, 'Tags and saved searches act as named collections; snippets are a reusable library.'),
 })
 missing = [r['id'] for r in rows if r['id'] not in S]
 extra = [k for k in S if k not in {r['id'] for r in rows}]

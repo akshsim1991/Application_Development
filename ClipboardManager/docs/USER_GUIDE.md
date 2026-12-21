@@ -27,13 +27,22 @@ Type words: every word must be found (in the text, the program name, the group).
 * Right-click an item: *Paste as* (upper/lower/title/sentence case, trim, remove extra blank lines or line breaks, sort/unique/reverse/number lines, format JSON/XML/SQL, Base64, URL-encode, path slashes, SHA-256), *Paste with find and replace*, *Paste with today's date and time* (`{date} {time} {datetime} {iso} {year} {weekday} {month}`), *Paste through* a saved pipeline, *Paste joined with* (when several items are selected), *Add to the paste queue*, *Compare the two items*, *Inspect the characters*, *Show as a table*.
 * If something prevents pasting (an elevated program, a protected screen), the item is still copied: press Ctrl+V yourself. The program cannot confirm that another program received the paste.
 
-## Pinning, groups, snippets, deleting
+## Organising: favourites, tags, saved searches, rules
+* **Favourite** (right-click or Ctrl+D) gives an item a star, a place under the filter Favourites, protection from automatic cleanup and a shortcut: **Alt+1..9** in the window (optionally **Ctrl+Alt+Shift+1..9** from any program, Settings > Shortcuts).
+* **Tags**: right-click > Tags ticks a tag on every selected item (several tags per item). Find them with the filter button > Tags or `tag:work`.
+* **Saved searches**: type a search, filter button > Saved searches > Save the current search. They are also smart collections: each time you open one it shows what matches now.
+* **Rules** (Settings > Text tools) are done to every new copy, for example `app:outlook => tag:Mail` or `type:link => expire:86400`. Actions: `tag:Name`, `favorite`, `pin`, `expire:SECONDS`, `skip` (deletes the copy right after it is recorded; use the ignore list to never record a program).
+* **Similar items** (filter button) groups near-identical copies and can delete the older ones.
+* **Command palette** (Ctrl+Shift+P) runs any command by typing a few words. **Timeline** (More) shows items per day.
+* **Grid view** (More) shows tiles; pictures show as thumbnails in the list and in the grid. **Open in a separate window** (right-click) keeps an item visible beside the history.
+
+## Pinning, snippets, deleting
 * **Pin** (Ctrl+P) keeps an item from automatic cleanup. **Group** files items under a name (find them with `tag:`).
 * **Snippets** (Ctrl+N, or right-click a text > Save as snippet) are reusable texts that are never deleted automatically. **Edit** (Ctrl+E) changes a text or snippet.
 * **Delete** (Del) moves items to *Recently deleted* for 7 days; **Ctrl+Z** brings the last deletion back. Deleting a file item never touches the files themselves.
 
 ## Pictures
-Pictures are stored as PNG. The preview scales them (double-click: actual size). Right-click > *Edit the picture*: crop, draw, highlight, rotate, resize (75/50/25/200 %), undo, then save as a new item, save and copy, or save as PNG/JPEG/BMP. *Copy the text in the picture* uses OCR, which is **off by default** (Settings > What to keep); it uses the engine built into Windows and sends nothing anywhere.
+Pictures are stored as PNG. The preview scales them (double-click: actual size). Right-click > *Edit the picture*: crop, draw, highlight, arrows, rectangles, ellipses, text labels, a colour picker (copies #RRGGBB), rotate, resize (75/50/25/200 %), undo, then save as a new item, save and copy, or save as PNG/JPEG/BMP. *Copy the text in the picture* uses OCR, which is **off by default** (Settings > What to keep); it uses the engine built into Windows and sends nothing anywhere.
 
 ## Privacy
 * A copy that a program marks as private (password managers do) is never recorded. Programs in the ignore list (Settings > Privacy) are never recorded.

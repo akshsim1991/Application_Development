@@ -673,7 +673,7 @@ int Store::CountUnpinned() const {
 
 std::vector<std::wstring> Store::Groups() const {
     std::set<std::wstring> g;
-    for (auto& it : items) if (!it.group.empty() && !it.deleted) g.insert(it.group);
+    for (auto& it : items) if (!it.group.empty() && !it.deleted && !(it.flags & F_PROTECTED)) for (auto& t : core::TagList(it.group)) g.insert(t);
     return std::vector<std::wstring>(g.begin(), g.end());
 }
 
@@ -690,17 +690,18 @@ bool Store::Cleanup() {
     auto mark = [&](const Item& it) { if (marked.insert(it.id).second) kill.push_back(it.id); };
 
     for (auto& it : items) {
+        bool keep = it.pinned || (it.flags & F_FAV);                                          // pinned and favourite items are never cleaned up
         if (it.expires && it.expires <= now && !it.pinned) mark(it);                          // sensitive items
         else if (it.deleted && now - it.deleted > TRASH_DAYS * 86400) mark(it);              // old "recently deleted"
-        else if (g_set.deleteAfterDays > 0 && !it.pinned && !it.deleted && it.kind != K_SNIPPET &&
+        else if (g_set.deleteAfterDays > 0 && !keep && !it.deleted && it.kind != K_SNIPPET &&
                  now - it.created > (int64_t)g_set.deleteAfterDays * 86400) mark(it);
     }
     if (g_set.maxItems > 0) {
         int active = 0;
-        for (auto& it : items) if (!it.pinned && !it.deleted && it.kind != K_SNIPPET && !marked.count(it.id)) active++;
+        for (auto& it : items) if (!it.pinned && !(it.flags & F_FAV) && !it.deleted && it.kind != K_SNIPPET && !marked.count(it.id)) active++;
         for (auto& it : items) {                                         // oldest first
             if (active <= g_set.maxItems) break;
-            if (!it.pinned && !it.deleted && it.kind != K_SNIPPET && !marked.count(it.id)) { mark(it); active--; }
+            if (!it.pinned && !(it.flags & F_FAV) && !it.deleted && it.kind != K_SNIPPET && !marked.count(it.id)) { mark(it); active--; }
         }
     }
     if (g_set.maxMB > 0) {
@@ -709,7 +710,7 @@ bool Store::Cleanup() {
         for (int pass = 0; pass < 2 && total > limit; pass++) {          // deleted ones go first, then the oldest unpinned
             for (auto& it : items) {
                 if (total <= limit) break;
-                if (marked.count(it.id) || it.pinned || it.kind == K_SNIPPET) continue;
+                if (marked.count(it.id) || it.pinned || (it.flags & F_FAV) || it.kind == K_SNIPPET) continue;
                 if (pass == 0 && !it.deleted) continue;
                 mark(it);
                 total -= std::min<uint64_t>(total, it.bytes);

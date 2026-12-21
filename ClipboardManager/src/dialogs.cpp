@@ -70,6 +70,7 @@ static LRESULT CALLBACK DlgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_NCCREATE: SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW*)l)->lpCreateParams); break;
     case WM_ERASEBKGND: { RECT rc; GetClientRect(h, &rc); FillRect((HDC)w, &rc, ThemeBrush(0)); return 1; }
     case WM_CTLCOLOREDIT: SetTextColor((HDC)w, g_th.text); SetBkColor((HDC)w, g_th.edit); return (LRESULT)ThemeBrush(2);
+    case WM_CTLCOLORLISTBOX: SetTextColor((HDC)w, g_th.text); SetBkColor((HDC)w, g_th.edit); return (LRESULT)ThemeBrush(2);
     case WM_CTLCOLORSTATIC: SetTextColor((HDC)w, g_th.text); SetBkColor((HDC)w, g_th.bg); return (LRESULT)ThemeBrush(0);
     case WM_DRAWITEM: {
         auto* di = (DRAWITEMSTRUCT*)l;
@@ -511,6 +512,7 @@ void ShowSettingsDialog(HWND parent) {
     g_hkNote = add(3, Make(d.h, L"STATIC", L"", 0, S(X), S(y), S(CW), S(36)));
     y += 40;
     HWND cQuick = chk(3, T(L"Ctrl+Alt+1 to Ctrl+Alt+9 paste the 1st to 9th newest item from any program"), g_set.quickNumbers);
+    HWND cFavKeys = chk(3, T(L"Ctrl+Alt+Shift+1 to 9 paste the 1st to 9th favourite from any program"), g_set.favKeysGlobal);
     y += 10;
     label(3, T(L"In the window: Enter pastes, Shift+Enter pastes as plain text, Ctrl+1 to Ctrl+9 pastes the Nth item, Ctrl+C copies, Ctrl+P pins, Ctrl+E edits, Ctrl+N makes a snippet, Ctrl+Z undoes a delete, Ctrl+F searches, Del deletes, Esc hides."), y);
     SetWindowPos(pages[3].back(), nullptr, S(X), S(y), S(CW), S(110), SWP_NOZORDER);
@@ -540,19 +542,39 @@ void ShowSettingsDialog(HWND parent) {
     oneLine(4, T(L"Fixed-width font in the preview:"), y, 250);
     std::vector<std::wstring> mono = {T(L"For code and data"), T(L"Always"), T(L"Never")};
     HWND selMono = add(4, MakeSel(d, d.h, 609, S(X) + S(260), S(y), S(180), mono, g_set.monoPreview));
+    y += 46;
+    HWND cGrid = chk(4, T(L"Show the list as a grid of tiles (pictures as thumbnails)"), g_set.gridView);
+    oneLine(4, T(L"Row height:"), y, 120);
+    std::vector<std::wstring> rows = {T(L"Tight"), T(L"Normal"), T(L"Roomy")};
+    HWND selRows = add(4, MakeSel(d, d.h, 610, S(X) + S(130), S(y), S(160), rows, g_set.rowSpacing));
+    y += 44;
+    oneLine(4, T(L"Memory for picture thumbnails:"), y, 260);
+    HWND eThumb = numEdit(4, g_set.thumbCacheMB, X + 265, y, 60);
+    oneLine(4, T(L"MB"), y, 40);
+    SetWindowPos(pages[4].back(), nullptr, S(X + 335), S(y + 4), S(60), S(20), SWP_NOZORDER);
 
     // ---- page 5: Text tools
-    y = 20;
-    label(5, T(L"Pipelines: a saved chain of steps you can paste through (right-click \u25B8 Paste through). One per line:  Name = step | step | step"), y, 0, true);
-    y += 52;
-    std::wstring pipes;
-    for (size_t i = 0; i < g_set.pipelines.size(); i++) {
-        if (g_set.pipelines[i] == L'\n' && (i == 0 || g_set.pipelines[i - 1] != L'\r')) pipes += L"\r\n"; else pipes += g_set.pipelines[i];
-    }
-    HWND ePipes = add(5, Make(d.h, L"EDIT", pipes.c_str(), ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP | WS_BORDER, S(X), S(y), S(CW), S(150)));
-    y += 160;
-    label(5, T(L"Steps: upper lower title sentence trim blanklines oneline sort unique reverse number b64 unb64 json jsonmin xml sql slashes backslashes sha256 urlencode urldecode, and  find:old=>new"), y);
-    SetWindowPos(pages[5].back(), nullptr, S(X), S(y), S(CW), S(70), SWP_NOZORDER);
+    auto multiline = [&](const std::wstring& src) { std::wstring o; for (size_t i = 0; i < src.size(); i++) { if (src[i] == L'\n' && (i == 0 || src[i - 1] != L'\r')) o += L"\r\n"; else o += src[i]; } return o; };
+    y = 12;
+    label(5, T(L"Pipelines: a chain of steps to paste through (right-click \u25B8 Paste through).  Name = step | step | find:old=>new"), y, 0, true);
+    y += 34;
+    std::wstring pipes = multiline(g_set.pipelines);
+    HWND ePipes = add(5, Make(d.h, L"EDIT", pipes.c_str(), ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP | WS_BORDER, S(X), S(y), S(CW), S(78)));
+    y += 82;
+    label(5, T(L"Steps: upper lower title sentence trim blanklines oneline sort unique reverse number b64 unb64 json jsonmin xml sql slashes backslashes sha256 urlencode urldecode"), y);
+    SetWindowPos(pages[5].back(), nullptr, S(X), S(y), S(CW), S(34), SWP_NOZORDER);
+    y += 40;
+    label(5, T(L"Rules: done to every new copy.  search => action, action   (tag:Work, favorite, pin, expire:3600, skip)"), y, 0, true);
+    y += 34;
+    std::wstring ruleText = multiline(g_set.rules);
+    HWND eRules = add(5, Make(d.h, L"EDIT", ruleText.c_str(), ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP | WS_BORDER, S(X), S(y), S(CW), S(78)));
+    y += 82;
+    label(5, T(L"Example:  type:link app:chrome => tag:Links, expire:86400"), y);
+    y += 26;
+    label(5, T(L"Saved searches and smart collections (they update by themselves).  Name = search"), y, 0, true);
+    y += 34;
+    std::wstring savedText = multiline(g_set.savedSearches);
+    HWND eSaved = add(5, Make(d.h, L"EDIT", savedText.c_str(), ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP | WS_BORDER, S(X), S(y), S(CW), S(78)));
 
     // ---- page 6: Backup
     y = 20;
@@ -653,6 +675,12 @@ void ShowSettingsDialog(HWND parent) {
             n.maskPreviews = GetCheck(cMask);
             n.logging = GetCheck(cLog);
             n.pipelines = TextAt(ePipes);
+            n.rules = TextAt(eRules);
+            n.savedSearches = TextAt(eSaved);
+            n.gridView = GetCheck(cGrid);
+            n.rowSpacing = d.chosen[610];
+            n.thumbCacheMB = std::clamp(num(eThumb), 4, 1024);
+            n.favKeysGlobal = GetCheck(cFavKeys);
             n.lockEnabled = GetCheck(cLock);
             n.lockMinutes = std::min(num(eLockMin), 1440);
             n.lockOnSession = GetCheck(cLockSes);
@@ -712,7 +740,7 @@ void ShowSettingsDialog(HWND parent) {
             d.done = true;
         }
     };
-    (void)selLang; (void)selSens; (void)selTheme; (void)selAcc; (void)selFont; (void)selPrev; (void)selMono;
+    (void)selLang; (void)selSens; (void)selTheme; (void)selAcc; (void)selFont; (void)selPrev; (void)selMono; (void)selRows;
     RunModal(d, parent);
     if (d.result == 1) SettingsChanged();
 }
@@ -1000,4 +1028,154 @@ std::wstring BuildSecurityAudit() {
     r += L"\r\n" + std::wstring(T(L"Other programs and Windows' own clipboard history (Win+V) may keep copies independently of this program. Deleting is not secure erasure on SSDs, in backups or in external copies.")) + L"\r\n";
     if (!todo.empty()) r += L"\r\n" + std::wstring(T(L"Suggestions")) + L":\r\n" + todo;
     return r;
+}
+
+// ================================================================= a list to pick from
+namespace {
+struct PickState { Dlg* d; HWND list, edit; };
+LRESULT CALLBACK PickEditProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR ref) {
+    PickState* ps = (PickState*)ref;
+    if (m == WM_KEYDOWN && (w == VK_DOWN || w == VK_UP || w == VK_NEXT || w == VK_PRIOR)) {
+        int n = (int)SendMessageW(ps->list, LB_GETCOUNT, 0, 0);
+        int cur = (int)SendMessageW(ps->list, LB_GETCURSEL, 0, 0);
+        int step = (w == VK_DOWN) ? 1 : (w == VK_UP ? -1 : (w == VK_NEXT ? 8 : -8));
+        if (n > 0) SendMessageW(ps->list, LB_SETCURSEL, std::clamp(cur + step, 0, n - 1), 0);
+        return 0;
+    }
+    if (m == WM_KEYDOWN && w == VK_RETURN) { PostMessageW(GetParent(h), WM_COMMAND, IDOK, 0); return 0; }
+    if (m == WM_CHAR && (w == VK_RETURN || w == VK_ESCAPE)) return 0;
+    return DefSubclassProc(h, m, w, l);
+}
+}  // namespace
+
+int PickFromList(HWND parent, const wchar_t* title, const std::vector<std::wstring>& items, bool filterable, const wchar_t* hint) {
+    Dlg d;
+    NewDialog(d, parent, title, 600, 470);
+    PickState ps{&d, nullptr, nullptr};
+    int y = 14;
+    if (hint) { Make(d.h, L"STATIC", hint, 0, S(16), S(y), S(568), S(18)); y += 22; }
+    if (filterable) { ps.edit = Make(d.h, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, S(16), S(y), S(568), S(26), 901); y += 34; }
+    ps.list = Make(d.h, L"LISTBOX", L"", LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP | WS_BORDER, S(16), S(y), S(568), S(470 - y - 62), 902);
+    Make(d.h, L"BUTTON", T(L"OK"), BS_OWNERDRAW | WS_TABSTOP, S(600 - 190), S(470 - 46), S(84), S(30), IDOK);
+    Make(d.h, L"BUTTON", T(L"Cancel"), BS_OWNERDRAW | WS_TABSTOP, S(600 - 98), S(470 - 46), S(84), S(30), IDCANCEL);
+    std::vector<int> map;
+    auto fill = [&]() {
+        std::wstring q = ps.edit ? core::Lower(core::Trim(TextAt(ps.edit))) : L"";
+        std::vector<std::wstring> words;
+        size_t a = 0;
+        while (a < q.size()) { while (a < q.size() && q[a] == L' ') a++; size_t b = a; while (b < q.size() && q[b] != L' ') b++; if (b > a) words.push_back(q.substr(a, b - a)); a = b; }
+        SendMessageW(ps.list, WM_SETREDRAW, FALSE, 0);
+        SendMessageW(ps.list, LB_RESETCONTENT, 0, 0);
+        map.clear();
+        for (size_t i = 0; i < items.size(); i++) {
+            std::wstring low = core::Lower(items[i]);
+            bool ok = true;
+            for (auto& w : words) if (low.find(w) == std::wstring::npos) { ok = false; break; }
+            if (!ok) continue;
+            SendMessageW(ps.list, LB_ADDSTRING, 0, (LPARAM)items[i].c_str());
+            map.push_back((int)i);
+        }
+        if (!map.empty()) SendMessageW(ps.list, LB_SETCURSEL, 0, 0);
+        SendMessageW(ps.list, WM_SETREDRAW, TRUE, 0);
+        InvalidateRect(ps.list, nullptr, TRUE);
+    };
+    int result = -1;
+    d.onCommand = [&](int id, int code) {
+        if (id == 901 && code == EN_CHANGE) fill();
+        else if (id == 902 && code == LBN_DBLCLK) { int s = (int)SendMessageW(ps.list, LB_GETCURSEL, 0, 0); if (s >= 0 && s < (int)map.size()) { result = map[s]; d.done = true; } }
+        else if (id == IDOK) { int s = (int)SendMessageW(ps.list, LB_GETCURSEL, 0, 0); if (s >= 0 && s < (int)map.size()) result = map[s]; d.done = true; }
+        else if (id == IDCANCEL) { result = -1; d.done = true; }
+    };
+    if (ps.edit) SetWindowSubclass(ps.edit, PickEditProc, 1, (DWORD_PTR)&ps);
+    fill();
+    RunModal(d, parent, ps.edit ? ps.edit : ps.list);
+    return result;
+}
+
+// ================================================================= the item in a window of its own
+namespace {
+struct Pop { HWND edit = nullptr; Gdiplus::Bitmap* bmp = nullptr; bool actual = false; };
+std::vector<HWND> g_pops;
+
+LRESULT CALLBACK PopProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    Pop* p = (Pop*)GetWindowLongPtrW(h, GWLP_USERDATA);
+    switch (m) {
+    case WM_NCCREATE: SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW*)l)->lpCreateParams); break;
+    case WM_ERASEBKGND: { RECT rc; GetClientRect(h, &rc); FillRect((HDC)w, &rc, ThemeBrush(1)); return 1; }
+    case WM_CTLCOLOREDIT: SetTextColor((HDC)w, g_th.text); SetBkColor((HDC)w, g_th.panel); return (LRESULT)ThemeBrush(1);
+    case WM_SIZE: if (p && p->edit) MoveWindow(p->edit, S(8), S(8), LOWORD(l) - S(16), HIWORD(l) - S(16), TRUE); InvalidateRect(h, nullptr, TRUE); return 0;
+    case WM_LBUTTONDBLCLK: if (p && p->bmp) { p->actual = !p->actual; InvalidateRect(h, nullptr, TRUE); } return 0;
+    case WM_KEYDOWN: if (w == VK_ESCAPE) { DestroyWindow(h); return 0; } break;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        if (p && p->bmp) {
+            RECT rc;
+            GetClientRect(h, &rc);
+            Gdiplus::Graphics g(dc);
+            g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+            int iw = (int)p->bmp->GetWidth(), ih = (int)p->bmp->GetHeight(), aw = rc.right - S(16), ah = rc.bottom - S(16);
+            if (p->actual) { g.SetClip(Gdiplus::Rect(S(8), S(8), aw, ah)); g.DrawImage(p->bmp, S(8), S(8), iw, ih); }
+            else {
+                double sc = std::min(1.0, std::min((double)aw / iw, (double)ah / ih));
+                int dw = std::max(1, (int)(iw * sc)), dh = std::max(1, (int)(ih * sc));
+                g.DrawImage(p->bmp, (rc.right - dw) / 2, (rc.bottom - dh) / 2, dw, dh);
+            }
+        }
+        EndPaint(h, &ps);
+        return 0;
+    }
+    case WM_DESTROY:
+        g_pops.erase(std::remove(g_pops.begin(), g_pops.end(), h), g_pops.end());
+        if (p) { delete p->bmp; delete p; }
+        return 0;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+}  // namespace
+
+void ClosePopouts() {
+    auto copy = g_pops;
+    for (HWND h : copy) DestroyWindow(h);
+}
+
+void ShowPopout(HWND parent, const Item& it) {
+    static bool reg = false;
+    if (!reg) {
+        reg = true;
+        WNDCLASSEXW wc = {sizeof wc};
+        wc.lpfnWndProc = PopProc;
+        wc.hInstance = g_inst;
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wc.lpszClassName = L"CmPopout";
+        wc.style = CS_DBLCLKS;
+        wc.hIcon = LoadIconW(g_inst, MAKEINTRESOURCEW(1));
+        RegisterClassExW(&wc);
+    }
+    Pop* p = new Pop();
+    std::wstring title = ItemTitle(it).substr(0, 60);
+    RECT pr;
+    GetWindowRect(parent, &pr);
+    HWND h = CreateWindowExW(WS_EX_TOOLWINDOW | (g_set.alwaysOnTop ? WS_EX_TOPMOST : 0), L"CmPopout", title.c_str(), WS_OVERLAPPEDWINDOW, pr.right + S(8), pr.top + S(40), S(520), S(460), nullptr, nullptr, g_inst, p);
+    if (!h) { delete p; return; }
+    BOOL dark = g_th.dark;
+    DwmSetWindowAttribute(h, 20, &dark, sizeof dark);
+    if (it.kind == K_PICTURE) {
+        std::string png;
+        if (g_store.ReadStored(g_store.MainPath(it), png)) p->bmp = BitmapFromBytes(png);
+    } else {
+        std::wstring t = it.kind == K_FILES ? core::Join(g_store.ReadFiles(it), L"\r\n") : g_store.ReadText(it);
+        if (g_set.maskPreviews) t = core::MaskSensitive(t);
+        std::wstring crlf;
+        for (size_t i = 0; i < t.size() && i < 400000; i++) { if (t[i] == L'\n' && (i == 0 || t[i - 1] != L'\r')) crlf += L"\r\n"; else crlf += t[i]; }
+        bool mono = g_set.monoPreview == 1 || (g_set.monoPreview == 0 && (it.st == core::ST_JSON || core::LooksLikeCode(t)));
+        p->edit = CreateWindowExW(0, L"EDIT", crlf.c_str(), WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | ES_NOHIDESEL, S(8), S(8), S(500), S(440), h, nullptr, g_inst, nullptr);
+        SendMessageW(p->edit, WM_SETFONT, (WPARAM)(mono ? g_fontMono : g_font), TRUE);
+        SetWindowTheme(p->edit, g_th.dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+    }
+    g_pops.push_back(h);
+    ShowWindow(h, SW_SHOWNOACTIVATE);
+    RECT rc;
+    GetClientRect(h, &rc);
+    SendMessageW(h, WM_SIZE, 0, MAKELPARAM(rc.right, rc.bottom));
 }

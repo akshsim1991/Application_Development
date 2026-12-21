@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.1.0 — a more visual, organised history
+* **Thumbnails** of pictures in the list and a **grid view** of tiles (More > Grid view); thumbnails are made in the background, kept next to the picture (encrypted when the history is) and cached in memory within a limit you set. Row height: tight / normal / roomy.
+* **Favourites** (right-click, Ctrl+D): a star, a filter, never cleaned up automatically, and shortcuts: Alt+1..9 in the window, optionally Ctrl+Alt+Shift+1..9 from any program.
+* **Several tags per item** (right-click > Tags): add or remove with a tick; filter by tag; `tag:name` in the search.
+* **Saved searches / smart collections** (filter button > Saved searches): they update by themselves as you copy. **Rules** (Settings > Text tools) act on every new copy: `type:link app:chrome => tag:Links, expire:86400` (tag, favorite, pin, expire, skip).
+* **Similar items**: a view that groups near-identical copies (same words apart from case and punctuation), with "Delete the older copies".
+* **Command palette** (Ctrl+Shift+P): every command, found by typing a few words, including your pipelines, saved searches and tags. **Timeline** (More): items per day; pick a day to see it.
+* **Open in a separate window**: the item stays visible beside the history (closes when the history locks).
+* **Picture editor:** arrows, rectangles, ellipses, text labels and a colour picker (copies #RRGGBB).
+
 ## 3.0.0 — security and scale
 * **Encrypt the history** (Settings > Security): every item, its formatting, the text read from pictures and the index journal are stored encrypted with AES-256-GCM. The key is 32 random bytes protected by Windows (DPAPI), usable only by your Windows account on this PC. Converting checks every file by reading it back and putting the original back on any doubt; turning it off writes plain files again. Keep a password-protected backup: without the Windows account the key is gone.
 * **Lock** (Settings > Security): Windows Hello / PIN / face / fingerprint must confirm it is you before the history is shown. Locking forgets the key and the items in memory and pauses recording. The window locks after idle minutes, when Windows locks, and from More > Lock now. The program never sees a password: Windows shows its own window.

@@ -136,8 +136,8 @@ void SaveAsNewItem(bool copy) {
     if (!id) { DeleteFileW(tmp.c_str()); MsgInfo(E->h, T(L"The file could not be saved."), MB_ICONWARNING); return; }
     Item* it = g_store.Find(id);
     if (it) {
-        if (copy) ClipPutBitmapFile(g_main, g_store.MainPath(*it));
-        if (isNew && g_set.ocr) OcrStart(g_main, id, g_store.MainPath(*it));
+        if (copy) ClipPutItem(g_main, *it, false);
+        if (isNew && g_set.ocr) OcrStartItem(g_main, id);
     }
     E->changed = false;
     E->done = true;
@@ -316,7 +316,7 @@ LRESULT CALLBACK EditProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 void ShowImageEditor(HWND parent, const Item& it) {
     GdiplusStart();
     std::string bytes;
-    if (!ReadFileBytes(g_store.MainPath(it), bytes)) { MsgInfo(parent, T(L"The picture file could not be read."), MB_ICONWARNING); return; }
+    if (!g_store.ReadStored(g_store.MainPath(it), bytes)) { MsgInfo(parent, T(L"The picture file could not be read."), MB_ICONWARNING); return; }
     HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, bytes.size());
     if (!g) return;
     memcpy(GlobalLock(g), bytes.data(), bytes.size());

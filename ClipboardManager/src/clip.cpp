@@ -1,5 +1,6 @@
 // Reading what was copied (text, HTML, RTF, pictures, files) and putting items back on the clipboard.
 #include "app.h"
+#include <memory>
 
 UINT g_cfHtml, g_cfRtf, g_cfPng, g_cfDropEffect, g_cfExclude, g_cfCanHistory, g_cfViewerIgnore, g_cfPngMime;
 DWORD g_ignoreSeq = 0;
@@ -207,11 +208,25 @@ bool ClipCapture(HWND owner, Captured& out, bool wantImages, bool wantFiles, boo
 }
 
 // ---------------------------------------------------------------- putting things back
-static bool SetPictureFormats(const std::wstring& pngPath) {
-    std::string png;
-    if (!ReadFileBytes(pngPath, png) || png.empty()) return false;
-    Gdiplus::Bitmap src(pngPath.c_str());
-    if (src.GetLastStatus() != Gdiplus::Ok) return false;
+// Opens a PNG that is in memory (the stored file may be encrypted, so it is never opened by path).
+static Gdiplus::Bitmap* BitmapFromBytes(const std::string& png) {
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, png.size());
+    if (!g) return nullptr;
+    memcpy(GlobalLock(g), png.data(), png.size());
+    GlobalUnlock(g);
+    IStream* st = nullptr;
+    if (FAILED(CreateStreamOnHGlobal(g, TRUE, &st))) { GlobalFree(g); return nullptr; }
+    Gdiplus::Bitmap tmp(st);
+    Gdiplus::Bitmap* copy = tmp.GetLastStatus() == Gdiplus::Ok ? tmp.Clone(0, 0, tmp.GetWidth(), tmp.GetHeight(), PixelFormat32bppARGB) : nullptr;
+    st->Release();
+    return copy;
+}
+
+static bool SetPictureFormatsBytes(const std::string& png) {
+    if (png.empty()) return false;
+    std::unique_ptr<Gdiplus::Bitmap> srcOwner(BitmapFromBytes(png));
+    if (!srcOwner) return false;
+    Gdiplus::Bitmap& src = *srcOwner;
     int w = (int)src.GetWidth(), h = (int)src.GetHeight();
     // 24-bit DIB over white, bottom-up, for programs that do not know PNG
     Gdiplus::Bitmap flat(w, h, PixelFormat24bppRGB);
@@ -256,9 +271,11 @@ PutResult ClipPutText(HWND owner, const std::wstring& text) {
 }
 
 PutResult ClipPutBitmapFile(HWND owner, const std::wstring& pngPath) {
+    std::string png;
+    if (!ReadFileBytes(pngPath, png)) return PUT_FAILED;
     if (!OpenCb(owner)) return PUT_FAILED;
     EmptyClipboard();
-    return Finish(SetPictureFormats(pngPath));
+    return Finish(SetPictureFormatsBytes(png));
 }
 
 PutResult ClipPutItem(HWND owner, const Item& it, bool plain) {
@@ -277,7 +294,9 @@ PutResult ClipPutItem(HWND owner, const Item& it, bool plain) {
     if (it.kind == K_PICTURE) {
         if (!OpenCb(owner)) return PUT_FAILED;
         EmptyClipboard();
-        return Finish(SetPictureFormats(g_store.MainPath(it)));
+        std::string png;
+        g_store.ReadStored(g_store.MainPath(it), png);
+        return Finish(SetPictureFormatsBytes(png));
     }
     if (it.kind == K_FILES) {
         auto files = g_store.ReadFiles(it);

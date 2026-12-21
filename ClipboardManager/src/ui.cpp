@@ -3,6 +3,8 @@
 #include <cwctype>
 #include <memory>
 #include <psapi.h>
+#include <thread>
+#include <wtsapi32.h>
 
 HINSTANCE g_inst;
 HWND g_main;
@@ -18,7 +20,7 @@ static const wchar_t* MUTEX_NAME = L"Local\\FeatherClipboardManager.SingleInstan
 // ---------------------------------------------------------------- ids
 enum {
     IDC_SEARCH = 100, IDC_FILTER, IDC_LIST, IDC_PREVIEW, IDC_PREVTEXT, IDC_STATUS,
-    IDC_B_PASTE, IDC_B_COPY, IDC_B_PIN, IDC_B_DELETE, IDC_B_FOLDER, IDC_B_MORE,
+    IDC_B_PASTE, IDC_B_COPY, IDC_B_PIN, IDC_B_DELETE, IDC_B_FOLDER, IDC_B_MORE, IDC_LOCK, IDC_UNLOCK,
 };
 enum {
     IDM_PASTE = 1000, IDM_PASTE_PLAIN, IDM_COPY, IDM_COPY_NAMES, IDM_OPEN, IDM_SAVEAS, IDM_SHOWFOLDER, IDM_PIN, IDM_DELETE,
@@ -34,10 +36,10 @@ enum {
     IDM_RECENT_BASE = 1600,
     IDM_PIPE_BASE = 1700,
     IDM_FINDREPL = 1750, IDM_TEMPLATE, IDM_QUEUE_ADD, IDM_QUEUE_CLEAR, IDM_DIFF, IDM_UNICODE, IDM_TABLE, IDM_FORMATS, IDM_SHORTCUTS, IDM_TOPMOST, IDM_INTEGRITY, IDM_LOG, IDM_FAV, IDM_CLEARALL,
-    IDM_REGEXTEST = 2000, IDM_PERF, IDM_EXPSET = CMD_EXPSET, IDM_IMPSET = CMD_IMPSET,
+    IDM_REGEXTEST = 2000, IDM_PERF, IDM_LOCKNOW, IDM_PROTECT, IDM_UNLOCK, IDM_AUDIT = CMD_AUDIT, IDM_EXPSET = CMD_EXPSET, IDM_IMPSET = CMD_IMPSET,
 };
-enum Filter { FL_ALL = 0, FL_TEXT, FL_PICS, FL_FILES, FL_PINNED, FL_TODAY, FL_SNIPPETS, FL_TRASH, FL_LINKS, FL_EMAILS, FL_PHONES, FL_COLOURS, FL_PATHS, FL_JSON, FL_GROUP, FL_COUNT };
-enum { TM_CAPTURE = 1, TM_PASTE, TM_CLEAN, TM_SEARCH, TM_STATUS, TM_HOTKEYS, TM_UPDATE };
+enum Filter { FL_ALL = 0, FL_TEXT, FL_PICS, FL_FILES, FL_PINNED, FL_TODAY, FL_SNIPPETS, FL_TRASH, FL_LINKS, FL_EMAILS, FL_PHONES, FL_COLOURS, FL_PATHS, FL_JSON, FL_GROUP, FL_FAVS, FL_PROTECTED, FL_SIMILAR, FL_COUNT };
+enum { TM_CAPTURE = 1, TM_PASTE, TM_CLEAN, TM_SEARCH, TM_STATUS, TM_HOTKEYS, TM_UPDATE, TM_IDLELOCK };
 enum { HK_OPEN = 1, HK_PLAIN = 2, HK_QUEUE = 3, HK_QUICK = 10 };
 
 static HWND hSearch, hFilterBtn, hList, hPrev, hPrevText, hStatus, hTip;
@@ -57,6 +59,11 @@ static uint64_t g_prevBmpId;
 static bool g_actualSize;
 static std::vector<std::wstring> g_menuGroups;
 static std::vector<uint64_t> g_recentIds;
+static bool g_locked = false;                               // 3.0: the history is not in memory until Windows has confirmed it is you
+bool g_busy = false;                                        // a long job (encrypting) is running: do not record meanwhile
+static DWORD g_lastUse = 0, g_protUntil = 0;                // last use of the program; the protected collection stays open until then
+static HWND hLock, hUnlockBtn;
+static std::atomic<uint64_t> g_searchGen{0};                // the newest search; older ones stop
 // measurements shown in More > Tools > Performance (no clipboard content, only times)
 struct Perf { double captureMs = 0, captureMax = 0, searchMs = 0, searchMax = 0, rebuildMs = 0, popupMs = 0; int captures = 0, searches = 0; DWORD started = GetTickCount(); } g_perf;
 static double NowMs() { LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return (double)c.QuadPart * 1000.0 / (double)f.QuadPart; }
@@ -78,6 +85,10 @@ static void UpdateStatus();
 static void Layout();
 static void SetStatus(const std::wstring& s, int ms = 4000);
 static void SetButtonGlyphs();
+static void LockNow();
+static bool TryUnlock();
+static bool EnsureProtectedUnlocked();
+static void ApplyLockUi();
 static void ShowPerformance();
 static void ExportSettingsFile();
 static void ImportSettingsFile();
@@ -287,6 +298,9 @@ static const wchar_t* FilterName(int f) {
     case FL_COLOURS: return T(L"Colours");
     case FL_PATHS: return T(L"File paths");
     case FL_JSON: return T(L"JSON");
+    case FL_FAVS: return T(L"Favourites");
+    case FL_PROTECTED: return T(L"Protected collection");
+    case FL_SIMILAR: return T(L"Similar items");
     default: return T(L"Everything");
     }
 }
@@ -299,15 +313,31 @@ static time_t StartOfToday() {
     return mktime(&t);
 }
 
-static bool PassesFilter(const Item& it) {
-    if (curFilter == FL_TRASH) return it.deleted != 0;
+static bool HasTag(const std::wstring& tags, const std::wstring& tag) {         // an item can carry several tags, separated by commas
+    size_t i = 0;
+    std::wstring want = core::Lower(core::Trim(tag));
+    while (i <= tags.size()) {
+        size_t j = tags.find(L',', i);
+        if (j == std::wstring::npos) j = tags.size();
+        if (core::Lower(core::Trim(tags.substr(i, j - i))) == want) return true;
+        i = j + 1;
+    }
+    return false;
+}
+
+// Which items a filter lets through. Pure (no globals), so the search thread can use it too.
+static bool PassesFilterEx(const Item& it, int f, const std::wstring& group, time_t today, bool protOpen) {
+    if (it.flags & F_PROTECTED) return f == FL_PROTECTED && protOpen && !it.deleted;      // the protected collection is only shown by its own filter
+    if (f == FL_PROTECTED) return false;
+    if (f == FL_TRASH) return it.deleted != 0;
     if (it.deleted) return false;
-    switch (curFilter) {
+    switch (f) {
     case FL_TEXT: return it.kind == K_TEXT;
     case FL_PICS: return it.kind == K_PICTURE;
     case FL_FILES: return it.kind == K_FILES;
     case FL_PINNED: return it.pinned;
-    case FL_TODAY: return it.created >= StartOfToday() && it.kind != K_SNIPPET;
+    case FL_FAVS: return (it.flags & F_FAV) != 0;
+    case FL_TODAY: return it.created >= today && it.kind != K_SNIPPET;
     case FL_SNIPPETS: return it.kind == K_SNIPPET;
     case FL_LINKS: return it.kind == K_TEXT && it.st == core::ST_LINK;
     case FL_EMAILS: return it.kind == K_TEXT && it.st == core::ST_EMAIL;
@@ -315,10 +345,13 @@ static bool PassesFilter(const Item& it) {
     case FL_COLOURS: return it.kind == K_TEXT && it.st == core::ST_COLOUR;
     case FL_PATHS: return it.kind == K_TEXT && it.st == core::ST_PATH;
     case FL_JSON: return it.kind == K_TEXT && it.st == core::ST_JSON;
-    case FL_GROUP: return it.group == curGroup;
+    case FL_GROUP: return HasTag(it.group, group);
     default: return true;
     }
 }
+
+static bool ProtectedOpen() { return g_protUntil && (int)(g_protUntil - GetTickCount()) > 0; }
+static bool PassesFilter(const Item& it) { return PassesFilterEx(it, curFilter, curGroup, StartOfToday(), ProtectedOpen()); }
 
 static std::vector<uint64_t> SelectedIds() {
     std::vector<uint64_t> ids;
@@ -333,41 +366,96 @@ static Item* SelectedOne() {
     return ids.size() == 1 ? g_store.Find(ids[0]) : nullptr;
 }
 
-static void Rebuild(bool keepSelection) {
-    std::set<uint64_t> sel;
-    if (keepSelection) for (auto id : SelectedIds()) sel.insert(id);
-    int focusTop = ListView_GetTopIndex(hList);
-    core::Query q = core::ParseQuery(core::Trim(curQuery), (long long)time(nullptr), (long long)StartOfToday());
-    g_hlNeedles = q.words;
-    g_hlNeedles.insert(g_hlNeedles.end(), q.phrases.begin(), q.phrases.end());
-    view.clear();
-    double t0 = NowMs();
-    for (size_t i = g_store.items.size(); i-- > 0;) {
-        const Item& it = g_store.items[i];
-        if (!PassesFilter(it)) continue;
-        if (!q.empty() && !g_store.Matches(it, q)) continue;
-        view.push_back((int)i);
-    }
+static std::set<uint64_t> g_pendSel;                         // selection to restore when the list is filled
+static int g_pendTop = 0;
+
+struct SearchBatch { uint64_t gen, version; std::vector<int> ids; bool final; double ms; };
+
+// Puts a result into the list (called for partial and final results).
+static void ApplyView(std::vector<int> ids, bool final) {
+    view.swap(ids);
     if (g_set.pinnedFirst)                                    // pinned items stay on top, each group newest first
         std::stable_partition(view.begin(), view.end(), [](int i) { const Item& p = g_store.items[i]; return p.pinned && p.kind != K_SNIPPET; });
-    double ms = NowMs() - t0;
-    if (!q.empty()) { g_perf.searches++; g_perf.searchMs = ms; g_perf.searchMax = std::max(g_perf.searchMax, ms); }
-    g_perf.rebuildMs = ms;
     SendMessageW(hList, WM_SETREDRAW, FALSE, 0);
     ListView_SetItemCountEx(hList, (int)view.size(), LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL);
     ListView_SetItemState(hList, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
     bool any = false;
-    for (size_t v = 0; v < view.size(); v++) {
-        if (sel.count(g_store.items[view[v]].id)) { ListView_SetItemState(hList, (int)v, LVIS_SELECTED, LVIS_SELECTED); any = true; }
-    }
-    if (any && focusTop > 0) ListView_EnsureVisible(hList, std::min<int>(focusTop, (int)view.size() - 1), FALSE);
+    if (!g_pendSel.empty())
+        for (size_t v = 0; v < view.size(); v++)
+            if (g_pendSel.count(g_store.items[view[v]].id)) { ListView_SetItemState(hList, (int)v, LVIS_SELECTED, LVIS_SELECTED); any = true; }
+    if (any && g_pendTop > 0) ListView_EnsureVisible(hList, std::min<int>(g_pendTop, (int)view.size() - 1), FALSE);
     SendMessageW(hList, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(hList, nullptr, TRUE);
-    std::wstring name = curFilter == FL_GROUP ? curGroup : FilterName(curFilter);
-    SetWindowTextW(hFilterBtn, (name + L"  ▾").c_str());
-    UpdatePreview();
-    UpdateStatus();
+    if (final) { g_status.clear(); UpdatePreview(); UpdateStatus(); }
 }
+
+struct SearchSpec { int filter; std::wstring group; core::Query q; time_t today; bool protOpen; };
+
+// The search runs on its own thread, in slices, so typing never waits for it; a newer search (or any change of the history) stops it.
+static void SearchWorker(SearchSpec sp, uint64_t gen, HWND notify) {
+    double t0 = NowMs(), lastPost = t0;
+    std::vector<int> out;
+    uint64_t ver = g_store.structVersion.load();
+    size_t n;
+    { std::shared_lock<std::shared_mutex> lk(g_store.mu); n = g_store.items.size(); }
+    size_t i = n;
+    while (i > 0) {
+        if (g_searchGen.load() != gen) return;
+        {
+            std::shared_lock<std::shared_mutex> lk(g_store.mu);
+            if (g_store.structVersion.load() != ver || g_store.items.size() != n) return;
+            size_t stop = i > 2000 ? i - 2000 : 0;
+            while (i > stop) {
+                --i;
+                const Item& it = g_store.items[i];
+                if (!PassesFilterEx(it, sp.filter, sp.group, sp.today, sp.protOpen)) continue;
+                if (!g_store.Matches(it, sp.q)) continue;
+                out.push_back((int)i);
+            }
+        }
+        if (i > 0 && NowMs() - lastPost > 40) {
+            lastPost = NowMs();
+            if (!PostMessageW(notify, WM_SEARCH_RESULT, 0, (LPARAM) new SearchBatch{gen, ver, out, false, 0})) return;
+        }
+    }
+    PostMessageW(notify, WM_SEARCH_RESULT, 0, (LPARAM) new SearchBatch{gen, ver, std::move(out), true, NowMs() - t0});
+}
+
+static void Rebuild(bool keepSelection) {
+    g_pendSel.clear();
+    if (keepSelection) for (auto id : SelectedIds()) g_pendSel.insert(id);
+    g_pendTop = ListView_GetTopIndex(hList);
+    core::Query q = core::ParseQuery(core::Trim(curQuery), (long long)time(nullptr), (long long)StartOfToday());
+    g_hlNeedles = q.words;
+    g_hlNeedles.insert(g_hlNeedles.end(), q.phrases.begin(), q.phrases.end());
+    std::wstring name = curFilter == FL_GROUP ? curGroup : FilterName(curFilter);
+    SetWindowTextW(hFilterBtn, (name + L"  \u25BE").c_str());
+    g_searchGen++;                                            // any search still running is obsolete
+    if (g_locked) { view.clear(); ListView_SetItemCountEx(hList, 0, 0); return; }
+    bool async = !q.empty() && g_store.items.size() > 4000;
+    if (async) {
+        SearchSpec sp{curFilter, curGroup, q, StartOfToday(), ProtectedOpen()};
+        uint64_t gen = g_searchGen.load();
+        SetStatus(T(L"Searching\u2026"), 0);
+        std::thread(SearchWorker, sp, gen, g_main).detach();
+        return;
+    }
+    double t0 = NowMs();
+    std::vector<int> ids;
+    time_t today = StartOfToday();
+    bool open = ProtectedOpen();
+    for (size_t i = g_store.items.size(); i-- > 0;) {
+        const Item& it = g_store.items[i];
+        if (!PassesFilterEx(it, curFilter, curGroup, today, open)) continue;
+        if (!q.empty() && !g_store.Matches(it, q)) continue;
+        ids.push_back((int)i);
+    }
+    double ms = NowMs() - t0;
+    if (!q.empty()) { g_perf.searches++; g_perf.searchMs = ms; g_perf.searchMax = std::max(g_perf.searchMax, ms); }
+    g_perf.rebuildMs = ms;
+    ApplyView(std::move(ids), true);
+}
+
 
 // ---------------------------------------------------------------- preview
 static void LoadPreviewBitmap(const Item* it) {
@@ -380,7 +468,7 @@ static void LoadPreviewBitmap(const Item* it) {
     if (g_prevBmp) { delete g_prevBmp; g_prevBmp = nullptr; }
     // load into memory so the file is not locked
     std::string bytes;
-    if (ReadFileBytes(g_store.MainPath(*it), bytes)) {
+    if (g_store.ReadStored(g_store.MainPath(*it), bytes)) {
         IStream* st = nullptr;
         HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, bytes.size());
         if (g) {
@@ -619,6 +707,9 @@ static void Layout() {
         SetWindowPos(hPrevText, nullptr, px + S(10), top + S(62), pw - S(20), bottom - top - S(72), SWP_NOZORDER);
     }
     SetWindowPos(hStatus, nullptr, 0, H - stH, W, stH, SWP_NOZORDER);
+    SetWindowPos(hLock, nullptr, m, top, cw, bottom - top, SWP_NOZORDER);
+    SetWindowPos(hUnlockBtn, nullptr, (cw - S(160)) / 2, (bottom - top) / 2 + S(20), S(160), S(38), SWP_NOZORDER);
+    if (g_locked) { ShowWindow(hPrev, SW_HIDE); ShowWindow(hPrevText, SW_HIDE); }
     int colW = lw - S(76) - S(128) - GetSystemMetrics(SM_CXVSCROLL) - S(6);
     ListView_SetColumnWidth(hList, 0, S(76));
     ListView_SetColumnWidth(hList, 1, std::max(S(80), colW));
@@ -732,6 +823,7 @@ static void PositionNearCaret(HWND target) {
 }
 
 static void ShowMain(bool fromHotkey) {
+    g_lastUse = GetTickCount();
     double popT0 = NowMs();
     HWND fg = GetForegroundWindow();
     if (fg && fg != g_main && !IsShellWindow(fg)) {
@@ -754,6 +846,7 @@ static void ShowMain(bool fromHotkey) {
         ListView_SetItemState(hList, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     }
     UpdateStatus();
+    if (g_locked) PostMessageW(g_main, WM_UNLOCK_REQUEST, 0, 0);       // opening the window asks Windows to confirm it is you
     g_perf.popupMs = NowMs() - popT0;
     if (g_pendingUpdate) {
         UpdateInfo* p = g_pendingUpdate;
@@ -841,10 +934,11 @@ static void DoPut(int mode, core::Xf xf, const std::wstring& sep, bool paste) {
 
 // Global shortcuts: paste the Nth newest / the newest item as plain text into the program in front.
 static void GlobalPasteNth(int n, bool plain) {
+    if (g_locked) { Balloon(APP_NAME, T(L"Locked. Open the window and let Windows confirm it is you.")); return; }
     int seen = 0;
     for (size_t i = g_store.items.size(); i-- > 0;) {
         const Item& it = g_store.items[i];
-        if (it.deleted || it.kind == K_SNIPPET) continue;
+        if (it.deleted || it.kind == K_SNIPPET || (it.flags & F_PROTECTED)) continue;
         if (++seen == n) {
             HWND fg = GetForegroundWindow();
             if (!fg || IsShellWindow(fg)) return;
@@ -856,6 +950,7 @@ static void GlobalPasteNth(int n, bool plain) {
 }
 
 static void GlobalPasteQueue() {
+    if (g_locked) { Balloon(APP_NAME, T(L"Locked. Open the window and let Windows confirm it is you.")); return; }
     while (!g_queue.empty() && !g_store.Find(g_queue.front())) g_queue.erase(g_queue.begin());
     if (g_queue.empty()) { Balloon(APP_NAME, T(L"The paste queue is empty. Right-click items and choose Add to the paste queue.")); return; }
     HWND fg = GetForegroundWindow();
@@ -882,6 +977,7 @@ static std::vector<std::pair<std::wstring, std::wstring>> PipelineList() {
 
 // ---------------------------------------------------------------- clipboard capture
 static void OnCapture() {
+    if (g_locked || g_busy) return;                          // locked: the history is not open, so nothing is recorded
     double capT0 = NowMs();
     struct CapTimer { double t0; ~CapTimer() { double ms = NowMs() - t0; g_perf.captures++; g_perf.captureMs = ms; g_perf.captureMax = std::max(g_perf.captureMax, ms); } } capTimer{capT0};
     if (g_paused) return;
@@ -942,7 +1038,7 @@ static void OnCapture() {
         LogEvent(L"A copy could not be saved (disk full or folder not writable).");
         return;
     }
-    if (c.kind == K_PICTURE && isNew && g_set.ocr) OcrStart(g_main, id, g_store.MainPath(*g_store.Find(id)));
+    if (c.kind == K_PICTURE && isNew && g_set.ocr) OcrStartItem(g_main, id);
     if (g_set.sound) MessageBeep(MB_OK);
     if (g_set.toast && g_inTray) {
         Item* it = g_store.Find(id);
@@ -978,6 +1074,12 @@ static void RegisterHotkeys() {
 
 void SettingsChanged() {
     g_set.Save();
+    if (g_locked && !g_set.lockEnabled) {                    // the lock was turned off while locked: open the history now
+        g_store.LoadKey(false);
+        g_store.LoadItems();
+        g_locked = false;
+        ApplyLockUi();
+    }
     SetLanguage(g_set.language);
     MakeFonts();
     SetFontAll(g_main, g_font);
@@ -1084,9 +1186,10 @@ static void SaveAs() {
     bool ok = false;
     if (it->kind == K_PICTURE) {
         std::wstring ext = core::Lower(PathFindExtensionW(file));
-        if (ext == L".jpg" || ext == L".jpeg") ok = PngToSizedCopy(g_store.MainPath(*it), file, L"image/jpeg", 100);
-        else if (ext == L".bmp") ok = PngToSizedCopy(g_store.MainPath(*it), file, L"image/bmp", 100);
-        else ok = CopyFileW(g_store.MainPath(*it).c_str(), file, FALSE) != 0;
+        std::wstring src = g_store.PlainCopy(*it);                 // a readable copy when the history is encrypted
+        if (ext == L".jpg" || ext == L".jpeg") ok = PngToSizedCopy(src, file, L"image/jpeg", 100);
+        else if (ext == L".bmp") ok = PngToSizedCopy(src, file, L"image/bmp", 100);
+        else ok = CopyFileW(src.c_str(), file, FALSE) != 0;
     } else {
         std::string u = "\xEF\xBB\xBF" + core::ToUtf8(TextOfItem(*it));
         ok = WriteFileAtomic(file, u.data(), u.size());
@@ -1096,7 +1199,7 @@ static void SaveAs() {
 
 static void OpenItemFile() {
     Item* it = SelectedOne();
-    if (it) OpenShell(g_main, g_store.MainPath(*it));
+    if (it) OpenShell(g_main, g_store.PlainCopy(*it));
 }
 
 static void NewSnippet(const std::wstring& initialText = L"") {
@@ -1114,7 +1217,7 @@ static void EditSelected() {
     std::wstring name = it->title, text = g_store.ReadText(*it);
     if (!EditTextDialog(g_main, it->kind == K_SNIPPET ? T(L"Edit snippet") : T(L"Edit text"), it->kind == K_SNIPPET ? &name : nullptr, text, true)) return;
     uint64_t id = it->id;
-    if (it->kind == K_SNIPPET) { it->title = name; }
+    if (it->kind == K_SNIPPET) g_store.Modify(id, [&](Item& i) { i.title = name; });
     if (!g_store.UpdateText(id, text)) MsgInfo(g_main, T(L"The file could not be saved."), MB_ICONWARNING);
     Rebuild(true);
 }
@@ -1124,7 +1227,7 @@ static void CopyOcrText() {
     if (!it || it->kind != K_PICTURE) return;
     if (!(it->flags & F_OCR)) {
         if (it->flags & F_OCRTRIED) { SetStatus(T(L"No text was found in this picture."), 4000); return; }
-        OcrStart(g_main, it->id, g_store.MainPath(*it));
+        OcrStartItem(g_main, it->id);
         SetStatus(T(L"Reading the picture… try again in a moment."), 4000);
         return;
     }
@@ -1199,11 +1302,12 @@ static void ToggleCompact() {
 
 static void ShowFilterMenu() {
     HMENU m = CreatePopupMenu();
-    static const int top[] = {FL_ALL, FL_TEXT, FL_PICS, FL_FILES, FL_PINNED, FL_SNIPPETS, FL_TODAY, FL_TRASH};
+    static const int top[] = {FL_ALL, FL_TEXT, FL_PICS, FL_FILES, FL_PINNED, FL_FAVS, FL_SNIPPETS, FL_TODAY, FL_TRASH, FL_SIMILAR};
     for (int f : top) AppendMenuW(m, MF_STRING | (curFilter == f ? MF_CHECKED : 0), IDM_FILTER_BASE + f, FilterName(f));
     HMENU types = CreatePopupMenu();
     static const int ty[] = {FL_LINKS, FL_EMAILS, FL_PHONES, FL_COLOURS, FL_PATHS, FL_JSON};
     for (int f : ty) AppendMenuW(types, MF_STRING | (curFilter == f ? MF_CHECKED : 0), IDM_FILTER_BASE + f, FilterName(f));
+    AppendMenuW(m, MF_STRING | (curFilter == FL_PROTECTED ? MF_CHECKED : 0), IDM_FILTER_BASE + FL_PROTECTED, T(L"Protected collection \U0001F512"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_POPUP, (UINT_PTR)types, T(L"Kind of text"));
     g_menuGroups = g_store.Groups();
@@ -1223,6 +1327,7 @@ static HMENU BuildMoreMenu() {
     AppendMenuW(m, MF_STRING, IDM_SNIPPET_NEW, (std::wstring(T(L"&New snippet…")) + L"\tCtrl+N").c_str());
     AppendMenuW(m, MF_STRING, IDM_SAVEAS, T(L"&Save as…"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    if (g_set.lockEnabled) AppendMenuW(m, MF_STRING, g_locked ? IDM_UNLOCK : IDM_LOCKNOW, g_locked ? T(L"&Unlock") : T(L"&Lock now"));
     AppendMenuW(m, MF_STRING | (g_paused ? MF_CHECKED : 0), IDM_PAUSE, T(L"&Pause recording"));
     AppendMenuW(m, MF_STRING, IDM_UNDO, (std::wstring(T(L"&Undo delete")) + L"\tCtrl+Z").c_str());
     AppendMenuW(m, MF_STRING, IDM_DELALL, T(L"&Delete all unpinned items"));
@@ -1235,6 +1340,7 @@ static HMENU BuildMoreMenu() {
     AppendMenuW(m, MF_STRING, IDM_STATS, T(L"S&tatistics"));
     HMENU tools = CreatePopupMenu();
     AppendMenuW(tools, MF_STRING, IDM_FORMATS, T(L"Clipboard &format inspector"));
+    AppendMenuW(tools, MF_STRING, IDM_AUDIT, T(L"Security &check"));
     AppendMenuW(tools, MF_STRING, IDM_INTEGRITY, T(L"Check the history &integrity"));
     AppendMenuW(tools, MF_STRING, IDM_LOG, T(L"Diagnostic &log"));
     AppendMenuW(tools, MF_STRING, IDM_REGEXTEST, T(L"Regular-expression &tester"));
@@ -1328,6 +1434,11 @@ static void ShowContextMenu(POINT screen) {
         bool allPinned = true;
         for (auto id : ids) if (Item* it = g_store.Find(id)) if (!it->pinned) allPinned = false;
         AppendMenuW(m, MF_STRING, IDM_PIN, (std::wstring(allPinned ? T(L"U&npin") : T(L"P&in")) + L"\tCtrl+P").c_str());
+        {
+            bool allProt = !ids.empty();
+            for (auto id : ids) if (Item* it = g_store.Find(id)) if (!(it->flags & F_PROTECTED)) allProt = false;
+            AppendMenuW(m, MF_STRING, IDM_PROTECT, allProt ? T(L"Take out of the &protected collection") : T(L"Move to the &protected collection"));
+        }
         // groups
         g_menuGroups = g_store.Groups();
         HMENU gm = CreatePopupMenu();
@@ -1360,7 +1471,7 @@ static void TrayMenu() {
     int n = 0;
     for (size_t i = g_store.items.size(); i-- > 0 && n < 9;) {
         const Item& it = g_store.items[i];
-        if (it.deleted || it.kind == K_SNIPPET) continue;
+        if (it.deleted || it.kind == K_SNIPPET || (it.flags & F_PROTECTED)) continue;
         std::wstring t = ItemTitle(it);
         if (t.size() > 50) t = t.substr(0, 50) + L"…";
         for (size_t k = 0; k < t.size(); k++) if (t[k] == L'&') { t.insert(k, 1, L'&'); k++; }
@@ -1368,7 +1479,7 @@ static void TrayMenu() {
         g_recentIds.push_back(it.id);
         n++;
     }
-    if (!n) AppendMenuW(rec, MF_STRING | MF_GRAYED, 0, T(L"Nothing copied yet"));
+    if (!n) AppendMenuW(rec, MF_STRING | MF_GRAYED, 0, g_locked ? T(L"Locked") : T(L"Nothing copied yet"));
     AppendMenuW(m, MF_POPUP, (UINT_PTR)rec, T(L"&Copy a recent item"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING | (g_paused ? MF_CHECKED : 0), IDM_PAUSE, T(L"&Pause recording"));
@@ -1457,6 +1568,13 @@ static void ImportSettingsFile() {
 }
 
 static void DoCommand(int id) {
+    if (g_locked) {                                          // only what does not need the history
+        switch (id) {
+        case IDM_SETTINGS: case IDM_ABOUT: case IDM_EXIT: case IDM_HIDE: case IDM_SHOW: case IDM_UNLOCK: case IDM_UPDATE: case IDM_SHORTCUTS: case IDM_LOG: case IDM_AUTOSTART: case IDM_OPENFOLDER: case IDM_PERF: case IDM_REGEXTEST: case IDM_AUDIT: break;
+        default: SetStatus(T(L"Locked. Unlock first."), 3000); return;
+        }
+    }
+    g_lastUse = GetTickCount();
     if (id >= IDM_RECENT_BASE && id < IDM_RECENT_BASE + 9) {
         size_t idx = (size_t)(id - IDM_RECENT_BASE);
         if (idx < g_recentIds.size()) {
@@ -1466,7 +1584,7 @@ static void DoCommand(int id) {
         }
         return;
     }
-    if (id >= IDM_FILTER_BASE && id < IDM_FILTER_BASE + FL_COUNT) { curFilter = id - IDM_FILTER_BASE; g_set.filter = curFilter == FL_GROUP ? 0 : curFilter; g_set.Save(); Rebuild(false); return; }
+    if (id >= IDM_FILTER_BASE && id < IDM_FILTER_BASE + FL_COUNT) { if (id - IDM_FILTER_BASE == FL_PROTECTED && !EnsureProtectedUnlocked()) return; curFilter = id - IDM_FILTER_BASE; g_set.filter = curFilter == FL_GROUP ? 0 : curFilter; g_set.Save(); Rebuild(false); return; }
     if (id >= IDM_FGROUP_BASE && id < IDM_FGROUP_BASE + 100) {
         size_t i = (size_t)(id - IDM_FGROUP_BASE);
         if (i < g_menuGroups.size()) { curFilter = FL_GROUP; curGroup = g_menuGroups[i]; Rebuild(false); }
@@ -1556,6 +1674,19 @@ static void DoCommand(int id) {
         if (problems) {
             if (MsgAsk(g_main, rep + L"\r\n" + T(L"Repair now? Records without a file are removed from the history; nothing else is deleted."))) { g_store.CheckIntegrity(rep, true); Rebuild(false); MsgInfo(g_main, rep); }
         } else MsgInfo(g_main, rep + L"\r\n" + T(L"No problems found."));
+        break;
+    }
+    case IDM_UNLOCK: TryUnlock(); break;
+    case IDM_LOCKNOW: LockNow(); break;
+    case IDM_AUDIT: TextBoxDialog(g_main, T(L"Security check"), BuildSecurityAudit()); break;
+    case IDM_PROTECT: {
+        auto ids = SelectedIds();
+        bool allProt = !ids.empty();
+        for (auto id : ids) if (Item* it = g_store.Find(id)) if (!(it->flags & F_PROTECTED)) allProt = false;
+        if (!allProt && !ids.empty() && !MsgAsk(g_main, T(L"Move the selected items to the protected collection? They are stored encrypted and shown only after Windows has confirmed it is you."))) break;
+        std::wstring err;
+        for (auto id : ids) if (!g_store.SetProtected(id, !allProt, err)) { MsgInfo(g_main, err, MB_ICONWARNING); break; }
+        Rebuild(false);
         break;
     }
     case IDM_PASTE: DoPut(0, core::Xf::Plain, L"", true); break;
@@ -1698,7 +1829,13 @@ static bool HandleKey(MSG* msg) {
     if (!g_main || !IsWindowVisible(g_main)) return false;
     HWND fw = GetAncestor(msg->hwnd, GA_ROOT);
     if (fw != g_main) return false;
+    g_lastUse = GetTickCount();
     bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
+    if (g_locked) {
+        if (msg->wParam == VK_ESCAPE) { HideMain(); return true; }
+        if (msg->wParam == VK_RETURN) { PostMessageW(g_main, WM_UNLOCK_REQUEST, 0, 0); return true; }
+        return false;
+    }
     HWND f = GetFocus();
     bool inSearch = f == hSearch, inText = f == hPrevText;
     WPARAM k = msg->wParam;
@@ -1855,6 +1992,98 @@ static LRESULT DrawListItem(NMLVCUSTOMDRAW* cd) {
     return CDRF_DODEFAULT;
 }
 
+// ---------------------------------------------------------------- lock (3.0)
+// While locked the history is not in memory and the key is forgotten; recording is paused. Windows' own sign-in window (Hello / PIN)
+// unlocks it, and the program never handles a password.
+static LRESULT CALLBACK LockProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+    case WM_ERASEBKGND: return 1;
+    case WM_COMMAND: if (LOWORD(w) == IDC_UNLOCK) PostMessageW(g_main, WM_UNLOCK_REQUEST, 0, 0); return 0;
+    case WM_DRAWITEM: return DrawThemedButton((DRAWITEMSTRUCT*)l, false);
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        RECT rc;
+        GetClientRect(h, &rc);
+        FillRect(dc, &rc, brPanel);
+        SetBkMode(dc, TRANSPARENT);
+        RECT t1 = {0, rc.bottom / 2 - S(110), rc.right, rc.bottom / 2 - S(60)};
+        SelectObject(dc, g_fontBold);
+        SetTextColor(dc, g_th.text);
+        DrawTextW(dc, (std::wstring(L"\U0001F512  ") + T(L"Locked")).c_str(), -1, &t1, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+        RECT t2 = {S(30), rc.bottom / 2 - S(56), rc.right - S(30), rc.bottom / 2 - S(4)};
+        SelectObject(dc, g_font);
+        SetTextColor(dc, g_th.sub);
+        DrawTextW(dc, T(L"Windows has to confirm that it is you before your history is shown. Recording is paused while this window is locked."), -1, &t2, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+        EndPaint(h, &ps);
+        return 0;
+    }
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+static void ApplyLockUi() {
+    int show = g_locked ? SW_HIDE : SW_SHOW;
+    for (HWND c : {hList, hSearch, hFilterBtn, hBtn[0], hBtn[1], hBtn[2], hBtn[3], hBtn[4]}) ShowWindow(c, show);
+    ShowWindow(hLock, g_locked ? SW_SHOW : SW_HIDE);
+    if (g_locked) { ShowWindow(hPrev, SW_HIDE); ShowWindow(hPrevText, SW_HIDE); }
+    Layout();
+    InvalidateRect(g_main, nullptr, TRUE);
+    UpdateStatus();
+}
+
+static void LockNow() {
+    if (!g_set.lockEnabled || g_locked) return;
+    g_locked = true;
+    g_searchGen++;
+    view.clear();
+    ListView_SetItemCountEx(hList, 0, 0);
+    SetWindowTextW(hPrevText, L"");
+    SetWindowTextW(hSearch, L"");
+    curQuery.clear();
+    g_hlNeedles.clear();
+    LoadPreviewBitmap(nullptr);
+    g_queue.clear();
+    g_lastDeleted.clear();
+    g_recentIds.clear();
+    g_protUntil = 0;
+    if (curFilter == FL_PROTECTED) curFilter = FL_ALL;
+    g_store.UnloadItems();
+    g_store.ForgetKey();
+    g_store.CleanOpenDir();
+    ApplyLockUi();
+    LogEvent(L"The history was locked.");
+}
+
+static bool TryUnlock() {
+    if (!g_locked) return true;
+    std::wstring detail;
+    AuthResult r = AuthConfirm(g_main, T(L"Unlock Feather Clipboard Manager"), detail);
+    if (r != AUTH_OK) {
+        if (r == AUTH_CANCELED) SetStatus(T(L"Still locked."), 3000);
+        else MsgInfo(g_main, AuthExplain(r, detail) + (r == AUTH_UNAVAILABLE ? std::wstring(L"\n\n") + T(L"If you can no longer use Windows Hello, open Settings > Security and turn the lock off.") : std::wstring()), MB_ICONWARNING);
+        return false;
+    }
+    g_store.LoadKey(false);
+    g_store.LoadItems();
+    g_locked = false;
+    g_lastUse = GetTickCount();
+    ApplyLockUi();
+    Rebuild(false);
+    if (g_store.skippedEncrypted) MsgInfo(g_main, std::to_wstring(g_store.skippedEncrypted) + L" " + T(L"entries of the history are encrypted and could not be opened: the key is missing or belongs to another Windows account. Restore them from a backup."), MB_ICONWARNING);
+    LogEvent(L"The history was unlocked.");
+    return true;
+}
+
+static bool EnsureProtectedUnlocked() {
+    if (ProtectedOpen()) { g_protUntil = GetTickCount() + std::max(g_set.lockMinutes, 5) * 60000; return true; }
+    std::wstring detail;
+    AuthResult r = AuthConfirm(g_main, T(L"Show the protected collection"), detail);
+    if (r != AUTH_OK) { if (r != AUTH_CANCELED) MsgInfo(g_main, AuthExplain(r, detail), MB_ICONWARNING); return false; }
+    g_protUntil = GetTickCount() + std::max(g_set.lockMinutes, 5) * 60000;
+    return true;
+}
+
 // ---------------------------------------------------------------- window procedure
 static void CreateChildren() {
     DWORD ed = WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL;
@@ -1878,6 +2107,8 @@ static void CreateChildren() {
     hPrev = CreateWindowExW(0, L"CmPreview", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 10, 10, g_main, (HMENU)IDC_PREVIEW, g_inst, nullptr);
     hPrevText = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_NOHIDESEL | WS_VSCROLL, 0, 0, 10, 10, g_main, (HMENU)IDC_PREVTEXT, g_inst, nullptr);
     hStatus = CreateWindowExW(0, L"CmStatus", L"", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, g_main, (HMENU)IDC_STATUS, g_inst, nullptr);
+    hLock = CreateWindowExW(0, L"CmLock", L"", WS_CHILD | WS_CLIPCHILDREN, 0, 0, 10, 10, g_main, (HMENU)IDC_LOCK, g_inst, nullptr);
+    hUnlockBtn = CreateWindowExW(0, L"BUTTON", T(L"Unlock"), WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP, 0, 0, 10, 10, hLock, (HMENU)IDC_UNLOCK, g_inst, nullptr);
     hTip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0, 0, 0, g_main, nullptr, g_inst, nullptr);
     for (int i = 0; i < 6; i++) {
         TOOLINFOW ti = {sizeof ti};
@@ -1909,6 +2140,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_CREATE: {
         g_main = h;
         AddClipboardFormatListener(h);
+        WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);       // so the history can lock when Windows locks
         return 0;
     }
     case WM_ERASEBKGND: {
@@ -2017,6 +2249,18 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case TM_SEARCH: KillTimer(h, TM_SEARCH); curQuery = TextAt(hSearch); Rebuild(false); break;
         case TM_STATUS: KillTimer(h, TM_STATUS); g_status.clear(); UpdateStatus(); break;
         case TM_UPDATE: KillTimer(h, TM_UPDATE); if (g_set.checkUpdates) UpdateCheckAsync(h, false); break;
+        case TM_IDLELOCK: {
+            if (!g_locked && g_set.lockEnabled && g_set.lockMinutes > 0) {
+                DWORD idle = GetTickCount() - g_lastUse;
+                if (IsWindowVisible(h) && GetForegroundWindow() == h) { LASTINPUTINFO li = {sizeof li}; if (GetLastInputInfo(&li)) idle = GetTickCount() - li.dwTime; }
+                if (idle > (DWORD)g_set.lockMinutes * 60000u) LockNow();
+            }
+            if (g_protUntil && !ProtectedOpen()) {                           // the protected collection closes by itself
+                g_protUntil = 0;
+                if (curFilter == FL_PROTECTED) { curFilter = FL_ALL; if (!g_locked) Rebuild(false); }
+            }
+            break;
+        }
         }
         return 0;
     case WM_HOTKEY:
@@ -2105,6 +2349,17 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_UPDATE_RESULT: OnUpdateChecked((UpdateInfo*)l, w != 0); return 0;
+    case WM_SEARCH_RESULT: {
+        std::unique_ptr<SearchBatch> b((SearchBatch*)l);
+        if (b->gen != g_searchGen.load() || b->version != g_store.structVersion.load() || g_locked) return 0;     // an older search, or the list changed
+        if (b->final) { g_perf.searches++; g_perf.searchMs = b->ms; g_perf.searchMax = std::max(g_perf.searchMax, b->ms); g_perf.rebuildMs = b->ms; }
+        ApplyView(std::move(b->ids), b->final);
+        return 0;
+    }
+    case WM_UNLOCK_REQUEST: TryUnlock(); return 0;
+    case WM_WTSSESSION_CHANGE:
+        if ((w == WTS_SESSION_LOCK || w == WTS_REMOTE_DISCONNECT) && g_set.lockEnabled && g_set.lockOnSession) { LockNow(); HideMain(); }
+        return 0;
     case WM_SHOW_REQUEST: ShowMain(false); return 0;
     case WM_EXIT_REQUEST: DestroyWindow(h); return 0;
     case WM_ACTIVATE:
@@ -2122,7 +2377,10 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         RemoveClipboardFormatListener(h);
         for (int i = 0; i < 20; i++) UnregisterHotKey(h, i);
         TrayRemove();
-        g_store.Save();
+        WTSUnRegisterSessionNotification(h);
+        g_store.Save();                                         // does nothing while locked (the items are not in memory)
+        g_store.CleanOpenDir();
+        g_store.ForgetKey();
         PostQuitMessage(0);
         return 0;
     }
@@ -2154,10 +2412,13 @@ int RunApp(HINSTANCE inst, const std::wstring& cmdline) {
     SetLanguage(g_set.language);
     curFilter = std::clamp(g_set.filter, 0, FL_COUNT - 1);
     if (curFilter == FL_GROUP) curFilter = 0;
-    if (!g_store.Init()) {
+    bool startLocked = g_set.lockEnabled;                   // with the lock on, the history stays unloaded until Windows confirms it is you
+    if (!g_store.Init(!startLocked)) {
         MessageBoxW(nullptr, (std::wstring(T(L"The history can not be saved: no folder is writable.")) + L"\n" + g_store.note).c_str(), APP_NAME, MB_OK | MB_ICONERROR);
         return 1;
     }
+    if (startLocked) { g_store.ForgetKey(); g_locked = true; }
+    g_lastUse = GetTickCount();
     ClipInit();
     WM_TASKBARCREATED = RegisterWindowMessageW(L"TaskbarCreated");
 
@@ -2186,6 +2447,12 @@ int RunApp(HINSTANCE inst, const std::wstring& cmdline) {
     pc.lpszClassName = L"CmPreview";
     pc.style = CS_DBLCLKS;
     RegisterClassExW(&pc);
+    WNDCLASSEXW lc = {sizeof lc};
+    lc.lpfnWndProc = LockProc;
+    lc.hInstance = inst;
+    lc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    lc.lpszClassName = L"CmLock";
+    RegisterClassExW(&lc);
     WNDCLASSEXW sc = {sizeof sc};
     sc.lpfnWndProc = StatusProc;
     sc.hInstance = inst;
@@ -2220,6 +2487,8 @@ int RunApp(HINSTANCE inst, const std::wstring& cmdline) {
     RegisterHotkeys();
     TrayAdd();
     SetTimer(g_main, TM_CLEAN, 5000, nullptr);
+    SetTimer(g_main, TM_IDLELOCK, 20000, nullptr);
+    if (g_locked) ApplyLockUi();
     if (g_set.checkUpdates) SetTimer(g_main, TM_UPDATE, 4000, nullptr);
     g_store.Cleanup();
 

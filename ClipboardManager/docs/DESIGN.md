@@ -34,7 +34,10 @@ Capture is event-driven (`AddClipboardFormatListener`), debounced 40 ms, retries
 
 ## Privacy and security
 * No clipboard content is ever sent anywhere. The only network code is `updater.cpp` (a GET of `latest.json` and, on request, the installer). With "Look for new versions" off, no connection is made.
-* The data folder has a protected ACL (owner and SYSTEM). History files are **not encrypted at rest**; backups can be.
+* The data folder has a protected ACL (owner and SYSTEM). History files are plain **unless you turn on encryption** (Settings > Security); backups can always be password-protected.
+* **Encryption (3.0):** AES-256-GCM (`src/crypto.cpp`, unit-tested against OpenSSL). Each file is framed `"FCME" 01 nonce(12) cipher text tag(16)`; each journal line is `E:` + Base64 of such a frame (purpose label `FCMJ`), a fresh random nonce every time, any change is detected. The key (32 random bytes) is kept in `key.bin` protected by DPAPI with an entropy string, so only your Windows account can open it. Converting the history reads every file back and compares before it keeps the new form. Locking forgets the key and the items; unlocking reloads them.
+* **Not covered by encryption:** file names (the time of a copy), file sizes, the existence of the history; plain temporary files during capture, OCR and "open the file" (private folder, removed at start and exit); the search index and previews exist in memory while the program is unlocked.
+* **Lock and protected collection:** Windows Hello is requested through the Windows `UserConsentVerifier` API by a hidden Windows PowerShell; the program only learns yes/no. While locked: no items in memory, no key, recording paused, global paste shortcuts refused.
 * Sensitive-content detection is a heuristic (Luhn card numbers, PEM private keys, common token prefixes, JWTs, `password=` pairs, mixed-class strings).
 * Previews are plain text: HTML is never rendered, links are never opened automatically, XML entities are never resolved, regex patterns and decoded images are size-bounded.
 * OCR (optional, off by default) runs Windows PowerShell hidden with a script written to the data folder; nothing is downloaded.

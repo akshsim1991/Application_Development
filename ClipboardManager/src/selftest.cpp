@@ -1,6 +1,7 @@
 // Self-test mode:  FeatherClipboardManager.exe --selftest result.txt
 // Runs against a temporary data folder (never your real history) and writes PASS/FAIL lines.
 #include "app.h"
+#include "crypto.h"
 #include <psapi.h>
 
 namespace {
@@ -80,7 +81,6 @@ int RunSelfTest(const std::wstring& outFile) {
     Store s2;
     s2.dir = g_store.dir;
     {
-        Store saved = g_store;
         Check(g_store.Init() && g_store.items.size() == before, L"history is restored after a restart");
         Check(g_store.Find(a) && g_store.Find(a)->source == L"other.exe", L"item details survive a restart");
     }
@@ -190,6 +190,66 @@ int RunSelfTest(const std::wstring& outFile) {
         s2.Load();
         Check(s2.keyOpen == s1.keyOpen && s2.keyPlain == 0 && s2.keyQueue == s1.keyQueue && s2.minFreeMB == 321, L"shortcuts and the free-space limit are saved and loaded");
         RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\FeatherClipboardManager");
+    }
+
+    // 3.0: encrypted history, key, lock-style unload/reload, protected items, migration (these need Windows: DPAPI and the Windows crypto random numbers)
+    {
+        bool prev = g_set.encrypt;
+        Check(g_store.LoadKey(true) && g_store.keyLoaded, L"a history key is made and protected by Windows (DPAPI)");
+        g_set.encrypt = true;
+        bool nw = false;
+        uint64_t sid = g_store.AddText(L"top secret sentence 12345", "<b>rich</b>", "", L"t.exe", 0, &nw);
+        std::string onDisk;
+        ReadFileBytes(g_store.MainPath(*g_store.Find(sid)), onDisk);
+        Check(crypto::IsFramed(onDisk) && onDisk.find("secret") == std::string::npos, L"a new item is written encrypted (no readable text in the file)");
+        std::string html;
+        ReadFileBytes(g_store.PathFor(*g_store.Find(sid), L".html"), html);
+        Check(crypto::IsFramed(html) && html.find("rich") == std::string::npos, L"the formatting file is encrypted too");
+        std::string jr;
+        ReadFileBytes(JoinPath(g_store.dir, L"index.txt"), jr);
+        Check(jr.find("secret") == std::string::npos && jr.find("\nE:") != std::string::npos && jr.find("t.exe") == std::string::npos, L"the index journal is encrypted line by line");
+        Check(g_store.ReadText(*g_store.Find(sid)) == L"top secret sentence 12345", L"an encrypted item reads back");
+        g_store.UnloadItems();
+        g_store.ForgetKey();
+        Check(g_store.LoadItems() && g_store.items.empty() && g_store.skippedEncrypted > 0, L"without the key the encrypted history shows nothing and says why");
+        g_store.UnloadItems();
+        Check(g_store.LoadKey(false) && g_store.LoadItems() && g_store.Find(sid) != nullptr && g_store.ReadText(*g_store.Find(sid)) == L"top secret sentence 12345", L"unlocking (key + reload) brings the history back");
+        Check(g_store.Matches(*g_store.Find(sid), core::ParseQuery(L"secret", 0, 0)) && !g_store.Matches(*g_store.Find(sid), core::ParseQuery(L"zebra", 0, 0)), L"search works on the reloaded encrypted history (with the prefilter)");
+        std::wstring cerr;
+        Check(g_store.ConvertAll(false, nullptr, cerr), L"decrypt everything");
+        ReadFileBytes(g_store.MainPath(*g_store.Find(sid)), onDisk);
+        Check(!crypto::IsFramed(onDisk) && onDisk.find("secret") != std::string::npos, L"after decrypting, the file is readable again");
+        g_set.encrypt = false;
+        Check(g_store.ConvertAll(true, nullptr, cerr), L"encrypt everything (each file is checked after conversion)");
+        ReadFileBytes(g_store.MainPath(*g_store.Find(sid)), onDisk);
+        Check(crypto::IsFramed(onDisk) && g_store.ReadText(*g_store.Find(sid)) == L"top secret sentence 12345", L"after encrypting, the file is encrypted and still reads");
+        g_set.encrypt = false;
+        std::wstring perr;
+        uint64_t pid2 = g_store.AddText(L"protected words", "", "", L"p.exe", 0, &nw);
+        Check(g_store.SetProtected(pid2, true, perr) && (g_store.Find(pid2)->flags & F_PROTECTED), L"an item can be moved to the protected collection");
+        ReadFileBytes(g_store.MainPath(*g_store.Find(pid2)), onDisk);
+        Check(crypto::IsFramed(onDisk), L"a protected item is encrypted even when the history is not");
+        Check(g_store.ExportIndexText(false).find(core::HexId(pid2)) == std::wstring::npos && g_store.ExportIndexText(true).find(core::HexId(pid2)) != std::wstring::npos, L"protected items stay out of an unprotected backup");
+        Check(g_store.SetProtected(pid2, false, perr) && !(g_store.Find(pid2)->flags & F_PROTECTED), L"and can be taken out again");
+        g_set.encrypt = prev;
+        // migration from the old format (no version marker) and a newer format
+        g_store.UnloadItems();
+        std::string old1 = "# old header\n0000000000000aaa\t0\t0\t100\t0\t0\toldbase\tx.exe\t\t\t0000000000000001\t0\t0\t5\t0\t1\t3\t1\t0\told text\t~\n";
+        WriteFileAtomic(JoinPath(g_store.dir, L"index.txt"), old1.data(), old1.size());
+        WriteFileAtomic(JoinPath(g_store.dir, L"oldbase.txt"), "old text", 8);
+        Check(g_store.LoadItems() && g_store.items.size() == 1 && g_store.items[0].head == L"old text" && FileExistsW(JoinPath(g_store.dataRoot, L"index-v1-before-migration.bak")), L"an index from before 3.0 is upgraded and a copy is kept");
+        std::string upgraded;
+        ReadFileBytes(JoinPath(g_store.dir, L"index.txt"), upgraded);
+        Check(upgraded.find("#fcm-index 2") != std::string::npos, L"the upgraded index carries the version marker");
+        g_store.UnloadItems();
+        std::string newer = "#fcm-index 9\n";
+        WriteFileAtomic(JoinPath(g_store.dir, L"index.txt"), newer.data(), newer.size());
+        g_store.LoadItems();
+        Check(g_store.readOnly, L"a history written by a newer version is opened read-only");
+        g_store.readOnly = false;
+        std::string cleanIdx = "#fcm-index 2\n";
+        WriteFileAtomic(JoinPath(g_store.dir, L"index.txt"), cleanIdx.data(), cleanIdx.size());
+        g_store.LoadItems();
     }
 
     // settings export / import and local-only paths

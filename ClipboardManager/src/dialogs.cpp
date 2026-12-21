@@ -2,6 +2,7 @@
 #include "app.h"
 #include <atomic>
 #include <thread>
+#include <aclapi.h>
 
 static int g_dpiD() { HDC dc = GetDC(nullptr); int d = GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(nullptr, dc); return d; }
 static int S(int v) { return MulDiv(v, g_dpiD(), 96); }
@@ -384,13 +385,13 @@ void ShowSettingsDialog(HWND parent) {
     Dlg d;
     const int W = 760, H = 560, NAVW = 170;
     NewDialog(d, parent, T(L"Settings"), W, H);
-    const wchar_t* pageNames[] = {T(L"General"), T(L"What to keep"), T(L"Privacy"), T(L"Shortcuts"), T(L"Appearance"), T(L"Text tools"), T(L"Backup")};
-    const int NP = 7;
+    const wchar_t* pageNames[] = {T(L"General"), T(L"What to keep"), T(L"Privacy"), T(L"Shortcuts"), T(L"Appearance"), T(L"Text tools"), T(L"Backup"), T(L"Security")};
+    const int NP = 8;
     std::vector<HWND> pages[NP];
     HWND navBtn[NP];
     int cur = 0;
     for (int i = 0; i < NP; i++) {
-        navBtn[i] = Make(d.h, L"BUTTON", pageNames[i], BS_OWNERDRAW | WS_TABSTOP, 0, S(12 + i * 38), S(NAVW), S(34), 500 + i);
+        navBtn[i] = Make(d.h, L"BUTTON", pageNames[i], BS_OWNERDRAW | WS_TABSTOP, 0, S(10 + i * 36), S(NAVW), S(33), 500 + i);
         SetPropW(navBtn[i], L"nav", (HANDLE)1);
     }
     int X = NAVW + 24, CW = W - NAVW - 48;
@@ -565,6 +566,30 @@ void ShowSettingsDialog(HWND parent) {
     add(6, Make(d.h, L"BUTTON", T(L"Export settings…"), BS_OWNERDRAW | WS_TABSTOP, S(X), S(y), S(170), S(32), 704));
     add(6, Make(d.h, L"BUTTON", T(L"Import settings…"), BS_OWNERDRAW | WS_TABSTOP, S(X) + S(184), S(y), S(170), S(32), 705));
 
+    // ---- page 7: Security
+    y = 16;
+    label(7, T(L"Encrypt the history"), y, 0, true);
+    y += 24;
+    HWND cEnc = chk(7, T(L"Store everything I copy encrypted (AES-256-GCM)"), g_store.keyLoaded && g_set.encrypt);
+    y -= 6;
+    label(7, std::wstring(T(L"The key is protected by Windows and can only be used by this Windows account on this PC. Keep a password-protected backup: if the account is lost the history can not be opened. File names (the time of each copy) and sizes stay visible.")) + (g_store.keyLoaded ? L"" : L""), y);
+    SetWindowPos(pages[7].back(), nullptr, S(X), S(y), S(CW), S(64), SWP_NOZORDER);
+    y += 74;
+    label(7, T(L"Lock"), y, 0, true);
+    y += 24;
+    HWND cLock = chk(7, T(L"Ask Windows (Hello, PIN, face or fingerprint) to confirm it is me before the history is shown"), g_set.lockEnabled);
+    oneLine(7, T(L"Lock again after"), y, 150);
+    HWND eLockMin = numEdit(7, g_set.lockMinutes, X + 155, y, 60);
+    oneLine(7, T(L"idle minutes  (0: only when I lock it, or Windows locks)"), y, 0);
+    SetWindowPos(pages[7].back(), nullptr, S(X + 225), S(y + 4), S(CW - 225), S(20), SWP_NOZORDER);
+    y += 38;
+    HWND cLockSes = chk(7, T(L"Lock when Windows locks"), g_set.lockOnSession);
+    y += 4;
+    label(7, T(L"While locked the history is not in memory, the key is forgotten and recording is paused. The program never sees a password: Windows shows its own confirmation window. The protected collection (right-click an item) uses the same confirmation."), y);
+    SetWindowPos(pages[7].back(), nullptr, S(X), S(y), S(CW), S(64), SWP_NOZORDER);
+    y += 74;
+    add(7, Make(d.h, L"BUTTON", T(L"Security check…"), BS_OWNERDRAW | WS_TABSTOP, S(X), S(y), S(170), S(32), 706));
+
     HWND bOk = Make(d.h, L"BUTTON", T(L"OK"), BS_OWNERDRAW | WS_TABSTOP, S(W - 190), S(H - 46), S(84), S(30), IDOK);
     HWND bCancel = Make(d.h, L"BUTTON", T(L"Cancel"), BS_OWNERDRAW | WS_TABSTOP, S(W - 98), S(H - 46), S(84), S(30), IDCANCEL);
     (void)bOk; (void)bCancel;
@@ -589,6 +614,7 @@ void ShowSettingsDialog(HWND parent) {
         else if (id == 703) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_UPDATE, 0); EnableWindow(d.h, TRUE); }
         else if (id == 704) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_EXPSET, 0); EnableWindow(d.h, TRUE); }
         else if (id == 705) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_IMPSET, 0); EnableWindow(d.h, TRUE); }
+        else if (id == 706) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_AUDIT, 0); EnableWindow(d.h, TRUE); }
         else if (id == IDCANCEL) { d.result = 0; d.done = true; }
         else if (id == IDOK) {
             Settings n = g_set;
@@ -627,6 +653,45 @@ void ShowSettingsDialog(HWND parent) {
             n.maskPreviews = GetCheck(cMask);
             n.logging = GetCheck(cLog);
             n.pipelines = TextAt(ePipes);
+            n.lockEnabled = GetCheck(cLock);
+            n.lockMinutes = std::min(num(eLockMin), 1440);
+            n.lockOnSession = GetCheck(cLockSes);
+            n.encrypt = GetCheck(cEnc) ;
+            // the lock: turning it on needs a Windows sign-in that works (and proves it once); turning it off needs a confirmation too
+            if (n.lockEnabled != g_set.lockEnabled) {
+                std::wstring det;
+                AuthResult av = AuthCheckAvailable(d.h, det);
+                if (n.lockEnabled) {
+                    if (av != AUTH_OK) { MsgInfo(d.h, AuthExplain(av, det), MB_ICONWARNING); return; }
+                    AuthResult r = AuthConfirm(d.h, T(L"Confirm it is you to turn the lock on"), det);
+                    if (r != AUTH_OK) { if (r != AUTH_CANCELED) MsgInfo(d.h, AuthExplain(r, det), MB_ICONWARNING); return; }
+                } else if (av == AUTH_OK) {
+                    AuthResult r = AuthConfirm(d.h, T(L"Confirm it is you to turn the lock off"), det);
+                    if (r != AUTH_OK) return;
+                }                                     // when Windows Hello is gone the lock can not work any more: it may be turned off
+            }
+            // encryption: asks, converts every file with a check, and only then is the setting kept
+            if (n.encrypt != g_set.encrypt && !g_store.loaded) { MsgInfo(d.h, T(L"Unlock the history first: it can only be converted while it is open."), MB_ICONWARNING); return; }
+            if (n.encrypt != g_set.encrypt) {
+                std::wstring q = n.encrypt
+                    ? std::wstring(T(L"Encrypt your whole history?")) + L"\n\n" + T(L"Every item, its formatting and the index are rewritten encrypted (AES-256-GCM). Each file is read back and checked before it replaces the original.") + L"\n\n" +
+                      T(L"The key is protected by Windows and works only for this Windows account on this PC. If you reinstall Windows or lose the account, an encrypted history can NOT be opened: make a password-protected backup first (More > Export backup).") + L"\n\n" +
+                      T(L"File names (the time of each copy) and sizes stay visible. A big history takes a while.")
+                    : std::wstring(T(L"Turn encryption off?")) + L"\n\n" + T(L"Your history is written back as ordinary readable files. Items in the protected collection stay encrypted.");
+                if (MessageBoxW(d.h, q.c_str(), APP_NAME, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+                std::wstring err;
+                bool want = n.encrypt;
+                g_busy = true;
+                bool ok = RunWithProgress(d.h, want ? T(L"Encrypting your history\u2026") : T(L"Decrypting your history\u2026"),
+                    [want](const std::function<bool(int, int)>& progress, std::wstring& e) { return g_store.ConvertAll(want, progress, e); }, err);
+                g_busy = false;
+                if (!ok) {
+                    MsgInfo(d.h, (err == L"Stopped." ? std::wstring(T(L"Stopped. Files already converted can still be read; nothing was lost.")) : std::wstring(T(L"The history could not be converted:")) + L"\n" + err), MB_ICONWARNING);
+                    n.encrypt = g_set.encrypt;
+                    return;
+                }
+                LogEvent(want ? L"The history was encrypted." : L"The history was decrypted.");
+            }
             // confirm destructive limits
             if ((n.deleteAfterDays > 0 && (g_set.deleteAfterDays == 0 || n.deleteAfterDays < g_set.deleteAfterDays)) ||
                 (n.maxItems > 0 && (g_set.maxItems == 0 || n.maxItems < g_set.maxItems)) || (n.maxMB > 0 && (g_set.maxMB == 0 || n.maxMB < g_set.maxMB))) {
@@ -822,4 +887,117 @@ void ShowRegexTester(HWND parent, const std::wstring& sampleText) {
     };
     refresh();
     RunModal(d, parent, ePat);
+}
+
+// ================================================================= a job with a progress bar (used to convert the history)
+bool RunWithProgress(HWND parent, const std::wstring& title, const std::function<bool(const std::function<bool(int, int)>&, std::wstring&)>& job, std::wstring& err) {
+    Dlg d;
+    NewDialog(d, parent, APP_NAME, 480, 150);
+    ProgressState ps;
+    ps.title = title;
+    ps.label = Make(d.h, L"STATIC", title.c_str(), 0, S(16), S(16), S(448), S(20));
+    ps.bar = Make(d.h, PROGRESS_CLASSW, L"", PBS_SMOOTH, S(16), S(46), S(448), S(18));
+    SendMessageW(ps.bar, PBM_SETRANGE32, 0, 1000);
+    Make(d.h, L"BUTTON", T(L"Stop"), BS_OWNERDRAW | WS_TABSTOP, S(480 - 100), S(150 - 46), S(84), S(30), IDCANCEL);
+    bool ok = false;
+    g_prog = &ps;
+    std::thread th([&] {
+        ok = job([&](int done, int total) { ps.done = done; ps.total = total; return !ps.stop.load(); }, err);
+        PostMessageW(d.h, WM_APP + 9, 0, 0);
+    });
+    d.onCommand = [&](int id, int) { if (id == IDCANCEL) ps.stop = true; };
+    SetTimer(d.h, 78, 120, [](HWND, UINT, UINT_PTR, DWORD) {
+        if (!g_prog) return;
+        long long dn = g_prog->done, tt = g_prog->total;
+        wchar_t buf[200];
+        _snwprintf(buf, 200, L"%ls  %lld / %lld", g_prog->title.c_str(), dn, tt);
+        SetWindowTextW(g_prog->label, buf);
+        SendMessageW(g_prog->bar, PBM_SETPOS, tt > 0 ? (WPARAM)(dn * 1000 / tt) : 0, 0);
+    });
+    RunModal(d, parent);
+    ps.stop = true;
+    th.join();
+    g_prog = nullptr;
+    return ok;
+}
+
+// ================================================================= the security check
+static std::wstring AccountOf(PSID sid) {
+    wchar_t name[256], dom[256];
+    DWORD nl = 256, dl = 256;
+    SID_NAME_USE use;
+    if (LookupAccountSidW(nullptr, sid, name, &nl, dom, &dl, &use)) return std::wstring(dom) + L"\\" + name;
+    return L"(unknown account)";
+}
+
+std::wstring BuildSecurityAudit() {
+    std::wstring ok = L"\u2714  ", bad = L"\u2716  ", info = L"\u2022  ";
+    std::wstring r, todo;
+    auto add = [&](bool good, const std::wstring& s, const std::wstring& fix = L"") { r += (good ? ok : bad) + s + L"\r\n"; if (!good && !fix.empty()) todo += L"  - " + fix + L"\r\n"; };
+    r += std::wstring(T(L"What this check looked at: the settings of this program and the folder that holds your history. It does not read what you copied (except to count items that look like secrets).")) + L"\r\n\r\n";
+    add(g_store.keyLoaded && g_set.encrypt, g_store.keyLoaded && g_set.encrypt ? T(L"The history is stored encrypted.") : T(L"The history is stored as readable files (anyone with access to your Windows account or this disk can read it)."), T(L"Settings > Security: turn on encryption (or use BitLocker for the whole disk)."));
+    if (!g_store.keyProblem.empty()) r += bad + g_store.keyProblem + L"\r\n";
+    add(g_set.lockEnabled, g_set.lockEnabled ? T(L"The history is locked behind Windows sign-in.") : T(L"There is no lock: anyone who sits at your unlocked PC can open the history."), T(L"Settings > Security: turn on the lock."));
+    // folder permissions
+    {
+        PSECURITY_DESCRIPTOR sd = nullptr;
+        PACL dacl = nullptr;
+        PSID owner = nullptr;
+        bool good = false;
+        std::wstring others;
+        if (GetNamedSecurityInfoW(g_store.dataRoot.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION, &owner, nullptr, &dacl, nullptr, &sd) == ERROR_SUCCESS && dacl) {
+            good = true;
+            HANDLE tok = nullptr;
+            std::vector<char> tu(256);
+            PSID me = nullptr;
+            if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) { DWORD n = 0; if (GetTokenInformation(tok, TokenUser, tu.data(), (DWORD)tu.size(), &n)) me = ((TOKEN_USER*)tu.data())->User.Sid; }
+            BYTE sysSid[SECURITY_MAX_SID_SIZE];
+            DWORD sl = sizeof sysSid;
+            CreateWellKnownSid(WinLocalSystemSid, nullptr, sysSid, &sl);
+            for (DWORD i = 0; i < dacl->AceCount; i++) {
+                void* ace = nullptr;
+                if (!GetAce(dacl, i, &ace)) continue;
+                ACE_HEADER* hd = (ACE_HEADER*)ace;
+                if (hd->AceType != ACCESS_ALLOWED_ACE_TYPE) continue;
+                PSID s = (PSID) & ((ACCESS_ALLOWED_ACE*)ace)->SidStart;
+                if ((me && EqualSid(s, me)) || EqualSid(s, sysSid) || (owner && EqualSid(s, owner))) continue;
+                good = false;
+                others += L" " + AccountOf(s) + L";";
+            }
+            if (tok) CloseHandle(tok);
+        }
+        add(good, good ? T(L"The history folder can be opened only by you (and Windows itself).") : std::wstring(T(L"Other accounts have access to the history folder:")) + others, T(L"Restart the program: it sets the folder to private every time it starts."));
+        if (sd) LocalFree(sd);
+    }
+    // what is kept
+    int total = 0, sens = 0, prot = 0, expiring = 0;
+    for (auto& it : g_store.items) {
+        if (it.deleted) continue;
+        total++;
+        if (it.flags & F_PROTECTED) prot++;
+        if (it.expires) expiring++;
+        if (it.kind == K_TEXT && !it.pinned && core::Sensitive(it.head)) sens++;
+    }
+    add(sens == 0, sens == 0 ? T(L"No item in the history looks like a card number, key, token or password.") : std::to_wstring(sens) + L" " + T(L"items in the history look like secrets (card numbers, keys, tokens, passwords)."), T(L"Delete them, move them to the protected collection, or keep 'delete automatically' on in Settings > Privacy."));
+    add(g_set.sensitive != 0, g_set.sensitive == 2 ? T(L"Copies that look like secrets delete themselves.") : (g_set.sensitive == 1 ? T(L"Copies that look like secrets are not recorded.") : T(L"Copies that look like secrets are kept like anything else.")), T(L"Settings > Privacy: choose 'delete automatically' or 'do not record'."));
+    add(!IsIgnoredProgram(L"") && !core::Trim(g_set.ignoreList).empty(), T(L"Password managers are on the list of programs that are never recorded."), T(L"Settings > Privacy: add your password manager's program name."));
+    bool retention = g_set.deleteAfterDays > 0 || g_set.maxItems > 0 || g_set.maxMB > 0;
+    add(retention, retention ? T(L"Old items are removed automatically.") : T(L"Everything is kept forever (no limit on age, count or size)."), T(L"Settings > What to keep: set an age or item limit."));
+    r += info + std::to_wstring(prot) + L" " + T(L"items are in the protected collection.") + L"\r\n";
+    r += info + std::to_wstring(expiring) + L" " + T(L"items are waiting to delete themselves.") + L"\r\n";
+    // temporary readable copies
+    {
+        int tmp = 0;
+        WIN32_FIND_DATAW fd;
+        HANDLE ff = FindFirstFileW(JoinPath(JoinPath(g_store.dataRoot, L"open"), L"*").c_str(), &fd);
+        if (ff != INVALID_HANDLE_VALUE) { do { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) tmp++; } while (FindNextFileW(ff, &fd)); FindClose(ff); }
+        add(tmp == 0, tmp == 0 ? T(L"There are no temporary readable copies of your items.") : std::to_wstring(tmp) + L" " + T(L"temporary readable copies exist (made by Open / Save as / OCR); they are removed when the program starts or ends."));
+    }
+    add(!g_set.ocr, g_set.ocr ? T(L"Reading text in pictures (OCR) is on: pictures are briefly written readable and handed to Windows PowerShell on this PC.") : T(L"Reading text in pictures (OCR) is off."), T(L"Settings > What to keep: turn OCR off if you do not need it."));
+    add(!g_set.checkUpdates, g_set.checkUpdates ? T(L"The program reads one small version file from GitHub when it starts (nothing about you or your history is sent).") : T(L"The program makes no network connection at all."));
+    add(!g_set.logging || true, g_set.logging ? T(L"A content-free diagnostic log is kept (times and error kinds only).") : T(L"No diagnostic log is kept."));
+    if (!g_set.backupDir.empty()) { std::wstring why; bool bad2 = IsNetworkOrCloudPath(g_set.backupDir, &why); add(!bad2, bad2 ? why : T(L"The backup folder is local.")); }
+    r += L"\r\n" + std::wstring(T(L"Other programs and Windows' own clipboard history (Win+V) may keep copies independently of this program. Deleting is not secure erasure on SSDs, in backups or in external copies.")) + L"\r\n";
+    if (!todo.empty()) r += L"\r\n" + std::wstring(T(L"Suggestions")) + L":\r\n" + todo;
+    return r;
 }

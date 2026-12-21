@@ -35,11 +35,13 @@ bool OcrSelfCheckScript(std::wstring& scriptPath) {
     return WriteFileAtomic(scriptPath, OCR_SCRIPT, strlen(OCR_SCRIPT));
 }
 
-struct OcrJob { HWND notify; uint64_t id; std::wstring png, script, out; };
+struct OcrJob { HWND notify; uint64_t id; std::string bytes; std::wstring png, script, out; };
 
 static unsigned __stdcall OcrThread(void* p) {
     OcrJob* j = (OcrJob*)p;
     std::wstring result;
+    WriteFileAtomic(j->png, j->bytes.data(), j->bytes.size());          // a plain copy, only while the recogniser reads it
+    j->bytes.clear();
     std::wstring cmd = L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + j->script + L"\" -Image \"" + j->png + L"\" -Out \"" + j->out + L"\"";
     STARTUPINFOW si = {};
     si.cb = sizeof si;
@@ -56,6 +58,7 @@ static unsigned __stdcall OcrThread(void* p) {
         if (ReadFileBytes(j->out, raw)) result = core::FromUtf8(raw);
     }
     DeleteFileW(j->out.c_str());
+    DeleteFileW(j->png.c_str());
     // lParam: heap OcrResult owned by the receiver
     OcrResult* r = new OcrResult{j->id, result};
     if (!PostMessageW(j->notify, WM_OCR_DONE, 0, (LPARAM)r)) delete r;
@@ -63,10 +66,16 @@ static unsigned __stdcall OcrThread(void* p) {
     return 0;
 }
 
-void OcrStart(HWND notify, uint64_t id, const std::wstring& pngPath) {
+void OcrStartItem(HWND notify, uint64_t id) {
+    Item* it = g_store.Find(id);
+    if (!it || it->kind != K_PICTURE) return;
     std::wstring script;
     if (!OcrSelfCheckScript(script)) return;
-    OcrJob* j = new OcrJob{notify, id, pngPath, script, JoinPath(g_store.dataRoot, L"ocr-" + core::HexId(id) + L".out")};
+    std::string bytes;
+    if (!g_store.ReadStored(g_store.MainPath(*it), bytes)) return;
+    std::wstring odir = JoinPath(g_store.dataRoot, L"open");
+    EnsureDir(odir);
+    OcrJob* j = new OcrJob{notify, id, bytes, JoinPath(odir, L"ocr-" + core::HexId(id) + L".png"), script, JoinPath(odir, L"ocr-" + core::HexId(id) + L".out")};
     uintptr_t t = _beginthreadex(nullptr, 0, OcrThread, j, 0, nullptr);
     if (!t) delete j; else CloseHandle((HANDLE)t);
 }

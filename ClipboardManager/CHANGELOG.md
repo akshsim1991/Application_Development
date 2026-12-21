@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0 — security and scale
+* **Encrypt the history** (Settings > Security): every item, its formatting, the text read from pictures and the index journal are stored encrypted with AES-256-GCM. The key is 32 random bytes protected by Windows (DPAPI), usable only by your Windows account on this PC. Converting checks every file by reading it back and putting the original back on any doubt; turning it off writes plain files again. Keep a password-protected backup: without the Windows account the key is gone.
+* **Lock** (Settings > Security): Windows Hello / PIN / face / fingerprint must confirm it is you before the history is shown. Locking forgets the key and the items in memory and pauses recording. The window locks after idle minutes, when Windows locks, and from More > Lock now. The program never sees a password: Windows shows its own window.
+* **Protected collection:** right-click > Move to the protected collection. Those items are always encrypted, hidden from lists, search, the tray menu and global shortcuts, and shown only after Windows confirms it is you (open for a few minutes). They go into a backup only when the backup has a password.
+* **Search on its own thread** with a three-letter prefilter: typing never waits, a newer search cancels the older one, results appear as they are found. Only 300 characters of each item are kept in memory (the rest is read from its file when needed), which cuts memory use.
+* **Safe upgrades of the history format:** the index carries a version; an older index is copied first, rewritten, re-read and put back if the check fails; a newer one is opened read-only.
+* **Security check** (More > Tools): folder permissions, encryption, lock, items that look like secrets, retention, leftovers, optional modules.
+* Backups store the index as plain lines (so they open on any PC) and read files through the decryption layer; pictures and "open the file" use temporary readable copies in a private folder that is emptied at start and exit.
+
 ## 2.3.0
 * Preview: the picture format is named (PNG); code, JSON, XML, SQL and file paths use a fixed-width font (Settings > Appearance: for code and data / always / never).
 * Regular-expression tester (More > Tools): type a pattern and see every match in your text, live.

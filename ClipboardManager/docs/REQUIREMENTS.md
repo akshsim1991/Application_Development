@@ -17,9 +17,9 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | Priority | rows | DONE-T | DONE-U | PARTIAL | NOT DONE | EXCLUDED |
 |---|---|---|---|---|---|---|
 | P0 | 69 | 22 | 35 | 12 | 0 | 0 |
-| P1 | 89 | 26 | 39 | 10 | 12 | 2 |
-| P2 | 58 | 7 | 13 | 8 | 30 | 0 |
-| **all** | **216** | **55** | **87** | **30** | **42** | **2** |
+| P1 | 89 | 26 | 40 | 11 | 10 | 2 |
+| P2 | 58 | 7 | 16 | 8 | 27 | 0 |
+| **all** | **216** | **55** | **91** | **31** | **37** | **2** |
 
 
 ## 1. Clipboard Capture and History Management
@@ -159,12 +159,12 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | SEC-009 | P1 | Automatic history expiration | DONE-U | Delete unpinned items after N days (Settings). |
 | SEC-010 | P1 | Sensitive-content detection | DONE-T | U: card numbers (Luhn), private keys, API tokens, JWTs, password-like strings, key=value secrets. Heuristic: it cannot find every secret. |
 | SEC-011 | P1 | Automatic sensitive-entry removal | DONE-T | W: a sensitive item deletes itself after the set time (default 60 s) unless pinned. |
-| SEC-012 | P1 | Local database encryption | NOT DONE | The history files are NOT encrypted at rest (only backups are encrypted). Protection is the per-user ACL; use BitLocker for disk encryption. |
-| SEC-013 | P1 | Lockable clipboard history | NOT DONE | No lock with Windows authentication. |
+| SEC-012 | P1 | Local database encryption | PARTIAL | Optional AES-256-GCM encryption of payloads, formatting, OCR text and the index journal, key protected by DPAPI (Settings > Security). The cipher is unit-tested against OpenSSL vectors (T); the integration was not run. Not covered: file names/times and sizes stay visible; brief plain temporary files (capture, OCR, Open/Save as copies in a private folder, removed at start/exit). |
+| SEC-013 | P1 | Lockable clipboard history | DONE-U | Lock behind Windows Hello/PIN (UserConsentVerifier through Windows PowerShell). Locked = items and key forgotten, recording paused; relocks on idle minutes, Windows lock, and More > Lock now. Not run. |
 | SEC-014 | P1 | Privacy notifications | DONE-U | A status-bar message tells you when a sensitive copy was skipped or will self-delete (no content shown). |
-| SEC-015 | P2 | Protected collections | NOT DONE | Not implemented. |
+| SEC-015 | P2 | Protected collections | DONE-U | Protected collection: always-encrypted items, hidden everywhere except their own filter, opened by the same Windows confirmation for a few minutes. Not run. The confirmation gates the user interface; the key itself is the same DPAPI key. |
 | SEC-016 | P2 | Configurable redaction | DONE-U | Settings > Privacy > mask emails, phone numbers and tokens in the list and preview (U tests the masking). |
-| SEC-017 | P2 | Local security audit | NOT DONE | No security audit view. |
+| SEC-017 | P2 | Local security audit | DONE-U | More > Tools > Security check: folder permissions, encryption, lock, secret-looking items, retention, leftovers, optional modules, with suggestions. Not run. |
 
 ## 8. Performance and Resource Optimization
 
@@ -174,9 +174,9 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | PERF-002 | P0 | Low idle CPU usage | DONE-U | Not measured on Windows. |
 | PERF-003 | P0 | Low idle memory usage | PARTIAL | B (Wine): 100,000 items in memory = 178 MB working set, above the 60 MB goal at that history size. Idle memory with a small history was not measured on Windows. |
 | PERF-004 | P0 | Fast popup activation | PARTIAL | Not measured on Windows; the window is created at start and only shown/hidden. |
-| PERF-005 | P0 | Asynchronous database operations | PARTIAL | Capture/search run on the UI thread (recording a copy is one 0.25 ms append; search 25 ms at 100,000). OCR and downloads run on worker threads. Not fully asynchronous. |
-| PERF-006 | P0 | Lazy loading | PARTIAL | Payload files are read only when needed; the first 1000 characters of every item are kept in memory. |
-| PERF-007 | P0 | Database indexing | PARTIAL | No database; matching scans memory (B). See SEC/REL notes: SQLite/FTS5 from the spec was not used. |
+| PERF-005 | P0 | Asynchronous database operations | PARTIAL | Search now runs on its own thread in slices with cancellation and partial results; recording a copy and the journal write are still on the UI thread (0.25 ms). OCR and downloads are on worker threads. |
+| PERF-006 | P0 | Lazy loading | PARTIAL | Only 300 characters of each item are kept in memory; text, pictures and formatting are read from their files when needed. |
+| PERF-007 | P0 | Database indexing | PARTIAL | No database. A 128-bit three-letter prefilter per item rejects most items for word and phrase searches before any text is scanned; fuzzy and regex searches still scan. Not measured on Windows. |
 | PERF-008 | P1 | Thumbnail caching | NOT DONE | No thumbnail cache. |
 | PERF-009 | P1 | Configurable cache size | NOT DONE | No cache setting. |
 | PERF-010 | P1 | Automatic database maintenance | DONE-U | Journal compaction at start and exit; cleanup every 5 s. |
@@ -202,7 +202,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | REL-011 | P1 | Corruption recovery | PARTIAL | Records without a file are removed on request; a damaged index only loses the bad lines. |
 | REL-012 | P2 | Versioned local backups | NOT DONE | Single backup file per export; no generations. |
 | REL-013 | P2 | Diagnostic log viewer | DONE-U | More > Tools > Diagnostic log (content-free, bounded 256 KB). |
-| REL-014 | P2 | Safe migration rollback | NOT DONE | No schema migrations exist yet (nothing to roll back). |
+| REL-014 | P2 | Safe migration rollback | DONE-U | The index has a version number; an older index is copied, rewritten, re-read and put back if the check fails; a newer one is opened read-only. Self-test written (needs Windows). |
 
 ## 10. Windows Integration
 
@@ -294,7 +294,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 |---|---|---|---|---|
 | MAINT-001 | P0 | Clean installation | DONE-U | Per-user, no administrator, no service, statically linked (no runtime to install). |
 | MAINT-002 | P0 | Clean uninstallation | DONE-T | Run under Wine: asks (or /DELETEDATA) about history; keeps it by default. |
-| MAINT-003 | P0 | Application version display | DONE-U | About dialog and file properties show 2.3.0. |
+| MAINT-003 | P0 | Application version display | DONE-U | About dialog and file properties show 3.0.0. |
 | MAINT-004 | P1 | Offline installer | DONE-T | Single self-contained installer (about 0.7 MB). |
 | MAINT-005 | P1 | Portable executable distribution | EXCLUDED | EXCLUDED by your decision (not portable). |
 | MAINT-006 | P1 | Local diagnostic logging | DONE-T | W: content-free local log. |

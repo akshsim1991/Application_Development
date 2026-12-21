@@ -79,20 +79,21 @@ static void AddEntry(std::string& arc, uint32_t& count, const std::wstring& name
 }
 
 bool BackupExport(const std::wstring& file, const std::wstring& password, std::wstring& err) {
-    g_store.Save();
     std::string body;
     uint32_t count = 0;
-    std::string idx;
-    ReadFileBytes(JoinPath(g_store.dir, L"index.txt"), idx);
+    // the index is written as plain lines (not the encrypted journal of this PC) so the backup can be read on any PC with the password
+    bool withProtected = !password.empty();            // protected items go into a backup only when the backup itself is password-protected
+    std::string idx = core::ToUtf8(g_store.ExportIndexText(withProtected));
     AddEntry(body, count, L"index.txt", idx);
     static const wchar_t* sides[] = {L".html", L".rtf", L".ocr.txt"};
     for (auto& it : g_store.items) {
+        if ((it.flags & F_PROTECTED) && !withProtected) continue;
         std::string d;
         std::wstring mp = g_store.MainPath(it);
-        if (ReadFileBytes(mp, d)) AddEntry(body, count, mp.substr(g_store.dir.size() + 1), d);
+        if (g_store.ReadStored(mp, d)) AddEntry(body, count, mp.substr(g_store.dir.size() + 1), d);
         for (auto s : sides) {
             std::wstring sp = g_store.PathFor(it, s);
-            if (FileExistsW(sp) && ReadFileBytes(sp, d)) AddEntry(body, count, sp.substr(g_store.dir.size() + 1), d);
+            if (FileExistsW(sp) && g_store.ReadStored(sp, d)) AddEntry(body, count, sp.substr(g_store.dir.size() + 1), d);
         }
     }
     std::string arc;
@@ -204,18 +205,15 @@ bool BackupImport(const std::wstring& file, const std::wstring& password, int& a
             std::wstring rel = oldPath.substr(g_store.dir.size() + 1);
             auto f = files.find(rel);
             if (f == files.end() || !SafeName(rel)) return false;
-            return WriteFileAtomic(newPath, f->second.data(), f->second.size());
+            return g_store.WriteStored(newPath, f->second, n.flags & F_PROTECTED);
         };
         wrote = copyOne(g_store.MainPath(old), g_store.MainPath(n));
         if (!wrote) { g_store.lastId--; continue; }
         copyOne(g_store.PathFor(old, L".html"), g_store.PathFor(n, L".html"));
         copyOne(g_store.PathFor(old, L".rtf"), g_store.PathFor(n, L".rtf"));
         copyOne(g_store.PathFor(old, L".ocr.txt"), g_store.PathFor(n, L".ocr.txt"));
-        g_store.items.push_back(n);
-        g_store.Touch(n);
+        g_store.AddRaw(n);
         added++;
     }
-    std::stable_sort(g_store.items.begin(), g_store.items.end(), [](const Item& a, const Item& b) { return a.created < b.created; });
-    g_store.Save();
     return true;
 }

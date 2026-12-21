@@ -206,7 +206,7 @@ S = {
 'A11Y-009': (N, 'Not implemented.'),
 'MAINT-001': (UU, 'Per-user, no administrator, no service, statically linked (no runtime to install).'),
 'MAINT-002': (T, 'Run under Wine: asks (or /DELETEDATA) about history; keeps it by default.'),
-'MAINT-003': (UU, 'About dialog and file properties show 2.3.0.'),
+'MAINT-003': (UU, 'About dialog and file properties show 3.0.0.'),
 'MAINT-004': (T, 'Single self-contained installer (about 0.7 MB).'),
 'MAINT-005': (X, 'EXCLUDED by your decision (not portable).'),
 'MAINT-006': (T, 'W: content-free local log.'),
@@ -225,13 +225,24 @@ S = {
 'ADV-009': (P, 'The format inspector shows the current clipboard state; no event log.'),
 'ADV-010': (N, 'Not implemented.'),
 }
-# ---- 2.3.0 changes
+# ---- 3.0.0 changes
 S.update({
 'IMG-006': (UU, 'Width, height, "PNG" (the stored format) and file size are shown in the preview.'),
 'DEV-001': (UU, 'Fixed-width font for code, JSON, XML, SQL and paths (detected by LooksLikeCode, unit-tested); Settings > Appearance.'),
 'DEV-010': (UU, 'More > Tools > Regular-expression tester: live matches in your text. The matching engine (RegexMatches) is unit-tested.'),
 'CUST-008': (UU, 'Export/Import settings to a .cmsettings file (More > Tools and Settings > Backup); values are range-checked on import; machine-specific values are not exported.'),
 'PERF-013': (UU, 'More > Tools > Performance: last/slowest capture and search times, CPU, memory, handles, journal size, free disk space.'),
+})
+# ---- 3.0.0 changes (nothing of 3.0 could be run on Windows or Wine; the AES-GCM code is unit-tested against OpenSSL vectors)
+S.update({
+'SEC-012': (P, 'Optional AES-256-GCM encryption of payloads, formatting, OCR text and the index journal, key protected by DPAPI (Settings > Security). The cipher is unit-tested against OpenSSL vectors (T); the integration was not run. Not covered: file names/times and sizes stay visible; brief plain temporary files (capture, OCR, Open/Save as copies in a private folder, removed at start/exit).'),
+'SEC-013': (UU, 'Lock behind Windows Hello/PIN (UserConsentVerifier through Windows PowerShell). Locked = items and key forgotten, recording paused; relocks on idle minutes, Windows lock, and More > Lock now. Not run.'),
+'SEC-015': (UU, 'Protected collection: always-encrypted items, hidden everywhere except their own filter, opened by the same Windows confirmation for a few minutes. Not run. The confirmation gates the user interface; the key itself is the same DPAPI key.'),
+'SEC-017': (UU, 'More > Tools > Security check: folder permissions, encryption, lock, secret-looking items, retention, leftovers, optional modules, with suggestions. Not run.'),
+'REL-014': (UU, 'The index has a version number; an older index is copied, rewritten, re-read and put back if the check fails; a newer one is opened read-only. Self-test written (needs Windows).'),
+'PERF-005': (P, 'Search now runs on its own thread in slices with cancellation and partial results; recording a copy and the journal write are still on the UI thread (0.25 ms). OCR and downloads are on worker threads.'),
+'PERF-006': (P, 'Only 300 characters of each item are kept in memory; text, pictures and formatting are read from their files when needed.'),
+'PERF-007': (P, 'No database. A 128-bit three-letter prefilter per item rejects most items for word and phrase searches before any text is scanned; fuzzy and regex searches still scan. Not measured on Windows.'),
 })
 missing = [r['id'] for r in rows if r['id'] not in S]
 extra = [k for k in S if k not in {r['id'] for r in rows}]

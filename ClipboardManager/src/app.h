@@ -27,13 +27,16 @@ using std::max;
 #include <map>
 #include <set>
 #include <functional>
+#include <shared_mutex>
+#include <mutex>
+#include <atomic>
 #include <cstdint>
 #include <ctime>
 #include "core.h"
 
 #define APP_NAME L"Feather Clipboard Manager"
-#define APP_VERSION L"2.3.0"
-#define APP_VERSION_SHORT L"2.3"
+#define APP_VERSION L"3.0.0"
+#define APP_VERSION_SHORT L"3.0"
 #define APP_AUTHOR L"Akshaya Simha"
 #define APP_YEAR L"2026"
 
@@ -153,7 +156,7 @@ bool IsIgnoredProgram(const std::wstring& exe);
 
 // ------------------------------------------------------------------ store.cpp
 enum ItemKind { K_TEXT = 0, K_PICTURE = 1, K_FILES = 2, K_SNIPPET = 3 };
-enum ItemFlags { F_HTML = 1, F_RTF = 2, F_OCR = 4, F_OCRTRIED = 8 };
+enum ItemFlags { F_HTML = 1, F_RTF = 2, F_OCR = 4, F_OCRTRIED = 8, F_FAV = 16, F_PROTECTED = 32 };
 
 struct Item {
     uint64_t id = 0;
@@ -177,6 +180,7 @@ struct Item {
     std::wstring head;             // single line, first ~1000 characters (text) / names (files) / OCR text (pictures)
     bool truncated = false;        // head is cut short (very long text): search also reads the file
     core::SmartType st = core::ST_NONE;
+    mutable uint64_t bloom[2] = {0, 0};   // search prefilter (see Store::ComputeBloom)
 };
 
 class Store {
@@ -185,7 +189,35 @@ public:
     std::wstring dir;              // ...\Clipboard contents
     std::wstring dataRoot;         // ...\ClipboardManager
     std::wstring note;             // problem text for the user when the store could not open
-    bool Init();
+    bool Init(bool load = true);                            // opens the folder and the key; loads the items unless load is false (locked start)
+    bool LoadItems();
+    void UnloadItems();                                     // lock: forget every item and the key
+    // ---- encryption (3.0)
+    bool keyLoaded = false;
+    uint8_t key[32] = {0};
+    std::wstring keyProblem;                                // why the key could not be opened
+    int skippedEncrypted = 0;                               // journal lines that could not be read for lack of the key
+    bool readOnly = false;                                  // history written by a newer version
+    bool loaded = false;                                    // the items are in memory (false while locked)
+    std::atomic<uint64_t> structVersion{0};                 // changes whenever items are added, removed or reloaded (the search thread checks it)
+    mutable std::shared_mutex mu;                           // writers (the UI thread) take it exclusively; the search thread shares it
+    bool LoadKey(bool create);
+    void ForgetKey();
+    bool Encrypting() const { return keyLoaded && g_set.encrypt; }
+    bool ReadStored(const std::wstring& path, std::string& out, bool* wasEncrypted = nullptr) const;
+    bool WriteStored(const std::wstring& path, const std::string& data, bool forceEncrypt = false) const;
+    std::wstring PlainCopy(const Item& it);                 // a readable file for other programs (decrypted copy in a private folder when needed)
+    void CleanOpenDir();
+    bool ConvertFile(const std::wstring& path, bool toEncrypted, std::wstring& err);
+    bool ConvertItem(const Item& it, bool toEncrypted, std::wstring& err);
+    bool ConvertAll(bool toEncrypted, const std::function<bool(int, int)>& progress, std::wstring& err);
+    bool SetProtected(uint64_t id, bool on, std::wstring& err);
+    void AddRaw(const Item& it);                            // import
+    bool Modify(uint64_t id, const std::function<void(Item&)>& fn);
+    static void ComputeBloom(const Item& it);
+    std::wstring DiskLine(const std::wstring& line, bool force) const;
+    std::wstring ExportIndexText(bool withProtected) const;
+    void PurgeNoLock(const std::vector<uint64_t>& ids);
     void Save();                                            // compact rewrite of the whole journal
     void Touch(const Item& it);                             // append one item's current state
     void Tombstone(const std::vector<uint64_t>& ids);       // append deletion marks
@@ -272,9 +304,15 @@ bool UpdateDownload(const std::string& url, std::string& out, std::wstring& err,
 bool UpdatePrompt(HWND parent, const UpdateInfo& u, bool& skipThis);          // true: update now
 bool DownloadWithProgress(HWND parent, const std::wstring& title, const std::string& url, const std::string& via, std::string& out, std::wstring& err);
 
+// ------------------------------------------------------------------ auth.cpp
+enum AuthResult { AUTH_OK = 0, AUTH_CANCELED, AUTH_UNAVAILABLE, AUTH_ERROR };
+AuthResult AuthCheckAvailable(HWND parent, std::wstring& detail);                       // is Windows Hello (PIN / face / fingerprint) set up?
+AuthResult AuthConfirm(HWND parent, const std::wstring& message, std::wstring& detail);  // Windows shows its own window; we only learn yes or no
+std::wstring AuthExplain(AuthResult r, const std::wstring& detail);
+
 // ------------------------------------------------------------------ ocr.cpp
 struct OcrResult { uint64_t id; std::wstring text; };
-void OcrStart(HWND notify, uint64_t id, const std::wstring& pngPath);   // posts WM_OCR_DONE (lParam: heap OcrResult*, receiver deletes it)
+void OcrStartItem(HWND notify, uint64_t id);   // reads the picture of that item and posts WM_OCR_DONE (lParam: heap OcrResult*, receiver deletes it)
 bool OcrSelfCheckScript(std::wstring& scriptPath);
 
 // ------------------------------------------------------------------ ui
@@ -289,7 +327,7 @@ extern HFONT g_font, g_fontBold, g_fontSmall, g_fontIcon;
 extern HINSTANCE g_inst;
 extern HWND g_main;
 
-enum { CMD_EXPORT = 1950, CMD_IMPORT = 1951, CMD_UPDATE = 1952, CMD_EXPSET = 1960, CMD_IMPSET = 1961 };   // sent by the settings dialog to the main window
+enum { CMD_EXPORT = 1950, CMD_IMPORT = 1951, CMD_UPDATE = 1952, CMD_EXPSET = 1960, CMD_IMPSET = 1961, CMD_AUDIT = 1962 };   // sent by the settings dialog to the main window
 
 enum {
     WM_TRAY = WM_APP + 1,
@@ -298,6 +336,8 @@ enum {
     WM_SHOW_REQUEST = WM_APP + 3,
     WM_EXIT_REQUEST = WM_APP + 4,
     WM_PASTE_NOW = WM_APP + 6,
+    WM_SEARCH_RESULT = WM_APP + 7,
+    WM_UNLOCK_REQUEST = WM_APP + 8,
 };
 
 int RunApp(HINSTANCE inst, const std::wstring& cmdline);
@@ -310,6 +350,9 @@ void ShowImageEditor(HWND parent, const Item& it);
 void ShowAbout(HWND parent);
 void ShowClipboardFormats(HWND parent);
 void ShowShortcuts(HWND parent);
+std::wstring BuildSecurityAudit();
+extern bool g_busy;                                                // a long job (converting the history) is running: nothing is recorded meanwhile
+bool RunWithProgress(HWND parent, const std::wstring& title, const std::function<bool(const std::function<bool(int, int)>&, std::wstring&)>& job, std::wstring& err);
 void ShowRegexTester(HWND parent, const std::wstring& sampleText);
 void SetDialogLabels(const wchar_t* l1, const wchar_t* l2);   // labels for the next EditTextDialog call
 void ShowStats(HWND parent);

@@ -714,6 +714,7 @@ static std::map<string, Fn>& Handlers() {
     h["scan.remove"] = [](const js::V& a) { auto& c = Cfg(); if (c.scanRoots.empty()) c.scanRoots = DefaultScanRoots(); size_t i = (size_t)a.num("i", -1); if (i < c.scanRoots.size()) c.scanRoots.erase(c.scanRoots.begin() + i); SaveSettings(); return Ok(); };
     h["scan.reset"] = [](const js::V&) { Cfg().scanRoots.clear(); SaveSettings(); return Ok(); };
     h["startup.removeDelay"] = [findSu](const js::V& a) { int ok = 0, bad = 0; wstring first; for (auto& k : a.strs("keys")) { StartupEntry e; if (!findSu(k, e) || !e.managedDelay) { ++bad; continue; } wstring err; if (RemoveDelay(e, err)) ++ok; else { ++bad; if (first.empty()) first = e.name + L": " + err; } } return js::Obj().boolean("ok", bad == 0).num("done", ok).num("failed", bad).str("error", U(first)).done(); };
+    for (auto& n : FeatureCommands()) { string name = n; h[name] = [name](const js::V& a) { return FeatureCall(name, a); }; }
     return h;
 }
 
@@ -722,6 +723,13 @@ string BrokerExecute(const string& cmd, const string& req) {
     if (cmd.rfind("startup.", 0) == 0) { bool empty; { std::lock_guard<std::mutex> l(g_m); empty = g_su.entries.empty(); } if (empty) hs["startup.list"](js::V()); }
     if (cmd.rfind("services.", 0) == 0) { bool empty; { std::lock_guard<std::mutex> l(g_m); empty = g_sv.entries.empty(); } if (empty) hs["services.list"](js::V()); }
     return it->second(args);
+}
+int CliMain(const wstring& cmdline) {
+    AttachConsole(ATTACH_PARENT_PROCESS); HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE); auto say = [&](const string& s) { DWORD n; if (out && out != INVALID_HANDLE_VALUE) WriteFile(out, s.data(), (DWORD)s.size(), &n, nullptr); };
+    int argc = 0; LPWSTR* argv = CommandLineToArgvW(cmdline.c_str(), &argc); string cmd, args = "{}"; for (int i = 0; argv && i < argc; ++i) if (wcscmp(argv[i], L"--cli") == 0) { if (i + 1 < argc) cmd = U(argv[i + 1]); if (i + 2 < argc) args = U(argv[i + 2]); } if (argv) LocalFree(argv);
+    auto& hs = Handlers(); if (cmd.empty() || cmd == "help" || cmd == "list") { string s = "Feather System Utilities command line\nUsage: FeatherSystemUtilities.exe --cli <command> [\"{json args}\"]\nPrints the result as JSON. Commands:\n"; for (auto& p : hs) s += "  " + p.first + "\n"; say(s); return 0; }
+    if (!hs.count(cmd)) { say("Unknown command. Use --cli help.\n"); return 2; }
+    string res = BrokerExecute(cmd, "{\"args\":" + args + "}"); say(res + "\n"); js::V r; js::Parse(res, r); return r.boolean("ok", true) ? 0 : 1;
 }
 static void OnMessage(const string& text) {
     js::V v; if (!js::Parse(text, v) || v.t != js::V::Obj) return; long id = (long)v.num("id", -1); string cmd = v.str("cmd"); auto& hs = Handlers(); auto it = hs.find(cmd);

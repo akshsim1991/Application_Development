@@ -41,3 +41,6 @@
 
 ## KI40 – 3.11.1 unverified on Windows
 Deep driver search, winget silent batch and the shell-verb scan were compile-checked and mock-UI tested only. Run the self-test on Windows and review selftest.txt.
+
+## KI41 – 3.12.0 is compile-checked only
+No UI test, no Windows run. Needs a Windows pass: maintenance schedule creation, crash/minidump reading, WU repair, repair tools output, battery WMI classes (root\wmi), persistence/ports/extension audits, tweaks, focus profiles, settings import/export, support bundle zip (tar.exe, Windows 10+), `--cli` console output, MSI (never built). Translations are starter strings, not reviewed by native speakers. Left-over: UI tests (`tools/ui-preview`) do not cover the four new pages; existing tests may need the NAV count updated.

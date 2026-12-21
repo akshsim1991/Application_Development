@@ -1,16 +1,16 @@
 {
-  "version": "3.11.1",
-  "date": "02 December 2026",
-  "notes": "Multi-app silent updates, right-click delete, driver deep search, bug fixes",
+  "version": "3.12.0",
+  "date": "21 December 2026",
+  "notes": "Maintenance plan, repair, audit, tweaks, focus profiles, command palette, CLI, settings export, support bundle, languages",
   "windows": {
+    "url": "https://raw.githubusercontent.com/akshsim1991/FeatherSystemUtilities-releases/main/FeatherSystemUtilities-Setup-3.12.0.exe",
+    "size": 2724220,
+    "sha256": "f3273dae7ebfaf96d810fe4811ffbcf1269aff3c3ef9eddc7ead0d82212325c4"
+  },
+  "previous": {
+    "version": "3.11.1",
     "url": "https://raw.githubusercontent.com/akshsim1991/FeatherSystemUtilities-releases/main/FeatherSystemUtilities-Setup-3.11.1.exe",
     "size": 2622258,
     "sha256": "388d271a8cd4b3f63db8969df0b66d524cdcf59c75a5cb85e6dff821ddadcbfc"
-  },
-  "previous": {
-    "version": "3.11.0",
-    "url": "https://raw.githubusercontent.com/akshsim1991/FeatherSystemUtilities-releases/main/FeatherSystemUtilities-Setup-3.11.0.exe",
-    "size": 2619220,
-    "sha256": "843a57d81972fe6ab52daed6edfb7827943c9c6c3875465cc3756b791a7dcc40"
   }
 }

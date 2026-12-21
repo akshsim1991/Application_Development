@@ -23,7 +23,7 @@ static wstring VS(VARIANT& v) {
     return L"";
 }
 static int VI(VARIANT& v) { return (v.vt == VT_I4 || v.vt == VT_UI4) ? (int)v.lVal : (v.vt == VT_I2 || v.vt == VT_UI2) ? (int)v.iVal : v.vt == VT_BOOL ? (v.boolVal ? 1 : 0) : 0; }
-static bool Wmi(const wchar_t* ns, const wchar_t* wql, const std::function<void(IWbemClassObject*)>& row, wstring& err) {
+bool Wmi(const wchar_t* ns, const wchar_t* wql, const std::function<void(IWbemClassObject*)>& row, wstring& err) {
     IWbemLocator* loc = nullptr; IWbemServices* svc = nullptr; IEnumWbemClassObject* en = nullptr;
     if (FAILED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, (void**)&loc)) || !loc) { err = L"WMI is not available."; return false; }
     BSTR n = SysAllocString(ns); HRESULT hr = loc->ConnectServer(n, nullptr, nullptr, nullptr, 0, nullptr, nullptr, &svc); SysFreeString(n); if (FAILED(hr) || !svc) { loc->Release(); err = L"Could not connect to WMI."; return false; }
@@ -32,8 +32,8 @@ static bool Wmi(const wchar_t* ns, const wchar_t* wql, const std::function<void(
     bool ok = SUCCEEDED(hr) && en; if (ok) { IWbemClassObject* o = nullptr; ULONG got = 0; while (en->Next(WBEM_INFINITE, 1, &o, &got) == S_OK && got) { row(o); o->Release(); } en->Release(); } else err = L"The WMI query failed.";
     svc->Release(); loc->Release(); return ok;
 }
-static wstring Get(IWbemClassObject* o, const wchar_t* name) { VARIANT v; VariantInit(&v); o->Get(name, 0, &v, nullptr, nullptr); wstring r = VS(v); VariantClear(&v); return r; }
-static int GetI(IWbemClassObject* o, const wchar_t* name) { VARIANT v; VariantInit(&v); o->Get(name, 0, &v, nullptr, nullptr); int r = VI(v); VariantClear(&v); return r; }
+wstring Get(IWbemClassObject* o, const wchar_t* name) { VARIANT v; VariantInit(&v); o->Get(name, 0, &v, nullptr, nullptr); wstring r = VS(v); VariantClear(&v); return r; }
+int GetI(IWbemClassObject* o, const wchar_t* name) { VARIANT v; VariantInit(&v); o->Get(name, 0, &v, nullptr, nullptr); int r = VI(v); VariantClear(&v); return r; }
 
 const wchar_t* ProblemText(int code) {
     switch (code) { case 0: return L"Working properly";

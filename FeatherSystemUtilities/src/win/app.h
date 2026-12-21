@@ -13,8 +13,9 @@
 #include <functional>
 #include <atomic>
 
-#define FSU_VERSION L"3.11.1"
+#define FSU_VERSION L"3.12.0"
 
+namespace js { struct V; }
 namespace fsu {
 
 UINT DpiForWindow(HWND h);                      // Windows 7 compatible (GetDpiForWindow only exists on Windows 10 1607+)
@@ -199,6 +200,11 @@ struct DiskReport { std::vector<DiskInfo> disks; std::vector<VolInfo> vols; int 
 DiskReport ReadDiskHealth();
 struct BootRec { std::wstring time; ULONGLONG bootMs = 0, mainMs = 0, postMs = 0; };
 std::vector<BootRec> BootHistory(size_t maxN, std::wstring& err);
+std::string FeatureCall(const std::string& name, const js::V& args);   // phase5.cpp: maintenance plan, crashes, repair, audits, tweaks, focus, support bundle
+const std::vector<std::string>& FeatureCommands();
+void RemoveMaintenanceTask();
+int MaintenanceHeadless();
+int CliMain(const std::wstring& cmdline);   // webui.cpp: --cli <command> [json args] prints the JSON result
 bool OpenSecuritySetting(const std::wstring& id);
 struct TaskInfo { std::wstring path, name, folder, state, triggers, command, author, lastRun, nextRun, why; long lastResult = 0; bool enabled = true, microsoft = false, startup = false, hidden = false, canToggle = true; };
 std::vector<TaskInfo> ListAllTasks(std::wstring& err);

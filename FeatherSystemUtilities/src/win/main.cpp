@@ -1325,9 +1325,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int show) {
     InstallCrashLog();
     if (c.find(L"--selftest") != wstring::npos) {   // headless self-test: writes selftest.txt and shows a summary
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); LoadSettings(); auto r = RunSelfTest(c.find(L"--offline") == wstring::npos, nullptr); wstring rep = SelfTestReport(r); wstring path = DataDir() + L"\\selftest.txt"; AtomicWrite(path, ToUtf8(rep)); int bad = 0; for (auto& x : r) if (!x.ok) ++bad;
+        if (c.find(L"--silent") != wstring::npos) return bad ? 1 : 0;
         MessageBoxW(nullptr, (std::to_wstring(r.size() - bad) + L" checks passed, " + std::to_wstring(bad) + L" need attention.\r\n\r\nThe full report was saved to:\r\n" + path + L"\r\n\r\nSend that file if something is not working.").c_str(), L"Feather System Utilities self-test", MB_OK | (bad ? MB_ICONWARNING : MB_ICONINFORMATION)); return bad ? 1 : 0; }
+    if (c.find(L"--maintenance") != wstring::npos) { CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); LoadSettings(); return MaintenanceHeadless(); }   // scheduled maintenance plan: no window
+    if (c.find(L"--cli") != wstring::npos) { CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); LoadSettings(); return CliMain(c); }
     if (c.find(L"--cleanup") != wstring::npos) {   // used by the uninstaller: restore delayed entries, remove our tasks
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); wstring rep; CleanupManagedTasks(rep); return 0; }
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); wstring rep; CleanupManagedTasks(rep); RemoveMaintenanceTask(); return 0; }
     if (c.find(L"--broker") != wstring::npos) { CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); LoadSettings(); return BrokerMain(GetCommandLineW(), BrokerExecute); }   // elevated administrator helper (no window, no single-instance lock)
     g_mtx = CreateMutexW(nullptr, TRUE, L"Local\\FeatherSystemUtilities.Instance");
     Page req = P_DASH; bool haveReq = true; if (c.find(L"--services") != wstring::npos) req = P_SERVICES; else if (c.find(L"--startup") != wstring::npos) req = P_STARTUP; else if (c.find(L"--drivers") != wstring::npos) req = P_DRIVERS; else if (c.find(L"--cleaner") != wstring::npos) req = P_CLEAN; else if (c.find(L"--large") != wstring::npos) req = P_LARGE; else if (c.find(L"--duplicates") != wstring::npos) req = P_DUPES; else haveReq = false;

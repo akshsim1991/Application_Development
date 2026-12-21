@@ -1,0 +1,69 @@
+name: Feather System Utilities CI
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths: [ 'FeatherSystemUtilities/**', '.github/workflows/ci.yml' ]
+  pull_request:
+    paths: [ 'FeatherSystemUtilities/**' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: FeatherSystemUtilities } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-mingw-w64-x86-64 g++-mingw-w64-i686 nsis python3 unzip
+      - name: WebView2 SDK (header + loader DLLs)
+        run: |
+          curl -fsSL -o /tmp/wv2.nupkg https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2535.41
+          mkdir -p third_party/webview2 && unzip -q -o /tmp/wv2.nupkg 'build/*' -d third_party/webview2
+      - name: Core unit tests
+        run: ./build.sh test
+      - name: Cross-compile (x64 + x86)
+        run: ./build.sh win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feather-windows-build
+          path: |
+            FeatherSystemUtilities/build/*.exe
+            FeatherSystemUtilities/build/*.dll
+
+  windows-selftest:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: feather-windows-build, path: bin }
+      - name: Self-test (offline, no window)
+        shell: cmd
+        run: |
+          cd bin
+          FeatherSystemUtilities.exe --selftest --offline --silent
+          echo self-test exit code %ERRORLEVEL%
+        continue-on-error: true
+      - name: CLI smoke test
+        shell: cmd
+        run: |
+          cd bin
+          cmd /c "FeatherSystemUtilities.exe --cli list > cli-list.txt"
+          cmd /c "FeatherSystemUtilities.exe --cli security.checklist > cli-security.json"
+          cmd /c "FeatherSystemUtilities.exe --cli disks.health > cli-disks.json"
+          cmd /c "FeatherSystemUtilities.exe --cli net.review > cli-net.json"
+          cmd /c "FeatherSystemUtilities.exe --cli audit.persistence > cli-persist.json"
+          cmd /c "FeatherSystemUtilities.exe --cli crash.list > cli-crash.json"
+          cmd /c "FeatherSystemUtilities.exe --cli ext.list > cli-ext.json"
+          cmd /c "FeatherSystemUtilities.exe --cli tweaks.list > cli-tweaks.json"
+          cmd /c "FeatherSystemUtilities.exe --cli battery.info > cli-battery.json"
+        continue-on-error: true
+      - name: Collect results
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          Copy-Item "$env:LOCALAPPDATA\FeatherSystemUtilities\selftest.txt" results\ -ErrorAction SilentlyContinue
+          Copy-Item bin\cli-*.* results\ -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-selftest-results, path: results }

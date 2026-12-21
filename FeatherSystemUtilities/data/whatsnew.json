@@ -1,5 +1,17 @@
 [
  {
+  "version": "3.12.0",
+  "date": "December 2026",
+  "items": [
+   "New Maintenance plan: one routine that cleans low-risk junk, checks drives and Windows protection, and lists app updates. Run it now or schedule it daily, weekly or monthly.",
+   "New Repair page: blue-screen and crash analysis with plain explanations, Windows Update repair, SFC / DISM / disk check / optimize drives, and battery health with power plans.",
+   "New Audit page: every place code can start itself (persistence audit), listening ports, firewall and hosts-file review, and a browser extension audit for Chrome, Edge, Brave and Firefox.",
+   "New Tweaks page: 14 reversible Windows tweaks and one-click Focus profiles (Gaming, Work, Battery saver).",
+   "Command palette (Ctrl+K), command-line mode (--cli), export and import of settings, a support bundle, and starter translations (Spanish, German, French, Hindi).",
+   "Also added: MSI package definition for company deployment and automatic Windows build and self-test (CI)."
+  ]
+ },
+ {
   "version": "3.11.1",
   "date": "December 2026",
   "items": [

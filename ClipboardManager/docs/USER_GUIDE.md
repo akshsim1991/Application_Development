@@ -36,6 +36,15 @@ Type words: every word must be found (in the text, the program name, the group).
 * **Command palette** (Ctrl+Shift+P) runs any command by typing a few words. **Timeline** (More) shows items per day.
 * **Grid view** (More) shows tiles; pictures show as thumbnails in the list and in the grid. **Open in a separate window** (right-click) keeps an item visible beside the history.
 
+## Automation
+* **Macros** — Settings > Automation: `Name = item:12 | key:Tab | text:hello | key:Enter | wait:300`. Run from More > Macros; More > Macros > Record a macro captures pastes.
+* **Slots** — Shift+F1..F9 stores the selected item, F1..F9 pastes it.
+* **Profiles** — `program.exe = plain | pipeline:Name | delay:200 | after:Enter`.
+* **Key bindings** — `Ctrl+Shift+J = command`.
+* **Drag and drop** an item from the list into another program. **Export the selected items** from the right-click menu.
+* **Backups** — Settings > Backup: folder, number to keep, automatic daily/weekly; More > Back up now.
+* The preview colours code and renders Markdown (Settings > Appearance to turn off).
+
 ## Pinning, snippets, deleting
 * **Pin** (Ctrl+P) keeps an item from automatic cleanup. **Group** files items under a name (find them with `tag:`).
 * **Snippets** (Ctrl+N, or right-click a text > Save as snippet) are reusable texts that are never deleted automatically. **Edit** (Ctrl+E) changes a text or snippet.

@@ -172,6 +172,10 @@ std::wstring Apply(Xf x, const std::wstring& s) {
         }
         return FromUtf8(o);
     }
+    case Xf::Md5: { std::wstring o; for (char ch : Md5Hex(ToUtf8(s))) o += (wchar_t)ch; return o; }
+    case Xf::Sha1: { std::wstring o; for (char ch : Sha1Hex(ToUtf8(s))) o += (wchar_t)ch; return o; }
+    case Xf::Sha512: { std::wstring o; for (char ch : Sha512Hex(ToUtf8(s))) o += (wchar_t)ch; return o; }
+    case Xf::Crc32: { std::wstring o; for (char ch : Crc32Hex(ToUtf8(s))) o += (wchar_t)ch; return o; }
     case Xf::UrlDecode: {
         std::string u = ToUtf8(s), o;
         for (size_t i = 0; i < u.size(); i++) {
@@ -818,7 +822,7 @@ static std::wstring SqlFormat(const std::wstring& s) {
 
 const wchar_t* XfKey(Xf x) {
     static const wchar_t* k[] = {L"upper", L"lower", L"title", L"sentence", L"trim", L"oneline", L"sort", L"unique", L"reverse", L"number", L"plain",
-                                 L"blanklines", L"b64", L"unb64", L"json", L"jsonmin", L"xml", L"sql", L"slashes", L"backslashes", L"sha256", L"urlencode", L"urldecode"};
+                                 L"blanklines", L"b64", L"unb64", L"json", L"jsonmin", L"xml", L"sql", L"slashes", L"backslashes", L"sha256", L"urlencode", L"urldecode", L"md5", L"sha1", L"sha512", L"crc32"};
     return (size_t)x < sizeof k / sizeof *k ? k[(size_t)x] : L"";
 }
 

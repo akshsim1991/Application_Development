@@ -3,6 +3,8 @@
 #include <atomic>
 #include <thread>
 #include <aclapi.h>
+#include <shlobj.h>
+#include <sstream>
 
 static int g_dpiD() { HDC dc = GetDC(nullptr); int d = GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(nullptr, dc); return d; }
 static int S(int v) { return MulDiv(v, g_dpiD(), 96); }
@@ -379,6 +381,16 @@ void ShowStats(HWND parent) {
     TextBoxDialog(parent, T(L"Statistics"), t);
 }
 
+static std::wstring PickFolderDialog(HWND owner, const wchar_t* title) {
+    BROWSEINFOW bi = {};
+    bi.hwndOwner = owner; bi.lpszTitle = title; bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+    if (!pidl) return L"";
+    wchar_t p[MAX_PATH] = {};
+    std::wstring r = SHGetPathFromIDListW(pidl, p) ? p : L"";
+    CoTaskMemFree(pidl);
+    return r;
+}
 // ================================================================= settings
 int g_settingsPage = 0;   // page to open first (set by --open-settings=N for screenshots)
 
@@ -386,8 +398,8 @@ void ShowSettingsDialog(HWND parent) {
     Dlg d;
     const int W = 760, H = 560, NAVW = 170;
     NewDialog(d, parent, T(L"Settings"), W, H);
-    const wchar_t* pageNames[] = {T(L"General"), T(L"What to keep"), T(L"Privacy"), T(L"Shortcuts"), T(L"Appearance"), T(L"Text tools"), T(L"Backup"), T(L"Security")};
-    const int NP = 8;
+    const wchar_t* pageNames[] = {T(L"General"), T(L"What to keep"), T(L"Privacy"), T(L"Shortcuts"), T(L"Appearance"), T(L"Text tools"), T(L"Backup"), T(L"Security"), T(L"Automation")};
+    const int NP = 9;
     std::vector<HWND> pages[NP];
     HWND navBtn[NP];
     int cur = 0;
@@ -513,6 +525,7 @@ void ShowSettingsDialog(HWND parent) {
     y += 40;
     HWND cQuick = chk(3, T(L"Ctrl+Alt+1 to Ctrl+Alt+9 paste the 1st to 9th newest item from any program"), g_set.quickNumbers);
     HWND cFavKeys = chk(3, T(L"Ctrl+Alt+Shift+1 to 9 paste the 1st to 9th favourite from any program"), g_set.favKeysGlobal);
+    HWND cSlotKeys = chk(3, T(L"Ctrl+Alt+F1 to F9 paste a clipboard slot from any program (F1 to F9 in the window)"), g_set.slotKeysGlobal);
     y += 10;
     label(3, T(L"In the window: Enter pastes, Shift+Enter pastes as plain text, Ctrl+1 to Ctrl+9 pastes the Nth item, Ctrl+C copies, Ctrl+P pins, Ctrl+E edits, Ctrl+N makes a snippet, Ctrl+Z undoes a delete, Ctrl+F searches, Del deletes, Esc hides."), y);
     SetWindowPos(pages[3].back(), nullptr, S(X), S(y), S(CW), S(110), SWP_NOZORDER);
@@ -552,6 +565,9 @@ void ShowSettingsDialog(HWND parent) {
     HWND eThumb = numEdit(4, g_set.thumbCacheMB, X + 265, y, 60);
     oneLine(4, T(L"MB"), y, 40);
     SetWindowPos(pages[4].back(), nullptr, S(X + 335), S(y + 4), S(60), S(20), SWP_NOZORDER);
+    y += 40;
+    HWND cMd = chk(4, T(L"Show Markdown formatted in the preview"), g_set.markdownPreview);
+    HWND cSyn = chk(4, T(L"Colour code, JSON, XML and SQL in the preview"), g_set.syntaxHighlight);
 
     // ---- page 5: Text tools
     auto multiline = [&](const std::wstring& src) { std::wstring o; for (size_t i = 0; i < src.size(); i++) { if (src[i] == L'\n' && (i == 0 || src[i - 1] != L'\r')) o += L"\r\n"; else o += src[i]; } return o; };
@@ -587,6 +603,44 @@ void ShowSettingsDialog(HWND parent) {
     y += 40;
     add(6, Make(d.h, L"BUTTON", T(L"Export settings…"), BS_OWNERDRAW | WS_TABSTOP, S(X), S(y), S(170), S(32), 704));
     add(6, Make(d.h, L"BUTTON", T(L"Import settings…"), BS_OWNERDRAW | WS_TABSTOP, S(X) + S(184), S(y), S(170), S(32), 705));
+
+    y += 50;
+    label(6, T(L"Backup folder for \"Back up now\" and automatic backups (a local folder; backups are written as .cmbackup files, older generations are removed):"), y);
+    SetWindowPos(pages[6].back(), nullptr, S(X), S(y), S(CW), S(40), SWP_NOZORDER);
+    y += 42;
+    HWND eBkDir = add(6, Make(d.h, L"EDIT", g_set.backupDir.c_str(), ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, S(X), S(y), S(CW - 130), S(26)));
+    add(6, Make(d.h, L"BUTTON", T(L"Choose\u2026"), BS_OWNERDRAW | WS_TABSTOP, S(X + CW - 120), S(y - 1), S(120), S(28), 707));
+    y += 40;
+    oneLine(6, T(L"Keep the last"), y, 120);
+    HWND eBkKeep = numEdit(6, g_set.backupKeep, X + 125, y, 55);
+    oneLine(6, T(L"backups     Automatic:"), y, 0);
+    SetWindowPos(pages[6].back(), nullptr, S(X + 190), S(y + 4), S(140), S(20), SWP_NOZORDER);
+    std::vector<std::wstring> bka = {T(L"Off"), T(L"Daily"), T(L"Weekly")};
+    HWND selBkAuto = add(6, MakeSel(d, d.h, 611, S(X) + S(335), S(y), S(130), bka, g_set.backupAuto));
+    (void)selBkAuto;
+    y += 42;
+    add(6, Make(d.h, L"BUTTON", T(L"Back up now"), BS_OWNERDRAW | WS_TABSTOP, S(X), S(y), S(170), S(32), 708));
+
+    // ---- page 8: Automation
+    y = 12;
+    auto ml = [&](const std::wstring& src) { std::wstring o; for (size_t i = 0; i < src.size(); i++) { if (src[i] == L'\n' && (i == 0 || src[i - 1] != L'\r')) o += L"\r\n"; else o += src[i]; } return o; };
+    label(8, T(L"Macros:  Name = step | step   (item:ID newest:N fav:N slot:N text:\u2026 key:Tab key:Enter wait:300 plain). Run from More > Macros."), y, 0, true);
+    SetWindowPos(pages[8].back(), nullptr, S(X), S(y), S(CW), S(34), SWP_NOZORDER);
+    y += 36;
+    std::wstring macroText = ml(g_set.macros);
+    HWND eMacros = add(8, Make(d.h, L"EDIT", macroText.c_str(), ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP | WS_BORDER, S(X), S(y), S(CW), S(88)));
+    y += 94;
+    label(8, T(L"Paste profiles per program:  program.exe = plain | pipeline:Name | delay:200 | after:Enter"), y, 0, true);
+    SetWindowPos(pages[8].back(), nullptr, S(X), S(y), S(CW), S(34), SWP_NOZORDER);
+    y += 36;
+    std::wstring profText = ml(g_set.profiles);
+    HWND eProf = add(8, Make(d.h, L"EDIT", profText.c_str(), ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP | WS_BORDER, S(X), S(y), S(CW), S(88)));
+    y += 94;
+    label(8, T(L"Your own keys in the window:  Ctrl+Shift+J = command  (they override the built-in keys)"), y, 0, true);
+    SetWindowPos(pages[8].back(), nullptr, S(X), S(y), S(CW), S(34), SWP_NOZORDER);
+    y += 36;
+    std::wstring bindText = ml(g_set.bindings);
+    HWND eBind = add(8, Make(d.h, L"EDIT", bindText.c_str(), ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP | WS_BORDER, S(X), S(y), S(CW), S(88)));
 
     // ---- page 7: Security
     y = 16;
@@ -636,6 +690,8 @@ void ShowSettingsDialog(HWND parent) {
         else if (id == 703) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_UPDATE, 0); EnableWindow(d.h, TRUE); }
         else if (id == 704) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_EXPSET, 0); EnableWindow(d.h, TRUE); }
         else if (id == 705) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_IMPSET, 0); EnableWindow(d.h, TRUE); }
+        else if (id == 707) { std::wstring f = PickFolderDialog(d.h, T(L"Choose the backup folder")); if (!f.empty()) SetWindowTextW(eBkDir, f.c_str()); }
+        else if (id == 708) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_BACKUPNOW, 0); EnableWindow(d.h, TRUE); }
         else if (id == 706) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_AUDIT, 0); EnableWindow(d.h, TRUE); }
         else if (id == IDCANCEL) { d.result = 0; d.done = true; }
         else if (id == IDOK) {
@@ -681,6 +737,28 @@ void ShowSettingsDialog(HWND parent) {
             n.rowSpacing = d.chosen[610];
             n.thumbCacheMB = std::clamp(num(eThumb), 4, 1024);
             n.favKeysGlobal = GetCheck(cFavKeys);
+            n.slotKeysGlobal = GetCheck(cSlotKeys);
+            n.markdownPreview = GetCheck(cMd);
+            n.syntaxHighlight = GetCheck(cSyn);
+            n.backupDir = TextAt(eBkDir);
+            n.backupKeep = std::clamp(num(eBkKeep), 1, 100);
+            n.backupAuto = d.chosen[611];
+            n.macros = TextAt(eMacros);
+            n.profiles = TextAt(eProf);
+            n.bindings = TextAt(eBind);
+            {   // check the automation text and say what is wrong before anything is saved
+                std::vector<std::wstring> prob;
+                core::ParseBindings(n.bindings, &prob);
+                core::ParseRules(n.rules, &prob);
+                std::wstring ln; std::wstringstream ss(n.macros);
+                while (std::getline(ss, ln)) { size_t eq = ln.find(L'='); if (eq != std::wstring::npos) core::ParseMacro(ln.substr(eq + 1), &prob); }
+                if (!prob.empty()) { std::wstring m = T(L"Some lines in the automation settings can not be used:"); for (size_t i = 0; i < prob.size() && i < 8; i++) m += L"\n\u2022 " + prob[i]; MsgInfo(d.h, m, MB_ICONWARNING); return; }
+            }
+            if (!n.backupAuto || n.backupDir.empty()) {} else if (n.backupDir != g_set.backupDir || n.backupAuto != g_set.backupAuto) {
+                std::wstring why;
+                if (IsNetworkOrCloudPath(n.backupDir, &why)) { if (!MsgAsk(d.h, why + L"\n\n" + T(L"Backups there may leave this PC. Use this folder anyway?"))) return; }
+                if (!g_set.encrypt && !MsgAsk(d.h, T(L"Automatic backups are written without a password, so they are as readable as the history itself. Continue?"))) return;
+            }
             n.lockEnabled = GetCheck(cLock);
             n.lockMinutes = std::min(num(eLockMin), 1440);
             n.lockOnSession = GetCheck(cLockSes);

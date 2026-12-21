@@ -186,6 +186,82 @@ int main() {
     CHECK(DayHistogram(tm, 2).size() == 2);
 #endif
 
+    // 3.2: hashes (expected values made by Python's hashlib / zlib)
+    CHECK(Md5Hex("abc") == "900150983cd24fb0d6963f7d28e17f72" && Sha1Hex("abc") == "a9993e364706816aba3e25717850c26c9cd0d89d" && Sha512Hex("abc") == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f" && Crc32Hex("abc") == "352441c2");
+    CHECK(Md5Hex("") == "d41d8cd98f00b204e9800998ecf8427e" && Sha1Hex("") == "da39a3ee5e6b4b0d3255bfef95601890afd80709" && Sha512Hex("") == "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e" && Crc32Hex("") == "00000000");
+    CHECK(Md5Hex("Hello, World!") == "65a8e27d8879283831b664bd8b7f0ad4" && Sha1Hex("Hello, World!") == "0a0a9f2a6772942557ab5355d76af442f8f65e01" && Sha512Hex("Hello, World!") == "374d794a95cdcfd8b35993185fef9ba368f160d8daf432d08ba9f1ed1e5abe6cc69291e0fa2fe0006a52570ef18c19def4e617c33ce52ef0a6e5fbe318cb0387" && Crc32Hex("Hello, World!") == "ec4ac3d0");
+    CHECK(Md5Hex(std::string(1000, 'x')) == "398533d48111e9f664b1f64cb10c4b63" && Sha1Hex(std::string(1000, 'x')) == "c3efa690fa3fdd2e2526853eed670538ea127638" && Sha512Hex(std::string(1000, 'x')) == "ae13575c5d98bfa689617bb19f0f55efdd52b39397fd620bcd1fbc03fda979e6b69bfba24698176eafe766d31c48b70273b03198064323082e04cc4eb9126310");
+    CHECK(Apply(Xf::Md5, L"abc") == L"900150983cd24fb0d6963f7d28e17f72" && Apply(Xf::Crc32, L"abc") == L"352441c2");
+
+    // syntax colours and Markdown
+    {
+        CHECK(DetectLang(L"{\"a\": [1, 2]}") == Lang::Json && DetectLang(L"<a><b/></a>") == Lang::Xml && DetectLang(L"SELECT a FROM t WHERE x = 1") == Lang::Sql);
+        CHECK(DetectLang(L"# Title\n\n- one\n- two\n\nSome **bold** text") == Lang::Markdown && DetectLang(L"just a sentence here") == Lang::None);
+        CHECK(DetectLang(L"function f(a) {\n  return a + 1;\n}\n") == Lang::Code);
+        std::wstring js = L"{\"name\": \"x\", \"n\": 12, \"ok\": true}";
+        auto spans = Highlight(js, Lang::Json);
+        bool key = false, str = false, num = false, kw = false;
+        for (auto& s : spans) { std::wstring w = js.substr(s.start, s.len); if (s.kind == Tok::Attr && w == L"\"name\"") key = true; if (s.kind == Tok::String && w == L"\"x\"") str = true; if (s.kind == Tok::Number && w == L"12") num = true; if (s.kind == Tok::Keyword && w == L"true") kw = true; }
+        CHECK(key && str && num && kw);
+        std::wstring sql = L"select name, 5 from t -- note";
+        bool sk = false, sn = false, sc = false;
+        for (auto& s : Highlight(sql, Lang::Sql)) { std::wstring w = sql.substr(s.start, s.len); if (s.kind == Tok::Keyword && w == L"select") sk = true; if (s.kind == Tok::Number && w == L"5") sn = true; if (s.kind == Tok::Comment && w == L"-- note") sc = true; }
+        CHECK(sk && sn && sc);
+        std::wstring xml = L"<a id=\"1\"><!-- c --></a>";
+        bool xt = false, xa = false, xs = false, xc = false;
+        for (auto& s : Highlight(xml, Lang::Xml)) { std::wstring w = xml.substr(s.start, s.len); if (s.kind == Tok::Tag && w == L"<a") xt = true; if (s.kind == Tok::Attr && w == L"id") xa = true; if (s.kind == Tok::String && w == L"\"1\"") xs = true; if (s.kind == Tok::Comment) xc = true; }
+        CHECK(xt && xa && xs && xc);
+        CHECK(Highlight(L"x", Lang::None).empty() && Highlight(std::wstring(50000, L'1'), Lang::Json, 100).size() <= 1);
+        Rendered md = RenderMarkdown(L"# Title\nSome **bold** and *it* and `code` and [link](http://x.y).\n- item one\n> quoted\n```\nint x;\n```\n");
+        CHECK(md.text == L"Title\nSome bold and it and code and link.\n\u2022 item one\n\u258E quoted\nint x;\n");
+        bool h1 = false, b1 = false, i1 = false, c1 = false, l1 = false, bu = false, q1 = false, cb = false;
+        for (auto& s : md.spans) {
+            std::wstring w = md.text.substr(s.start, s.len);
+            if (s.kind == Tok::Heading && w == L"Title" && s.level == 1) h1 = true;
+            if (s.kind == Tok::Bold && w == L"bold") b1 = true;
+            if (s.kind == Tok::Italic && w == L"it") i1 = true;
+            if (s.kind == Tok::Code && w == L"code") c1 = true;
+            if (s.kind == Tok::Link && w == L"link") l1 = true;
+            if (s.kind == Tok::Bullet) bu = true;
+            if (s.kind == Tok::Quote) q1 = true;
+            if (s.kind == Tok::Code && w == L"int x;") cb = true;
+        }
+        CHECK(h1 && b1 && i1 && c1 && l1 && bu && q1 && cb);
+        CHECK(RenderMarkdown(L"escaped \\*star\\* and snake_case_word").text == L"escaped *star* and snake_case_word");
+    }
+    // macros, key names, profiles, bindings
+    {
+        std::vector<std::wstring> pr;
+        auto steps = ParseMacro(L"item:123 | key:Tab | text:Hello\\, \\| world\\n | wait:250 | newest:2 | fav:1 | slot:3 | plain | key:F5 | bogus | key:Nope | slot:12", &pr);
+        CHECK(steps.size() == 9 && pr.size() == 3);
+        CHECK(steps[0].kind == MacroStep::Item && steps[0].number == 123 && steps[1].kind == MacroStep::Key && steps[1].number == 0x09);
+        CHECK(steps[2].kind == MacroStep::Text && steps[2].arg == L"Hello, | world\n" && steps[3].kind == MacroStep::Wait && steps[3].number == 250);
+        CHECK(steps[4].number == 2 && steps[5].kind == MacroStep::Fav && steps[6].kind == MacroStep::Slot && steps[7].kind == MacroStep::Plain && steps[8].number == 0x74);
+        CHECK(VkFromKeyName(L"Enter") == 0x0D && VkFromKeyName(L"f12") == 0x7B && VkFromKeyName(L"a") == 'A' && VkFromKeyName(L"9") == '9' && VkFromKeyName(L"zzz") == 0);
+        PasteProfile p1 = ProfileFor(L"notepad.exe = plain\nexcel.exe = pipeline:Clean paste | delay:300 | after:Tab\n*.exe = delay:50", L"Excel.exe");
+        CHECK(p1.matched && !p1.plain && p1.pipeline == L"Clean paste" && p1.delayMs == 300 && p1.afterVk == 0x09);
+        CHECK(ProfileFor(L"notepad = plain", L"notepad.exe").plain && ProfileFor(L"*.exe = delay:50", L"anything.exe").delayMs == 50);
+        CHECK(!ProfileFor(L"notepad.exe = plain", L"word.exe").matched && !ProfileFor(L"a = plain", L"").matched);
+        CHECK(ParseHotkeyName(L"Ctrl+Shift+J") == HotkeyPack(HKM_CTRL | HKM_SHIFT, 'J') && ParseHotkeyName(L"alt+f5") == HotkeyPack(HKM_ALT, 0x74) && ParseHotkeyName(L"Ctrl+/") == HotkeyPack(HKM_CTRL, 0xBF));
+        CHECK(ParseHotkeyName(L"Ctrl+Shift") == 0 && ParseHotkeyName(L"Foo+J") == 0 && ParseHotkeyName(L"") == 0);
+        for (int k : {HotkeyPack(HKM_CTRL | HKM_ALT, 'P'), HotkeyPack(HKM_SHIFT, 0x7A), HotkeyPack(HKM_CTRL | HKM_SHIFT, 0xBC), HotkeyPack(HKM_ALT, 0x25)}) CHECK(ParseHotkeyName(HotkeyName(k)) == k);
+        std::vector<std::wstring> bp;
+        auto bs = ParseBindings(L"Ctrl+Shift+J = pipeline:Clean paste\nF6 = favorite\nJ = nope\nbad line\nCtrl+K = ", &bp);
+        CHECK(bs.size() == 2 && bp.size() == 3 && bs[0].command == L"pipeline:Clean paste" && HotkeyVk(bs[1].packed) == 0x75);
+    }
+    // exports and backup generations
+    {
+        std::vector<ExportRow> rows = {{L"2026-12-21 08:00", L"text", L"chrome.exe", L"a, b", L"He said \"hi\",\nbye"}, {L"2026-12-21 09:00", L"link", L"", L"", L"x\ty\\z"}};
+        CHECK(ExportCsv(rows) == L"time,kind,source,tags,text\r\n2026-12-21 08:00,text,chrome.exe,\"a, b\",\"He said \"\"hi\"\",\nbye\"\r\n2026-12-21 09:00,link,,,x\ty\\z\r\n");
+        std::wstring js = ExportJson(rows);
+        CHECK(js.find(L"\"text\": \"He said \\\"hi\\\",\\nbye\"") != std::wstring::npos && js.find(L"x\\ty\\\\z") != std::wstring::npos && js.front() == L'[' && ExportJson({}) == L"[\r\n]\r\n");
+        std::vector<std::wstring> names = {L"FeatherClipboardManager-backup-20261221-083000.cmbackup", L"FeatherClipboardManager-backup-20261219-010000.cmbackup", L"FeatherClipboardManager-backup-20261220-120000.cmbackup",
+                                           L"FeatherClipboardManager-backup-20261101-000000.cmbackup", L"notes.txt", L"FeatherClipboardManager-backup-2026.cmbackup"};
+        auto del = GenerationsToDelete(names, 2);
+        CHECK(del.size() == 2 && del[0] == L"FeatherClipboardManager-backup-20261219-010000.cmbackup" && del[1] == L"FeatherClipboardManager-backup-20261101-000000.cmbackup");
+        CHECK(GenerationsToDelete(names, 10).empty() && IsBackupName(names[0]) && !IsBackupName(L"notes.txt") && !IsBackupName(names[5]));
+    }
+
     std::printf("%d checks, %d failed\n", total, fails);
     return fails ? 1 : 0;
 }

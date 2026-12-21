@@ -9,7 +9,7 @@
 namespace core {
 
 enum class Xf { Upper, Lower, Title, Sentence, Trim, OneLine, SortLines, UniqueLines, ReverseLines, NumberLines, Plain,
-                BlankLines, Base64Enc, Base64Dec, JsonFormat, JsonMin, XmlFormat, SqlFormat, SlashesFwd, SlashesBack, Sha256, UrlEncode, UrlDecode, COUNT };
+                BlankLines, Base64Enc, Base64Dec, JsonFormat, JsonMin, XmlFormat, SqlFormat, SlashesFwd, SlashesBack, Sha256, UrlEncode, UrlDecode, Md5, Sha1, Sha512, Crc32, COUNT };
 const wchar_t* XfKey(Xf x);                              // short name used in pipelines: "upper", "json", ...
 bool XfFromKey(const std::wstring& key, Xf& out);
 // A pipeline is operations separated by |, e.g.  trim | find:foo=>bar | upper . find:a=>b replaces text.
@@ -113,5 +113,43 @@ std::wstring NormalizeForSimilar(const std::wstring& text);
 // ---- timeline: number of items per local day, newest day first
 struct DayCount { int year, month, day; int count; };
 std::vector<DayCount> DayHistogram(const std::vector<long long>& times, size_t maxDays);
+
+// ---- 3.2: more hashes, syntax colours, Markdown, macros, paste profiles, key bindings, exports (src/textlib.cpp)
+std::string Md5Hex(const std::string& data);
+std::string Sha1Hex(const std::string& data);
+std::string Sha512Hex(const std::string& data);
+std::string Crc32Hex(const std::string& data);
+
+enum class Lang { None, Json, Xml, Sql, Code, Markdown };
+enum class Tok { Plain, Keyword, String, Number, Comment, Tag, Attr, Punct, Heading, Bold, Italic, Code, Link, Quote, Bullet };
+struct Span { size_t start, len; Tok kind; int level; };
+Lang DetectLang(const std::wstring& text);
+bool LooksLikeMarkdown(const std::wstring& text);
+std::vector<Span> Highlight(const std::wstring& text, Lang lang, size_t maxChars = 20000);     // colours for JSON, XML, SQL and generic code
+struct Rendered { std::wstring text; std::vector<Span> spans; };
+Rendered RenderMarkdown(const std::wstring& md, size_t maxChars = 20000);                      // markup removed, formatting as spans; nothing is executed or opened
+
+// A macro is "step | step | ..." : item:ID  newest:N  fav:N  slot:N  text:literal  key:Tab  wait:300  plain  rich
+struct MacroStep { enum Kind { Item, Newest, Fav, Slot, Text, Key, Wait, Plain, Rich } kind; std::wstring arg; long long number = 0; };
+std::vector<MacroStep> ParseMacro(const std::wstring& spec, std::vector<std::wstring>* problems = nullptr);
+int VkFromKeyName(const std::wstring& name);                  // Tab, Enter, Down, F5 ... -> virtual-key code, 0 if unknown
+
+// Paste profiles: "program.exe = plain | pipeline:Name | delay:200 | after:Enter" (first matching line wins; * is a wildcard)
+struct PasteProfile { bool matched = false, plain = false; std::wstring pipeline; int delayMs = 0, afterVk = 0; };
+PasteProfile ProfileFor(const std::wstring& profilesText, const std::wstring& exeName);
+
+// Key bindings inside the window: "Ctrl+Shift+J = command"
+struct Binding { int packed; std::wstring command; };
+int ParseHotkeyName(const std::wstring& s);                   // "Ctrl+Shift+J" -> packed key (see HotkeyPack), 0 if not understood
+std::vector<Binding> ParseBindings(const std::wstring& text, std::vector<std::wstring>* problems = nullptr);
+
+// Exports of selected items
+struct ExportRow { std::wstring time, kind, source, tags, text; };
+std::wstring ExportCsv(const std::vector<ExportRow>& rows);
+std::wstring ExportJson(const std::vector<ExportRow>& rows);
+
+// Backup generations: names like FeatherClipboardManager-backup-20261221-083000.cmbackup; returns those older than the newest `keep`.
+bool IsBackupName(const std::wstring& name);
+std::vector<std::wstring> GenerationsToDelete(std::vector<std::wstring> names, size_t keep);
 
 }  // namespace core

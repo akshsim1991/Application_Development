@@ -1,5 +1,5 @@
 ; Feather Clipboard Manager - installer (NSIS). Per-user: no administrator permission is needed.
-; Build:  makensis -DVERSION=3.1.0 -DEXE=build\FeatherClipboardManager.exe -DOUT=releases\FeatherClipboardManager-Setup-3.1.0.exe installer\FeatherClipboardManager.nsi
+; Build:  makensis -DVERSION=3.2.0 -DEXE=build\FeatherClipboardManager.exe -DOUT=releases\FeatherClipboardManager-Setup-3.2.0.exe installer\FeatherClipboardManager.nsi
 ; Silent (used by the in-app updater):  Setup.exe /S /relaunch /waitfor=<process id>
 Unicode true
 !include "MUI2.nsh"

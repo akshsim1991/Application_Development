@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.2.0 — automation
+* **Macros** (More > Macros, Settings > Automation): a named list of steps (paste an item, type text, press Tab/Enter, wait). Record one by pasting items in order.
+* **Nine clipboard slots:** Shift+F1..F9 puts the selected item in a slot, F1..F9 pastes it (optionally Ctrl+Alt+F1..F9 from any program).
+* **Paste profiles:** per target program, paste as plain text, through a pipeline, with a delay or with a key afterwards.
+* **Your own key bindings** for window commands.
+* **Drag and drop** items from the list into other programs.
+* **Export selected items** to CSV, JSON or text.
+* **Backup generations:** Back up now, or automatic daily/weekly backups into a folder, keeping the last N.
+* **Preview:** syntax colours (code, JSON, XML, SQL) and rendered Markdown (with a show-source toggle).
+* **More hashes:** MD5, SHA-1, SHA-512, CRC-32 in Paste as.
+* Not run on Windows: this version was compiled and its portable logic unit-tested only.
+
 ## 3.1.0 — a more visual, organised history
 * **Thumbnails** of pictures in the list and a **grid view** of tiles (More > Grid view); thumbnails are made in the background, kept next to the picture (encrypted when the history is) and cached in memory within a limit you set. Row height: tight / normal / roomy.
 * **Favourites** (right-click, Ctrl+D): a star, a filter, never cleaned up automatically, and shortcuts: Alt+1..9 in the window, optionally Ctrl+Alt+Shift+1..9 from any program.

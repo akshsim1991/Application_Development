@@ -35,8 +35,8 @@ using std::max;
 #include "core.h"
 
 #define APP_NAME L"Feather Clipboard Manager"
-#define APP_VERSION L"3.1.0"
-#define APP_VERSION_SHORT L"3.1"
+#define APP_VERSION L"3.2.0"
+#define APP_VERSION_SHORT L"3.2"
 #define APP_AUTHOR L"Akshaya Simha"
 #define APP_YEAR L"2026"
 
@@ -334,7 +334,7 @@ extern HFONT g_font, g_fontBold, g_fontSmall, g_fontIcon;
 extern HINSTANCE g_inst;
 extern HWND g_main;
 
-enum { CMD_EXPORT = 1950, CMD_IMPORT = 1951, CMD_UPDATE = 1952, CMD_EXPSET = 1960, CMD_IMPSET = 1961, CMD_AUDIT = 1962 };   // sent by the settings dialog to the main window
+enum { CMD_EXPORT = 1950, CMD_IMPORT = 1951, CMD_UPDATE = 1952, CMD_EXPSET = 1960, CMD_IMPSET = 1961, CMD_AUDIT = 1962, CMD_BACKUPNOW = 1963 };   // sent by the settings dialog to the main window
 
 enum {
     WM_TRAY = WM_APP + 1,
@@ -362,6 +362,7 @@ std::wstring BuildSecurityAudit();
 extern HFONT g_fontMono;
 // A list to pick from, optionally with a box that filters it as you type (command palette, timeline). Returns the index in items, or -1.
 int PickFromList(HWND parent, const wchar_t* title, const std::vector<std::wstring>& items, bool filterable, const wchar_t* hint);
+bool DragSelection(const std::vector<uint64_t>& ids);                         // drag items into other programs (copy only)
 void ShowPopout(HWND parent, const Item& it);                                   // the item in a window of its own, next to the history
 void ClosePopouts();
 extern bool g_busy;                                                // a long job (converting the history) is running: nothing is recorded meanwhile

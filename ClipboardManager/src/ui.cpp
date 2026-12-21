@@ -5,11 +5,14 @@
 #include <psapi.h>
 #include <thread>
 #include <wtsapi32.h>
+#include <richedit.h>
 
 HINSTANCE g_inst;
 HWND g_main;
 Theme g_th;
 HFONT g_font, g_fontBold, g_fontSmall, g_fontIcon;
+static bool g_richPreview = false;                 // the preview is a rich-text control (syntax colours, Markdown)
+static bool g_showSource = false;                  // show Markdown as typed instead of formatted
 HFONT g_fontMono;
 static int g_dpi = 96;
 static int S(int v) { return MulDiv(v, g_dpi, 96); }
@@ -37,13 +40,16 @@ enum {
     IDM_PIPE_BASE = 1700,
     IDM_FINDREPL = 1750, IDM_TEMPLATE, IDM_QUEUE_ADD, IDM_QUEUE_CLEAR, IDM_DIFF, IDM_UNICODE, IDM_TABLE, IDM_FORMATS, IDM_SHORTCUTS, IDM_TOPMOST, IDM_INTEGRITY, IDM_LOG, IDM_FAV, IDM_CLEARALL,
     IDM_REGEXTEST = 2000, IDM_PERF, IDM_LOCKNOW, IDM_PROTECT, IDM_UNLOCK, IDM_AUDIT = CMD_AUDIT,
-    IDM_SAVESEARCH = 2010, IDM_EDITSAVED, IDM_PALETTE, IDM_TIMELINE, IDM_POPOUT, IDM_DEDUP, IDM_GRID, IDM_EDITRULES,
+    IDM_SAVESEARCH = 2010, IDM_EDITSAVED, IDM_PALETTE, IDM_TIMELINE, IDM_POPOUT, IDM_DEDUP, IDM_GRID, IDM_EDITRULES, IDM_MDSOURCE, IDM_EXPORTSEL, IDM_BACKUPNOW, IDM_MACRO_REC, IDM_MACRO_STOP, IDM_MACRO_TAB, IDM_MACRO_ENTER, IDM_MACRO_WAIT, IDM_MACROS_EDIT, IDM_PROFILES_EDIT, IDM_BINDINGS_EDIT,
+    IDM_SLOT_PUT = 2300, IDM_SLOT_PASTE = 2310,   // + slot 0..8
+    IDM_MACRO_BASE = 2200,    // + index of a macro (up to 40)
     IDM_EXPSET = CMD_EXPSET, IDM_IMPSET = CMD_IMPSET,
+    IDM_BACKUPNOW_ = CMD_BACKUPNOW,
     IDM_SAVED_BASE = 2100,    // + index of a saved search / smart collection (up to 50)
 };
 enum Filter { FL_ALL = 0, FL_TEXT, FL_PICS, FL_FILES, FL_PINNED, FL_TODAY, FL_SNIPPETS, FL_TRASH, FL_LINKS, FL_EMAILS, FL_PHONES, FL_COLOURS, FL_PATHS, FL_JSON, FL_GROUP, FL_FAVS, FL_PROTECTED, FL_SIMILAR, FL_COUNT };
-enum { TM_CAPTURE = 1, TM_PASTE, TM_CLEAN, TM_SEARCH, TM_STATUS, TM_HOTKEYS, TM_UPDATE, TM_IDLELOCK };
-enum { HK_OPEN = 1, HK_PLAIN = 2, HK_QUEUE = 3, HK_QUICK = 10, HK_FAV = 20 };
+enum { TM_CAPTURE = 1, TM_PASTE, TM_CLEAN, TM_SEARCH, TM_STATUS, TM_HOTKEYS, TM_UPDATE, TM_IDLELOCK, TM_MACRO, TM_AFTERKEY };
+enum { HK_OPEN = 1, HK_PLAIN = 2, HK_QUEUE = 3, HK_QUICK = 10, HK_FAV = 20, HK_SLOT = 29 };
 
 static HWND hSearch, hFilterBtn, hList, hPrev, hPrevText, hStatus, hTip;
 static HWND hBtn[6];
@@ -63,6 +69,10 @@ static bool g_actualSize;
 static std::vector<std::wstring> g_menuGroups;
 static std::vector<std::pair<std::wstring, std::wstring>> g_menuSaved;   // the saved searches shown in the filter menu
 static std::vector<uint64_t> g_recentIds;
+static int g_pasteDelayMs = 0, g_afterVk = 0;                // from the paste profile of the program that receives the paste
+static bool g_recording = false;                             // recording a macro
+static std::vector<std::wstring> g_recSteps;
+static uint64_t g_slots[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};    // the nine clipboard slots (item ids)
 static bool g_locked = false;                               // 3.0: the history is not in memory until Windows has confirmed it is you
 bool g_busy = false;                                        // a long job (encrypting) is running: do not record meanwhile
 static DWORD g_lastUse = 0, g_protUntil = 0;                // last use of the program; the protected collection stays open until then
@@ -91,6 +101,13 @@ static void SetStatus(const std::wstring& s, int ms = 4000);
 static void SetButtonGlyphs();
 static void ApplyViewMode();
 static void DoCommand(int id);
+static void AfterPut(PutResult r, bool pasteNow);
+static void RunMacro(const std::wstring& spec, const std::wstring& name);
+static void MacroTick();
+static void SendKeyTap(int vk);
+static std::vector<std::pair<std::wstring, std::wstring>> PipelineList();
+static Item* FavNth(int n);
+static void RunSavedSearch(size_t i);
 static void LockNow();
 static bool TryUnlock();
 static bool EnsureProtectedUnlocked();
@@ -157,6 +174,7 @@ void ApplyTheme(bool) {
         const wchar_t* theme = dark ? L"DarkMode_Explorer" : L"Explorer";
         SetWindowTheme(hList, theme, nullptr);
         SetWindowTheme(hPrevText, theme, nullptr);
+        if (g_richPreview) SendMessageW(hPrevText, EM_SETBKGNDCOLOR, 0, g_th.panel);
         ListView_SetBkColor(hList, g_th.panel);
         ListView_SetTextBkColor(hList, g_th.panel);
         ListView_SetTextColor(hList, g_th.text);
@@ -511,11 +529,87 @@ static void LoadPreviewBitmap(const Item* it) {
 
 static std::wstring PreviewHeader1, PreviewHeader2;
 
+// ---------------------------------------------------------------- preview formatting (3.2)
+static std::wstring ToRichText(const std::wstring& t) {          // a rich-text control counts a line break as one character
+    std::wstring o;
+    o.reserve(t.size());
+    for (size_t i = 0; i < t.size(); i++) {
+        if (t[i] == L'\r' && i + 1 < t.size() && t[i + 1] == L'\n') continue;
+        o += t[i] == L'\n' ? L'\r' : t[i];
+    }
+    return o;
+}
+
+static void SetCharFormat(CHARFORMAT2W& cf, DWORD mask) { cf.cbSize = sizeof cf; cf.dwMask = mask; }
+
+static void ApplyPreviewFormat(const std::vector<core::Span>& spans, bool mono) {
+    if (!g_richPreview) return;
+    SendMessageW(hPrevText, WM_SETREDRAW, FALSE, 0);
+    LONG twips = (LONG)(-(mono ? 0 : 0));
+    (void)twips;
+    int pct = g_set.fontSize == 0 ? 90 : (g_set.fontSize == 2 ? 125 : 100);
+    LONG basePx = 13 * pct / 100;
+    auto twipsOf = [&](double mult) { return (LONG)(basePx * mult * 1440.0 / 96.0); };
+    CHARFORMAT2W cf = {};
+    SetCharFormat(cf, CFM_COLOR | CFM_FACE | CFM_SIZE | CFM_BOLD | CFM_ITALIC | CFM_UNDERLINE | CFM_BACKCOLOR);
+    cf.crTextColor = g_th.text;
+    cf.crBackColor = g_th.panel;
+    cf.yHeight = twipsOf(1.0);
+    wcscpy_s(cf.szFaceName, mono ? (HasFont(L"Cascadia Mono") ? L"Cascadia Mono" : L"Consolas") : L"Segoe UI");
+    SendMessageW(hPrevText, EM_SETSEL, 0, -1);
+    SendMessageW(hPrevText, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+    bool dark = g_th.dark;
+    auto colourOf = [&](core::Tok k) -> COLORREF {
+        switch (k) {
+        case core::Tok::Keyword: return dark ? RGB(86, 156, 214) : RGB(0, 0, 255);
+        case core::Tok::String: return dark ? RGB(206, 145, 120) : RGB(163, 21, 21);
+        case core::Tok::Number: return dark ? RGB(181, 206, 168) : RGB(9, 134, 88);
+        case core::Tok::Comment: return dark ? RGB(106, 153, 85) : RGB(0, 128, 0);
+        case core::Tok::Tag: return dark ? RGB(86, 156, 214) : RGB(128, 0, 0);
+        case core::Tok::Attr: return dark ? RGB(156, 220, 254) : RGB(0, 90, 160);
+        case core::Tok::Punct: return dark ? RGB(180, 180, 180) : RGB(90, 90, 90);
+        case core::Tok::Link: return g_th.accent;
+        case core::Tok::Bullet: return g_th.accent;
+        case core::Tok::Quote: return g_th.sub;
+        default: return g_th.text;
+        }
+    };
+    for (auto& s : spans) {
+        if (s.len == 0) continue;
+        CHARFORMAT2W f = {};
+        DWORD mask = CFM_COLOR;
+        f.crTextColor = colourOf(s.kind);
+        switch (s.kind) {
+        case core::Tok::Heading:
+            mask |= CFM_BOLD | CFM_SIZE;
+            f.dwEffects |= CFE_BOLD;
+            f.yHeight = twipsOf(s.level <= 1 ? 1.7 : (s.level == 2 ? 1.45 : (s.level == 3 ? 1.25 : 1.1)));
+            f.crTextColor = g_th.text;
+            break;
+        case core::Tok::Bold: mask |= CFM_BOLD; f.dwEffects |= CFE_BOLD; f.crTextColor = g_th.text; break;
+        case core::Tok::Italic: mask |= CFM_ITALIC; f.dwEffects |= CFE_ITALIC; f.crTextColor = g_th.text; break;
+        case core::Tok::Link: mask |= CFM_UNDERLINE; f.dwEffects |= CFE_UNDERLINE; break;
+        case core::Tok::Quote: mask |= CFM_ITALIC; f.dwEffects |= CFE_ITALIC; break;
+        case core::Tok::Code: mask |= CFM_FACE | CFM_BACKCOLOR; wcscpy_s(f.szFaceName, HasFont(L"Cascadia Mono") ? L"Cascadia Mono" : L"Consolas"); f.crBackColor = dark ? RGB(56, 56, 60) : RGB(236, 236, 238); f.crTextColor = g_th.text; break;
+        case core::Tok::Keyword: case core::Tok::Tag: mask |= 0; break;
+        default: break;
+        }
+        SetCharFormat(f, mask);
+        SendMessageW(hPrevText, EM_SETSEL, (WPARAM)s.start, (LPARAM)(s.start + s.len));
+        SendMessageW(hPrevText, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&f);
+    }
+    SendMessageW(hPrevText, EM_SETSEL, 0, 0);
+    SendMessageW(hPrevText, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(hPrevText, nullptr, TRUE);
+}
+
 static void UpdatePreview() {
     auto ids = SelectedIds();
     PreviewHeader1.clear();
     PreviewHeader2.clear();
     bool showText = false;
+    std::vector<core::Span> previewSpans;
+    bool previewMono = false;
     std::wstring body;
     LoadPreviewBitmap(nullptr);
     if (ids.empty()) {
@@ -552,13 +646,32 @@ static void UpdatePreview() {
             if (core::Trim(t).empty()) PreviewHeader1 += L"  •  " + std::wstring(T(L"(spaces or empty lines only)"));
             if (t.size() > 200000) { t.resize(200000); PreviewHeader2 += L"  •  " + std::wstring(T(L"the start is shown")); }
             if (g_set.maskPreviews) t = core::MaskSensitive(t);
-            bool mono = g_set.monoPreview == 1 || (g_set.monoPreview == 0 && (it->st == core::ST_JSON || it->st == core::ST_PATH || core::LooksLikeCode(t)));
+            core::Lang lang = (g_richPreview && it->kind != K_FILES) ? core::DetectLang(t) : core::Lang::None;
+            bool markdown = false;
+            std::wstring shown = t;
+            if (lang == core::Lang::Markdown && g_set.markdownPreview && !g_showSource) {
+                core::Rendered r = core::RenderMarkdown(t);
+                shown = r.text;
+                previewSpans = r.spans;
+                markdown = true;
+            } else if (g_set.syntaxHighlight && lang != core::Lang::None && lang != core::Lang::Markdown) {
+                previewSpans = core::Highlight(t, lang);
+            }
+            if (lang == core::Lang::Json) PreviewHeader1 += L"  •  JSON";
+            else if (lang == core::Lang::Xml) PreviewHeader1 += L"  •  XML";
+            else if (lang == core::Lang::Sql) PreviewHeader1 += L"  •  SQL";
+            else if (lang == core::Lang::Code) PreviewHeader1 += L"  •  " + std::wstring(T(L"code"));
+            else if (lang == core::Lang::Markdown) PreviewHeader1 += L"  •  Markdown" + std::wstring(markdown ? L"" : L" (" + std::wstring(T(L"source")) + L")");
+            bool mono = !markdown && (g_set.monoPreview == 1 || (g_set.monoPreview == 0 && (it->st == core::ST_JSON || it->st == core::ST_PATH || lang == core::Lang::Code || lang == core::Lang::Sql || lang == core::Lang::Xml || lang == core::Lang::Json || core::LooksLikeCode(t))));
+            previewMono = mono;
             SendMessageW(hPrevText, WM_SETFONT, (WPARAM)(mono ? g_fontMono : g_font), TRUE);
-            body = CRLF(t);
+            body = g_richPreview ? ToRichText(shown) : CRLF(shown);
             showText = true;
         }
     }
     SetWindowTextW(hPrevText, body.c_str());
+    if (showText && !previewSpans.empty()) ApplyPreviewFormat(previewSpans, previewMono);
+    else if (showText && g_richPreview) ApplyPreviewFormat({}, previewMono);
     ShowWindow(hPrevText, showText ? SW_SHOW : SW_HIDE);
     if (showText && !curQuery.empty()) {              // show where the search words are: select the first match
         core::Query pq = core::ParseQuery(core::Trim(curQuery), 0, 0);
@@ -947,15 +1060,287 @@ static void AfterPut(PutResult r, bool pasteNow) {
     if (canPaste) {
         HideMain();
         SetForegroundWindow(g_prevWnd);
-        SetTimer(g_main, TM_PASTE, 120, nullptr);
+        SetTimer(g_main, TM_PASTE, 120 + (UINT)g_pasteDelayMs, nullptr);
     } else if (r == PUT_OK) {
         SetStatus(T(L"Copied. Press Ctrl+V to paste it anywhere."), 3500);
     }
 }
 
+// ---------------------------------------------------------------- 3.2: paste profiles, slots, macros, bindings, export, backups
+static void SendKeyTap(int vk) {
+    INPUT in[2] = {};
+    in[0].type = INPUT_KEYBOARD; in[0].ki.wVk = (WORD)vk;
+    in[1].type = INPUT_KEYBOARD; in[1].ki.wVk = (WORD)vk; in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, in, sizeof(INPUT));
+}
+
+// What to do differently when the paste goes into this program (Settings > Automation > Paste profiles).
+static void ApplyProfileFor(const std::wstring& exe, int& mode, bool& custom) {
+    core::PasteProfile pr = core::ProfileFor(g_set.profiles, exe);
+    g_pasteDelayMs = 0;
+    g_afterVk = 0;
+    if (!pr.matched) return;
+    g_pasteDelayMs = pr.delayMs;
+    g_afterVk = pr.afterVk;
+    if (mode == 0 && pr.plain) mode = 1;
+    if (mode == 0 && !pr.pipeline.empty()) {
+        for (auto& kv : PipelineList()) {
+            if (core::Lower(kv.first) != core::Lower(pr.pipeline)) continue;
+            std::wstring spec = kv.second;
+            g_customXf = [spec](const std::wstring& t) { std::wstring o, e; return core::RunPipeline(spec, t, o, e) ? o : t; };
+            mode = 5;
+            custom = true;
+        }
+    }
+}
+
+static void LoadSlots() {
+    for (int i = 0; i < 9; i++) g_slots[i] = 0;
+    int i = 0;
+    size_t a = 0;
+    const std::wstring& s = g_set.slots;
+    while (i < 9 && a <= s.size()) {
+        size_t b = s.find(L',', a);
+        if (b == std::wstring::npos) b = s.size();
+        g_slots[i++] = (uint64_t)_wcstoui64(s.substr(a, b - a).c_str(), nullptr, 10);
+        a = b + 1;
+    }
+}
+
+static void SaveSlots() {
+    std::wstring s;
+    for (int i = 0; i < 9; i++) s += (i ? L"," : L"") + std::to_wstring(g_slots[i]);
+    g_set.slots = s;
+    g_set.Save();
+}
+
+static void PutInSlot(int n) {                     // n = 1..9
+    Item* it = SelectedOne();
+    if (!it || (it->flags & F_PROTECTED)) { SetStatus(T(L"Select one item first."), 3000); return; }
+    g_slots[n - 1] = it->id;
+    SaveSlots();
+    SetStatus(std::wstring(T(L"Put in slot")) + L" " + std::to_wstring(n) + L". " + T(L"F") + std::to_wstring(n) + L" " + T(L"pastes it."), 5000);
+}
+
+static void PasteSlot(int n) {
+    Item* it = g_slots[n - 1] ? g_store.Find(g_slots[n - 1]) : nullptr;
+    if (!it || it->deleted) { SetStatus(std::wstring(T(L"Slot")) + L" " + std::to_wstring(n) + L" " + T(L"is empty. Select an item and press Shift+F") + std::to_wstring(n) + L".", 4000); return; }
+    int mode = 0;
+    bool custom = false;
+    ApplyProfileFor(g_prevName.empty() ? L"" : g_prevName + L".exe", mode, custom);
+    AfterPut(ClipPutItem(g_main, *it, mode == 1), true);
+}
+
+static void GlobalPasteSlot(int n) {
+    if (g_locked) { Balloon(APP_NAME, T(L"Locked. Open the window and let Windows confirm it is you.")); return; }
+    Item* it = g_slots[n - 1] ? g_store.Find(g_slots[n - 1]) : nullptr;
+    HWND fg = GetForegroundWindow();
+    if (!it || it->deleted || !fg || IsShellWindow(fg)) return;
+    g_prevWnd = fg;
+    int mode = 0;
+    bool custom = false;
+    ApplyProfileFor(ProcessNameOf(fg), mode, custom);
+    if (ClipPutItem(g_main, *it, mode == 1) == PUT_OK) SetTimer(g_main, TM_PASTE, 150 + (UINT)g_pasteDelayMs, nullptr);
+}
+
+// ---- macros: "Name = step | step". Replayed by a timer so the program in front receives each step in turn.
+struct MacroRun { std::vector<core::MacroStep> steps; size_t i = 0; bool plain = false; HWND target = nullptr; std::wstring name; };
+static MacroRun* g_macro = nullptr;
+
+static Item* NthNewest(int n) {
+    int seen = 0;
+    for (size_t i = g_store.items.size(); i-- > 0;) {
+        Item& it = g_store.items[i];
+        if (it.deleted || it.kind == K_SNIPPET || (it.flags & F_PROTECTED)) continue;
+        if (++seen == n) return &it;
+    }
+    return nullptr;
+}
+
+static void MacroFinish(const std::wstring& msg) {
+    std::wstring name = g_macro ? g_macro->name : L"";
+    delete g_macro;
+    g_macro = nullptr;
+    Balloon(APP_NAME, std::wstring(T(L"Macro")) + L" " + name + L": " + msg);
+}
+
+static void MacroTick() {
+    KillTimer(g_main, TM_MACRO);
+    if (!g_macro) return;
+    if (g_locked) { MacroFinish(T(L"stopped, the history is locked.")); return; }
+    if (g_macro->i >= g_macro->steps.size()) { MacroFinish(T(L"finished.")); return; }
+    if (g_macro->target && IsWindow(g_macro->target) && GetForegroundWindow() != g_macro->target) SetForegroundWindow(g_macro->target);
+    const core::MacroStep& st = g_macro->steps[g_macro->i++];
+    UINT delay = 200;
+    auto pasteItem = [&](Item* it) {
+        if (!it) { MacroFinish(T(L"stopped: an item of the macro no longer exists.")); return false; }
+        if (ClipPutItem(g_main, *it, g_macro->plain) != PUT_OK) { MacroFinish(T(L"stopped: the clipboard was busy.")); return false; }
+        ReleaseModifiersAndSend();
+        return true;
+    };
+    switch (st.kind) {
+    case core::MacroStep::Item: if (!pasteItem(g_store.Find((uint64_t)st.number))) return; break;
+    case core::MacroStep::Newest: if (!pasteItem(NthNewest((int)st.number))) return; break;
+    case core::MacroStep::Fav: if (!pasteItem(FavNth((int)st.number))) return; break;
+    case core::MacroStep::Slot: if (!pasteItem(g_slots[st.number - 1] ? g_store.Find(g_slots[st.number - 1]) : nullptr)) return; break;
+    case core::MacroStep::Text:
+        if (ClipPutText(g_main, st.arg) != PUT_OK) { MacroFinish(T(L"stopped: the clipboard was busy.")); return; }
+        ReleaseModifiersAndSend();
+        break;
+    case core::MacroStep::Key: SendKeyTap((int)st.number); delay = 120; break;
+    case core::MacroStep::Wait: delay = (UINT)std::max<long long>(10, st.number); break;
+    case core::MacroStep::Plain: g_macro->plain = true; delay = 1; break;
+    case core::MacroStep::Rich: g_macro->plain = false; delay = 1; break;
+    }
+    SetTimer(g_main, TM_MACRO, delay, nullptr);
+}
+
+static void RunMacro(const std::wstring& spec, const std::wstring& name) {
+    if (g_locked || g_macro) return;
+    std::vector<std::wstring> problems;
+    auto steps = core::ParseMacro(spec, &problems);
+    if (!problems.empty() || steps.empty()) { MsgInfo(g_main, std::wstring(T(L"The macro is not valid:")) + L"\n" + (problems.empty() ? std::wstring(T(L"it has no steps.")) : problems[0]), MB_ICONWARNING); return; }
+    g_macro = new MacroRun();
+    g_macro->steps = steps;
+    g_macro->name = name;
+    g_macro->target = (g_prevWnd && IsWindow(g_prevWnd)) ? g_prevWnd : nullptr;
+    if (!g_macro->target) { MacroFinish(T(L"no program to paste into: open the history from the program first.")); return; }
+    HideMain();
+    SetForegroundWindow(g_macro->target);
+    SetTimer(g_main, TM_MACRO, 400, nullptr);
+}
+
+static void RecordStep(const std::wstring& s) { if (g_recording) { g_recSteps.push_back(s); SetStatus(std::wstring(T(L"Recording a macro")) + L": " + std::to_wstring(g_recSteps.size()) + L" " + T(L"steps."), 3000); } }
+
+static void StopRecording() {
+    if (!g_recording) return;
+    g_recording = false;
+    if (g_recSteps.empty()) { SetStatus(T(L"Nothing was recorded."), 3000); return; }
+    std::wstring name;
+    if (!EditTextDialog(g_main, T(L"Name of the macro"), nullptr, name, false) || core::Trim(name).empty()) { g_recSteps.clear(); return; }
+    std::wstring n = core::Trim(name);
+    for (auto& ch : n) if (ch == L'=' || ch == L'\r' || ch == L'\n') ch = L' ';
+    g_set.macros += (g_set.macros.empty() ? L"" : L"\r\n") + n + L" = " + core::Join(g_recSteps, L" | ");
+    g_set.Save();
+    g_recSteps.clear();
+    SetStatus(T(L"Macro saved. Run it from More > Macros, the command palette, or a key binding (macro:Name)."), 6000);
+}
+
+static std::vector<std::pair<std::wstring, std::wstring>> MacroList() { return core::ParseNamedLines(g_set.macros); }
+
+// ---- key bindings and command names (Settings > Automation > Key bindings)
+static void RunBinding(const std::wstring& cmd) {
+    std::wstring c = core::Trim(cmd), lc = core::Lower(c);
+    static const struct { const wchar_t* n; int id; } names[] = {
+        {L"paste", IDM_PASTE}, {L"paste-plain", IDM_PASTE_PLAIN}, {L"copy", IDM_COPY}, {L"pin", IDM_PIN}, {L"favorite", IDM_FAV}, {L"favourite", IDM_FAV}, {L"delete", IDM_DELETE},
+        {L"edit", IDM_EDIT}, {L"snippet", IDM_SNIPPET_NEW}, {L"queue-add", IDM_QUEUE_ADD}, {L"palette", IDM_PALETTE}, {L"timeline", IDM_TIMELINE}, {L"popout", IDM_POPOUT},
+        {L"protect", IDM_PROTECT}, {L"lock", IDM_LOCKNOW}, {L"grid", IDM_GRID}, {L"settings", IDM_SETTINGS}, {L"undo", IDM_UNDO}, {L"find-replace", IDM_FINDREPL},
+        {L"template", IDM_TEMPLATE}, {L"export-selected", IDM_EXPORTSEL}, {L"backup-now", IDM_BACKUPNOW}, {L"compare", IDM_DIFF}, {L"pause", IDM_PAUSE}};
+    for (auto& n : names) if (lc == n.n) { DoCommand(n.id); return; }
+    if (core::StartsWith(lc, L"pipeline:")) {
+        std::wstring want = core::Trim(c.substr(9));
+        auto pipes = PipelineList();
+        for (size_t i = 0; i < pipes.size() && i < 20; i++) if (core::Lower(pipes[i].first) == core::Lower(want)) { DoCommand(IDM_PIPE_BASE + (int)i); return; }
+    } else if (core::StartsWith(lc, L"macro:")) {
+        std::wstring want = core::Trim(c.substr(6));
+        for (auto& m : MacroList()) if (core::Lower(m.first) == core::Lower(want)) { RunMacro(m.second, m.first); return; }
+    } else if (core::StartsWith(lc, L"search:")) {
+        std::wstring want = core::Trim(c.substr(7));
+        g_menuSaved = core::ParseNamedLines(g_set.savedSearches);
+        for (size_t i = 0; i < g_menuSaved.size(); i++) if (core::Lower(g_menuSaved[i].first) == core::Lower(want)) { RunSavedSearch(i); return; }
+    } else if (core::StartsWith(lc, L"slot:")) { int n = _wtoi(c.c_str() + 5); if (n >= 1 && n <= 9) { PasteSlot(n); return; } }
+    else if (core::StartsWith(lc, L"slot-put:")) { int n = _wtoi(c.c_str() + 9); if (n >= 1 && n <= 9) { PutInSlot(n); return; } }
+    SetStatus(std::wstring(T(L"Unknown command in key bindings:")) + L" " + c, 5000);
+}
+
+// ---- export of selected items: .txt (the texts), .csv or .json
+static void ExportSelected() {
+    auto ids = SelectedIds();
+    if (ids.empty()) for (int i : view) ids.push_back(g_store.items[i].id);
+    if (ids.empty()) { SetStatus(T(L"Nothing to export."), 3000); return; }
+    wchar_t file[MAX_PATH] = L"Feather Clipboard Manager export.csv";
+    OPENFILENAMEW o = {sizeof o};
+    o.hwndOwner = g_main;
+    o.lpstrFile = file;
+    o.nMaxFile = MAX_PATH;
+    o.lpstrDefExt = L"csv";
+    std::wstring filter = std::wstring(T(L"CSV (*.csv)")) + L'\0' + L"*.csv" + L'\0' + L"JSON (*.json)" + L'\0' + L"*.json" + L'\0' + T(L"Text (*.txt)") + L'\0' + L"*.txt" + L'\0';
+    o.lpstrFilter = filter.c_str();
+    o.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    if (!GetSaveFileNameW(&o)) return;
+    std::wstring why;
+    if (IsNetworkOrCloudPath(file, &why)) { MsgInfo(g_main, why + L"\n\n" + T(L"Choose a local folder."), MB_ICONWARNING); return; }
+    std::vector<core::ExportRow> rows;
+    std::vector<std::wstring> texts;
+    for (auto id : ids) {
+        Item* it = g_store.Find(id);
+        if (!it || ((it->flags & F_PROTECTED) && !ProtectedOpen())) continue;
+        core::ExportRow r;
+        r.time = FormatDateTime((time_t)it->created);
+        r.kind = it->kind == K_PICTURE ? L"picture" : (it->kind == K_FILES ? L"files" : (it->kind == K_SNIPPET ? L"snippet" : L"text"));
+        r.source = FriendlyName(it->source);
+        r.tags = it->group;
+        r.text = it->kind == K_PICTURE ? (it->flags & F_OCR ? g_store.ReadOcr(*it) : L"[picture " + std::to_wstring(it->w) + L"x" + std::to_wstring(it->h) + L"]") : (it->kind == K_FILES ? core::Join(g_store.ReadFiles(*it), L"\r\n") : g_store.ReadText(*it));
+        texts.push_back(r.text);
+        rows.push_back(r);
+    }
+    std::wstring ext = core::Lower(PathFindExtensionW(file)), out;
+    if (ext == L".json") out = core::ExportJson(rows);
+    else if (ext == L".txt") out = core::Join(texts, L"\r\n\r\n");
+    else out = core::ExportCsv(rows);
+    std::string u = "\xEF\xBB\xBF" + core::ToUtf8(out);
+    if (WriteFileAtomic(file, u.data(), u.size())) SetStatus(std::to_wstring(rows.size()) + L" " + T(L"items exported."), 5000);
+    else MsgInfo(g_main, T(L"The file could not be saved."), MB_ICONWARNING);
+}
+
+// ---- backup generations: "Back up now" and the schedule keep the newest N files in the backup folder
+static bool BackupToFolder(bool interactive) {
+    if (g_locked || !g_store.loaded) return false;
+    std::wstring dir = g_set.backupDir;
+    if (dir.empty()) { if (interactive) MsgInfo(g_main, T(L"Choose a backup folder first (Settings > Backup)."), MB_ICONINFORMATION); return false; }
+    std::wstring why;
+    if (IsNetworkOrCloudPath(dir, &why)) { if (interactive) MsgInfo(g_main, why + L"\n\n" + T(L"Backups stay on this PC: choose a local folder in Settings > Backup."), MB_ICONWARNING); LogEvent(L"A scheduled backup was refused: the folder is not local."); return false; }
+    if (!EnsureDir(dir)) { if (interactive) MsgInfo(g_main, T(L"The backup folder could not be created."), MB_ICONWARNING); return false; }
+    std::wstring pw;
+    if (interactive && !PasswordPrompt(g_main, T(L"Backup password (leave empty for no password)"), pw)) return false;
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    wchar_t name[96];
+    _snwprintf(name, 96, L"FeatherClipboardManager-backup-%04d%02d%02d-%02d%02d%02d.cmbackup", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    std::wstring err;
+    if (!BackupExport(JoinPath(dir, name), pw, err)) { if (interactive) MsgInfo(g_main, err, MB_ICONWARNING); LogEvent(L"A backup failed: " + err); return false; }
+    std::vector<std::wstring> names;
+    WIN32_FIND_DATAW fd;
+    HANDLE ff = FindFirstFileW(JoinPath(dir, L"*.cmbackup").c_str(), &fd);
+    if (ff != INVALID_HANDLE_VALUE) { do { names.push_back(fd.cFileName); } while (FindNextFileW(ff, &fd)); FindClose(ff); }
+    int removed = 0;
+    for (auto& old : core::GenerationsToDelete(names, (size_t)std::max(1, g_set.backupKeep))) if (DeleteFileW(JoinPath(dir, old).c_str())) removed++;
+    g_set.lastBackup = std::to_wstring((long long)time(nullptr));
+    g_set.Save();
+    LogEvent(L"A backup was made (" + std::to_wstring(removed) + L" older ones removed).");
+    if (interactive) SetStatus(std::wstring(T(L"Backup saved")) + L": " + name, 6000);
+    return true;
+}
+
+static void ScheduledBackupTick() {
+    if (!g_set.backupAuto || g_set.backupDir.empty() || g_locked || g_busy || g_macro) return;
+    if (IsWindowVisible(g_main)) return;                                       // never while you are using the window
+    long long last = g_set.lastBackup.empty() ? 0 : _wcstoi64(g_set.lastBackup.c_str(), nullptr, 10), now = (long long)time(nullptr);
+    long long every = g_set.backupAuto == 1 ? 86400 : 604800;
+    if (now - last >= every) BackupToFolder(false);
+}
+
 static void DoPut(int mode, core::Xf xf, const std::wstring& sep, bool paste) {
     auto ids = SelectedIds();
     if (ids.empty()) return;
+    if (paste) {
+        bool custom = false;
+        ApplyProfileFor(g_prevName.empty() ? L"" : g_prevName + L".exe", mode, custom);     // the program that receives the paste may have its own rules
+        if (g_recording) {
+            if (ids.size() == 1 && (mode == 0 || mode == 1)) { if (mode == 1) RecordStep(L"plain"); RecordStep(L"item:" + std::to_wstring(ids[0])); if (mode == 1) RecordStep(L"rich"); }
+            else SetStatus(T(L"Only a paste of one item can be recorded."), 4000);
+        }
+    }
     AfterPut(PutSelection(ids, mode, xf, sep), paste);
 }
 
@@ -970,7 +1355,8 @@ static void GlobalPasteNth(int n, bool plain) {
             HWND fg = GetForegroundWindow();
             if (!fg || IsShellWindow(fg)) return;
             g_prevWnd = fg;
-            if (ClipPutItem(g_main, it, plain) == PUT_OK) SetTimer(g_main, TM_PASTE, 150, nullptr);
+            { int pm = plain ? 1 : 0; bool pc = false; ApplyProfileFor(ProcessNameOf(fg), pm, pc); plain = pm == 1; }
+            if (ClipPutItem(g_main, it, plain) == PUT_OK) SetTimer(g_main, TM_PASTE, 150 + (UINT)g_pasteDelayMs, nullptr);
             return;
         }
     }
@@ -1178,6 +1564,8 @@ static void RegisterHotkeys() {
     reg(HK_OPEN, g_set.keyOpen);
     reg(HK_PLAIN, g_set.keyPlain);
     reg(HK_QUEUE, g_set.keyQueue);
+    if (g_set.slotKeysGlobal)
+        for (int n = 1; n <= 9; n++) RegHK(HK_SLOT + n - 1, MOD_CONTROL | MOD_ALT, VK_F1 + n - 1, (L"Ctrl+Alt+F" + std::to_wstring(n)).c_str());
     if (g_set.favKeysGlobal)
         for (int n = 1; n <= 9; n++) RegHK(HK_FAV + n - 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT, '0' + n, (L"Ctrl+Alt+Shift+" + std::to_wstring(n)).c_str());
     if (g_set.quickNumbers)
@@ -1472,6 +1860,21 @@ static HMENU BuildMoreMenu() {
     AppendMenuW(tools, MF_STRING, IDM_IMPSET, T(L"I&mport settings\u2026"));
     AppendMenuW(tools, MF_STRING, IDM_SHORTCUTS, T(L"Keyboard &shortcuts"));
     AppendMenuW(m, MF_POPUP, (UINT_PTR)tools, T(L"T&ools"));
+    {
+        HMENU mm = CreatePopupMenu();
+        auto ml = MacroList();
+        for (size_t i = 0; i < ml.size() && i < 40; i++) AppendMenuW(mm, MF_STRING, IDM_MACRO_BASE + (UINT)i, ml[i].first.c_str());
+        if (!ml.empty()) AppendMenuW(mm, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(mm, MF_STRING, g_recording ? IDM_MACRO_STOP : IDM_MACRO_REC, g_recording ? T(L"Stop recording") : T(L"Record a macro…"));
+        if (g_recording) {
+            AppendMenuW(mm, MF_STRING, IDM_MACRO_TAB, T(L"Add a Tab key"));
+            AppendMenuW(mm, MF_STRING, IDM_MACRO_ENTER, T(L"Add an Enter key"));
+            AppendMenuW(mm, MF_STRING, IDM_MACRO_WAIT, T(L"Add a short pause"));
+        }
+        AppendMenuW(mm, MF_STRING, IDM_MACROS_EDIT, T(L"Edit the macros…"));
+        AppendMenuW(m, MF_POPUP, (UINT_PTR)mm, T(L"&Macros"));
+    }
+    AppendMenuW(m, MF_STRING, IDM_BACKUPNOW, T(L"Back up &now (to the backup folder)"));
     AppendMenuW(m, MF_STRING, IDM_EXPORT, T(L"&Export backup…"));
     AppendMenuW(m, MF_STRING, IDM_IMPORT, T(L"&Import backup…"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -1508,7 +1911,8 @@ static void ShowContextMenu(POINT screen) {
                 {core::Xf::UniqueLines, L"Remove duplicate lines"}, {core::Xf::ReverseLines, L"Reverse the lines"}, {core::Xf::NumberLines, L"Number the lines"},
                 {core::Xf::JsonFormat, L"Format JSON"}, {core::Xf::JsonMin, L"Minify JSON"}, {core::Xf::XmlFormat, L"Format XML"}, {core::Xf::SqlFormat, L"Format SQL"},
                 {core::Xf::Base64Enc, L"Encode as Base64"}, {core::Xf::Base64Dec, L"Decode Base64"}, {core::Xf::UrlEncode, L"URL-encode"}, {core::Xf::UrlDecode, L"URL-decode"},
-                {core::Xf::SlashesFwd, L"Path with / slashes"}, {core::Xf::SlashesBack, L"Path with \\ slashes"}, {core::Xf::Sha256, L"SHA-256 hash of the text"}};
+                {core::Xf::SlashesFwd, L"Path with / slashes"}, {core::Xf::SlashesBack, L"Path with \\ slashes"}, {core::Xf::Sha256, L"SHA-256 hash of the text"},
+                {core::Xf::Sha512, L"SHA-512 hash of the text"}, {core::Xf::Sha1, L"SHA-1 hash of the text"}, {core::Xf::Md5, L"MD5 hash of the text"}, {core::Xf::Crc32, L"CRC-32 checksum of the text"}};
             for (auto& x : xs) AppendMenuW(xf, MF_STRING, IDM_XF_BASE + (UINT)x.first, T(x.second));
             AppendMenuW(m, MF_POPUP, (UINT_PTR)xf, T(L"Paste &as"));
             AppendMenuW(m, MF_STRING, IDM_FINDREPL, T(L"Paste with find and &replace\u2026"));
@@ -1579,7 +1983,17 @@ static void ShowContextMenu(POINT screen) {
             AppendMenuW(gm, MF_STRING | (all ? MF_CHECKED : 0), IDM_GROUP_BASE + (UINT)i, g_menuGroups[i].c_str());
         }
         AppendMenuW(m, MF_POPUP, (UINT_PTR)gm, T(L"&Tags"));
+        {
+            HMENU sm = CreatePopupMenu();
+            for (int n = 0; n < 9; n++) {
+                std::wstring label = std::wstring(T(L"Slot")) + L" " + std::to_wstring(n + 1) + L"\tShift+F" + std::to_wstring(n + 1);
+                AppendMenuW(sm, MF_STRING | (one && g_slots[n] == one->id ? MF_CHECKED : 0), IDM_SLOT_PUT + n, label.c_str());
+            }
+            AppendMenuW(m, MF_POPUP | (one ? 0 : MF_GRAYED), (UINT_PTR)sm, T(L"Put in a clipboard &slot"));
+        }
+        AppendMenuW(m, MF_STRING, IDM_EXPORTSEL, T(L"E&xport the selected items…"));
         AppendMenuW(m, MF_STRING, IDM_POPOUT, T(L"Open in a separate &window"));
+        if (one && one->kind == K_TEXT && g_richPreview && core::DetectLang(g_store.ReadText(*one)) == core::Lang::Markdown) AppendMenuW(m, MF_STRING | (g_showSource ? MF_CHECKED : 0), IDM_MDSOURCE, T(L"Show the Markdown &source"));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         if (curFilter == FL_SIMILAR) AppendMenuW(m, MF_STRING, IDM_DEDUP, T(L"Delete the &older copies (keep the newest of each)"));
         AppendMenuW(m, MF_STRING, IDM_DELETE, (std::wstring(T(L"&Delete")) + L"\tDel").c_str());
@@ -1721,6 +2135,10 @@ static void ShowCommandPalette() {
     for (size_t i = 0; i < g_menuSaved.size() && i < 50; i++) cmds.push_back({std::wstring(T(L"Search")) + L": " + g_menuSaved[i].first, IDM_SAVED_BASE + (int)i});
     g_menuGroups = g_store.Groups();
     for (size_t i = 0; i < g_menuGroups.size() && i < 90; i++) cmds.push_back({std::wstring(T(L"Show tag")) + L": " + g_menuGroups[i], IDM_FGROUP_BASE + (int)i});
+    for (int n = 1; n <= 9; n++) cmds.push_back({std::wstring(T(L"Paste slot")) + L" " + std::to_wstring(n), IDM_SLOT_PASTE + n - 1});
+    for (int n = 1; n <= 9; n++) cmds.push_back({std::wstring(T(L"Put the selected item in slot")) + L" " + std::to_wstring(n), IDM_SLOT_PUT + n - 1});
+    { auto ml = MacroList(); for (size_t i = 0; i < ml.size() && i < 40; i++) cmds.push_back({std::wstring(T(L"Run macro")) + L": " + ml[i].first, IDM_MACRO_BASE + (int)i}); }
+    add(L"Record a macro", IDM_MACRO_REC); add(L"Export the selected items", IDM_EXPORTSEL); add(L"Back up now", IDM_BACKUPNOW);
     add(L"Timeline", IDM_TIMELINE); add(L"Grid view", IDM_GRID); add(L"Compact view", IDM_COMPACT); add(L"Keep on top", IDM_TOPMOST);
     add(L"Pause or resume recording", IDM_PAUSE); add(L"Lock now", IDM_LOCKNOW); add(L"Settings", IDM_SETTINGS); add(L"Statistics", IDM_STATS);
     add(L"Security check", IDM_AUDIT); add(L"Performance", IDM_PERF); add(L"Regular-expression tester", IDM_REGEXTEST); add(L"Clipboard format inspector", IDM_FORMATS);
@@ -1810,6 +2228,9 @@ static void DoCommand(int id) {
         return;
     }
     if (id >= IDM_SAVED_BASE && id < IDM_SAVED_BASE + 50) { RunSavedSearch((size_t)(id - IDM_SAVED_BASE)); return; }
+    if (id >= IDM_MACRO_BASE && id < IDM_MACRO_BASE + 40) { auto ml = MacroList(); size_t i = (size_t)(id - IDM_MACRO_BASE); if (i < ml.size()) RunMacro(ml[i].second, ml[i].first); return; }
+    if (id >= IDM_SLOT_PUT && id < IDM_SLOT_PUT + 9) { PutInSlot(id - IDM_SLOT_PUT + 1); return; }
+    if (id >= IDM_SLOT_PASTE && id < IDM_SLOT_PASTE + 9) { PasteSlot(id - IDM_SLOT_PASTE + 1); return; }
     if (id >= IDM_PIPE_BASE && id < IDM_PIPE_BASE + 20) {
         auto pipes = PipelineList();
         size_t i = (size_t)(id - IDM_PIPE_BASE);
@@ -1893,6 +2314,22 @@ static void DoCommand(int id) {
     }
     case IDM_UNLOCK: TryUnlock(); break;
     case IDM_FAV: ToggleFavorite(); break;
+    case IDM_MDSOURCE: g_showSource = !g_showSource; UpdatePreview(); break;
+    case IDM_EXPORTSEL: ExportSelected(); break;
+    case IDM_BACKUPNOW: case IDM_BACKUPNOW_: BackupToFolder(true); break;
+    case IDM_MACRO_REC:
+        if (g_recording) { StopRecording(); break; }
+        g_recording = true;
+        g_recSteps.clear();
+        SetStatus(T(L"Recording a macro: paste the items in the order you want. More > Macros > Stop recording ends it."), 8000);
+        break;
+    case IDM_MACRO_STOP: StopRecording(); break;
+    case IDM_MACRO_TAB: RecordStep(L"key:Tab"); break;
+    case IDM_MACRO_ENTER: RecordStep(L"key:Enter"); break;
+    case IDM_MACRO_WAIT: RecordStep(L"wait:500"); break;
+    case IDM_MACROS_EDIT: EditMultiline(T(L"Macros"), T(L"One per line:  Name = step | step   (item:ID newest:N fav:N slot:N text:... key:Tab wait:300 plain rich)"), g_set.macros); break;
+    case IDM_PROFILES_EDIT: EditMultiline(T(L"Paste profiles"), T(L"One per line:  program.exe = plain | pipeline:Name | delay:200 | after:Enter"), g_set.profiles); break;
+    case IDM_BINDINGS_EDIT: EditMultiline(T(L"Key bindings"), T(L"One per line:  Ctrl+Shift+J = command"), g_set.bindings); break;
     case IDM_PALETTE: ShowCommandPalette(); break;
     case IDM_TIMELINE: ShowTimeline(); break;
     case IDM_POPOUT: if (Item* it = SelectedOne()) ShowPopout(g_main, *it); break;
@@ -2074,6 +2511,15 @@ static bool HandleKey(MSG* msg) {
     HWND f = GetFocus();
     bool inSearch = f == hSearch, inText = f == hPrevText;
     WPARAM k = msg->wParam;
+    {   // key bindings of the user override the built-in keys
+        static std::wstring cachedB;
+        static std::vector<core::Binding> bound;
+        if (g_set.bindings != cachedB) { bound = core::ParseBindings(g_set.bindings); cachedB = g_set.bindings; }
+        int mods = (ctrl ? core::HKM_CTRL : 0) | (alt ? core::HKM_ALT : 0) | (shift ? core::HKM_SHIFT : 0);
+        int packed = core::HotkeyPack(mods, (int)k);
+        for (auto& b : bound) if (b.packed == packed) { RunBinding(b.command); return true; }
+    }
+    if (k >= VK_F1 && k <= VK_F9 && !ctrl && !alt) { int n = (int)(k - VK_F1) + 1; if (shift) PutInSlot(n); else PasteSlot(n); return true; }
     if (ctrl && !alt && k >= '1' && k <= '9') {
         int n = (int)(k - '0');
         if ((int)view.size() >= n) {
@@ -2478,7 +2924,10 @@ static void CreateChildren() {
     ListView_InsertColumn(hList, 2, &c);
     ApplyRowHeight();
     hPrev = CreateWindowExW(0, L"CmPreview", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 10, 10, g_main, (HMENU)IDC_PREVIEW, g_inst, nullptr);
-    hPrevText = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_NOHIDESEL | WS_VSCROLL, 0, 0, 10, 10, g_main, (HMENU)IDC_PREVTEXT, g_inst, nullptr);
+    g_richPreview = LoadLibraryW(L"Msftedit.dll") != nullptr;           // a rich-text control: it can colour code and show Markdown formatted
+    hPrevText = CreateWindowExW(0, g_richPreview ? L"RICHEDIT50W" : L"EDIT", L"", WS_CHILD | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_NOHIDESEL | WS_VSCROLL, 0, 0, 10, 10, g_main, (HMENU)IDC_PREVTEXT, g_inst, nullptr);
+    if (!hPrevText && g_richPreview) { g_richPreview = false; hPrevText = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_NOHIDESEL | WS_VSCROLL, 0, 0, 10, 10, g_main, (HMENU)IDC_PREVTEXT, g_inst, nullptr); }
+    if (g_richPreview) SendMessageW(hPrevText, EM_SETBKGNDCOLOR, 0, g_th.panel);
     hStatus = CreateWindowExW(0, L"CmStatus", L"", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, g_main, (HMENU)IDC_STATUS, g_inst, nullptr);
     hLock = CreateWindowExW(0, L"CmLock", L"", WS_CHILD | WS_CLIPCHILDREN, 0, 0, 10, 10, g_main, (HMENU)IDC_LOCK, g_inst, nullptr);
     hUnlockBtn = CreateWindowExW(0, L"BUTTON", T(L"Unlock"), WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_TABSTOP, 0, 0, 10, 10, hLock, (HMENU)IDC_UNLOCK, g_inst, nullptr);
@@ -2613,8 +3062,11 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER:
         switch (w) {
         case TM_CAPTURE: KillTimer(h, TM_CAPTURE); OnCapture(); break;
-        case TM_PASTE: KillTimer(h, TM_PASTE); ReleaseModifiersAndSend(); break;
+        case TM_PASTE: KillTimer(h, TM_PASTE); ReleaseModifiersAndSend(); g_pasteDelayMs = 0; if (g_afterVk) SetTimer(h, TM_AFTERKEY, 150, nullptr); break;
+        case TM_AFTERKEY: { KillTimer(h, TM_AFTERKEY); int vk = g_afterVk; g_afterVk = 0; if (vk) SendKeyTap(vk); break; }
+        case TM_MACRO: MacroTick(); break;
         case TM_CLEAN:
+            ScheduledBackupTick();
             if (g_store.Cleanup() && IsWindowVisible(h)) Rebuild(true);
             break;
         case TM_SEARCH: KillTimer(h, TM_SEARCH); curQuery = TextAt(hSearch); Rebuild(false); break;
@@ -2641,6 +3093,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         } else if (w == HK_PLAIN) GlobalPasteNth(1, true);
         else if (w == HK_QUEUE) GlobalPasteQueue();
         else if (w >= HK_FAV && w < HK_FAV + 9) GlobalPasteFav((int)(w - HK_FAV + 1));
+        else if (w >= HK_SLOT && w < HK_SLOT + 9) GlobalPasteSlot((int)(w - HK_SLOT + 1));
         else if (w >= HK_QUICK && w < HK_QUICK + 9) GlobalPasteNth((int)(w - HK_QUICK + 1), false);
         return 0;
     case WM_COMMAND: {
@@ -2678,6 +3131,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 di->item.pszText = (LPWSTR)buf.c_str();
                 return 0;
             }
+            case LVN_BEGINDRAG: { auto ids = SelectedIds(); if (!ids.empty() && !g_locked) DragSelection(ids); return 0; }
             case LVN_ITEMCHANGED: {
                 auto* nl = (NMLISTVIEW*)l;
                 if (nl->uChanged & LVIF_STATE) { UpdatePreview(); UpdateStatus(); }
@@ -2784,6 +3238,7 @@ int RunApp(HINSTANCE inst, const std::wstring& cmdline) {
     OleInitialize(nullptr);
     g_set.Load();
     SetLanguage(g_set.language);
+    LoadSlots();
     curFilter = std::clamp(g_set.filter, 0, FL_COUNT - 1);
     if (curFilter == FL_GROUP) curFilter = 0;
     bool startLocked = g_set.lockEnabled;                   // with the lock on, the history stays unloaded until Windows confirms it is you

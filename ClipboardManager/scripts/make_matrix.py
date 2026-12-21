@@ -206,7 +206,7 @@ S = {
 'A11Y-009': (N, 'Not implemented.'),
 'MAINT-001': (UU, 'Per-user, no administrator, no service, statically linked (no runtime to install).'),
 'MAINT-002': (T, 'Run under Wine: asks (or /DELETEDATA) about history; keeps it by default.'),
-'MAINT-003': (UU, 'About dialog and file properties show 3.1.0.'),
+'MAINT-003': (UU, 'About dialog and file properties show 3.2.0.'),
 'MAINT-004': (T, 'Single self-contained installer (about 0.7 MB).'),
 'MAINT-005': (X, 'EXCLUDED by your decision (not portable).'),
 'MAINT-006': (T, 'W: content-free local log.'),
@@ -265,6 +265,19 @@ S.update({
 'AUTO-005': (UU, 'Rule engine: "search => tag:X, favorite, pin, expire:N, skip" applied to every new copy using the same search language. No user scripts.'),
 'ADV-006': (UU, 'More > Timeline: items per day with bars; pick a day to filter. DayHistogram is unit-tested.'),
 'ADV-002': (UU, 'Tags and saved searches act as named collections; snippets are a reusable library.'),
+})
+# ---- 3.2.0 changes (compiled only; portable parts - hashes, highlighting, Markdown, macro/profile/binding parsing, export, generations - are unit-tested)
+S.update({
+'PASTE-015': (UU, 'Macros (Settings > Automation, More > Macros): paste items, text, Tab/Enter, pauses in order; can be recorded. ParseMacro is unit-tested; playback was not run.'),
+'ADV-001': (UU, 'Nine clipboard slots: Shift+F1..F9 puts the selected item in a slot, F1..F9 pastes it; optionally Ctrl+Alt+F1..F9 from any program.'),
+'ADV-010': (UU, 'Paste profiles per target program (plain text, pipeline, delay, key after paste). ProfileFor is unit-tested.'),
+'ADV-003': (UU, 'Drag items out of the list into other programs (OLE drop source: text, files, pictures). Not run.'),
+'KEY-010': (UU, 'Your own keys for window commands (Settings > Automation). ParseBindings is unit-tested.'),
+'REL-008': (UU, 'Right-click > Export the selected items to CSV, JSON or text. ExportCsv/ExportJson are unit-tested.'),
+'REL-012': (UU, 'Back up now / automatic daily or weekly backups into a folder, keeping the last N generations. GenerationsToDelete is unit-tested; scheduling was not run.'),
+'DEV-002': (UU, 'Syntax colours for code, JSON, XML and SQL in the preview (RichEdit). Highlight is unit-tested; rendering was not seen.'),
+'DEV-006': (UU, 'Markdown preview: headings, bold, italics, code, lists, links; "show source" toggle. RenderMarkdown is unit-tested; rendering was not seen.'),
+'DEV-012': (UU, 'Paste as MD5, SHA-1, SHA-256, SHA-512 and CRC-32. Hashes are unit-tested against known values.'),
 })
 missing = [r['id'] for r in rows if r['id'] not in S]
 extra = [k for k in S if k not in {r['id'] for r in rows}]

@@ -17,9 +17,9 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | Priority | rows | DONE-T | DONE-U | PARTIAL | NOT DONE | EXCLUDED |
 |---|---|---|---|---|---|---|
 | P0 | 69 | 22 | 37 | 10 | 0 | 0 |
-| P1 | 89 | 26 | 48 | 10 | 3 | 2 |
-| P2 | 58 | 7 | 25 | 6 | 20 | 0 |
-| **all** | **216** | **55** | **110** | **26** | **23** | **2** |
+| P1 | 89 | 26 | 51 | 9 | 1 | 2 |
+| P2 | 58 | 7 | 32 | 4 | 15 | 0 |
+| **all** | **216** | **55** | **120** | **23** | **16** | **2** |
 
 
 ## 1. Clipboard Capture and History Management
@@ -83,7 +83,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | PASTE-012 | P1 | Text snippets | DONE-U | Snippets: new, edit, save text as snippet; kept in the Snippets filter, never auto-deleted. Shown in a screenshot (V). |
 | PASTE-013 | P1 | Paste without line breaks | DONE-T | U: Remove line breaks. |
 | PASTE-014 | P2 | Paste templates | DONE-U | Core ExpandTemplate is unit-tested ({date} {time} {datetime} {iso} {year} {weekday} {month}); the menu path was not driven. |
-| PASTE-015 | P2 | Clipboard macros | PARTIAL | Pipelines are the macro mechanism. Recorded keystroke/paste-sequence macros are not implemented. |
+| PASTE-015 | P2 | Clipboard macros | DONE-U | Macros (Settings > Automation, More > Macros): paste items, text, Tab/Enter, pauses in order; can be recorded. ParseMacro is unit-tested; playback was not run. |
 | PASTE-016 | P2 | Multi-item separator rules | DONE-U | Paste joined with: new line, comma, space, tab, nothing, semicolon. |
 | PASTE-017 | P2 | Text transformation pipelines | DONE-U | Settings > Text tools: "Name = step / step / find:a=>b". Core RunPipeline is unit-tested (U). |
 
@@ -124,7 +124,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | KEY-007 | P1 | Shortcut conflict detection | DONE-U | A shortcut that cannot be registered is reported at start and after Settings changes; two of our own actions cannot share a shortcut; reserved/unsafe shortcuts are refused (U). |
 | KEY-008 | P1 | Keyboard shortcut reference | DONE-U | More > Tools > Keyboard shortcuts. |
 | KEY-009 | P2 | Context-sensitive shortcuts | NOT DONE | Not implemented. |
-| KEY-010 | P2 | Custom command bindings | NOT DONE | Not implemented. |
+| KEY-010 | P2 | Custom command bindings | DONE-U | Your own keys for window commands (Settings > Automation). ParseBindings is unit-tested. |
 
 ## 6. Image and Screenshot Management
 
@@ -196,11 +196,11 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | REL-005 | P0 | Clipboard retry mechanism | DONE-U | Up to 25 attempts, 12 ms apart. There is no watchdog for a source that blocks inside delayed rendering. |
 | REL-006 | P1 | Local backup | DONE-T | W: single .cmbackup file, optional password (AES-256-CBC, PBKDF2-SHA256 200,000 rounds, HMAC-SHA256). |
 | REL-007 | P1 | Local restore | DONE-T | W: restore, wrong password refused, damaged file refused. |
-| REL-008 | P1 | Export history | PARTIAL | Whole-history export only (the backup); no export of selected items to text/CSV. |
+| REL-008 | P1 | Export history | DONE-U | Right-click > Export the selected items to CSV, JSON or text. ExportCsv/ExportJson are unit-tested. |
 | REL-009 | P1 | Import history | DONE-T | W: import skips what you already have; path names are validated. |
 | REL-010 | P1 | Database integrity checks | DONE-T | W: More > Tools > Check the history integrity. |
 | REL-011 | P1 | Corruption recovery | PARTIAL | Records without a file are removed on request; a damaged index only loses the bad lines. |
-| REL-012 | P2 | Versioned local backups | NOT DONE | Single backup file per export; no generations. |
+| REL-012 | P2 | Versioned local backups | DONE-U | Back up now / automatic daily or weekly backups into a folder, keeping the last N generations. GenerationsToDelete is unit-tested; scheduling was not run. |
 | REL-013 | P2 | Diagnostic log viewer | DONE-U | More > Tools > Diagnostic log (content-free, bounded 256 KB). |
 | REL-014 | P2 | Safe migration rollback | DONE-U | The index has a version number; an older index is copied, rewritten, re-read and put back if the check fails; a newer one is opened read-only. Self-test written (needs Windows). |
 
@@ -229,17 +229,17 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | ID | Pri | Feature | Status | Notes / evidence |
 |---|---|---|---|---|
 | DEV-001 | P1 | Code-friendly previews | DONE-U | Fixed-width font for code, JSON, XML, SQL and paths (detected by LooksLikeCode, unit-tested); Settings > Appearance. |
-| DEV-002 | P1 | Syntax highlighting | NOT DONE | No syntax highlighting. |
+| DEV-002 | P1 | Syntax highlighting | DONE-U | Syntax colours for code, JSON, XML and SQL in the preview (RichEdit). Highlight is unit-tested; rendering was not seen. |
 | DEV-003 | P1 | JSON formatting | DONE-T | U: format and validate (invalid JSON is left unchanged). |
 | DEV-004 | P1 | XML formatting | DONE-T | U: format; ill-formed XML left unchanged; entities never resolved. |
 | DEV-005 | P1 | URL recognition | DONE-T | U: links recognised and shown as LINK; opened only when you choose Open the link. |
-| DEV-006 | P1 | Markdown preview | NOT DONE | No Markdown preview. |
+| DEV-006 | P1 | Markdown preview | DONE-U | Markdown preview: headings, bold, italics, code, lists, links; "show source" toggle. RenderMarkdown is unit-tested; rendering was not seen. |
 | DEV-007 | P1 | Line numbering | DONE-T | U: Number the lines (on paste). |
 | DEV-008 | P2 | JSON minification | DONE-T | U. |
 | DEV-009 | P2 | Text diff viewer | DONE-U | Core LineDiff unit-tested; select two items > Compare (line by line only). |
 | DEV-010 | P2 | Regex tester | DONE-U | More > Tools > Regular-expression tester: live matches in your text. The matching engine (RegexMatches) is unit-tested. |
 | DEV-011 | P2 | Encoding utilities | DONE-T | U: Base64 and URL encoding of UTF-8. |
-| DEV-012 | P2 | Hash generation | PARTIAL | SHA-256 only (U). |
+| DEV-012 | P2 | Hash generation | DONE-U | Paste as MD5, SHA-1, SHA-256, SHA-512 and CRC-32. Hashes are unit-tested against known values. |
 | DEV-013 | P2 | SQL formatting | DONE-T | U: basic keyword line-breaking formatter. |
 | DEV-014 | P2 | Path conversion | DONE-T | U. |
 | DEV-015 | P2 | Unicode inspector | DONE-U | Core InspectUnicode unit-tested; context menu command not driven. |
@@ -294,7 +294,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 |---|---|---|---|---|
 | MAINT-001 | P0 | Clean installation | DONE-U | Per-user, no administrator, no service, statically linked (no runtime to install). |
 | MAINT-002 | P0 | Clean uninstallation | DONE-T | Run under Wine: asks (or /DELETEDATA) about history; keeps it by default. |
-| MAINT-003 | P0 | Application version display | DONE-U | About dialog and file properties show 3.1.0. |
+| MAINT-003 | P0 | Application version display | DONE-U | About dialog and file properties show 3.2.0. |
 | MAINT-004 | P1 | Offline installer | DONE-T | Single self-contained installer (about 0.7 MB). |
 | MAINT-005 | P1 | Portable executable distribution | EXCLUDED | EXCLUDED by your decision (not portable). |
 | MAINT-006 | P1 | Local diagnostic logging | DONE-T | W: content-free local log. |
@@ -307,13 +307,13 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 
 | ID | Pri | Feature | Status | Notes / evidence |
 |---|---|---|---|---|
-| ADV-001 | P2 | Multiple clipboard slots | NOT DONE | Not implemented. |
+| ADV-001 | P2 | Multiple clipboard slots | DONE-U | Nine clipboard slots: Shift+F1..F9 puts the selected item in a slot, F1..F9 pastes it; optionally Ctrl+Alt+F1..F9 from any program. |
 | ADV-002 | P2 | Clipboard collections | DONE-U | Tags and saved searches act as named collections; snippets are a reusable library. |
-| ADV-003 | P2 | Drag-and-drop paste | NOT DONE | Not implemented. |
+| ADV-003 | P2 | Drag-and-drop paste | DONE-U | Drag items out of the list into other programs (OLE drop source: text, files, pictures). Not run. |
 | ADV-004 | P2 | Table-aware clipboard handling | PARTIAL | Tables from Excel/Word paste as tables because HTML/RTF are kept; no structural handling. |
 | ADV-005 | P2 | CSV/TSV preview | DONE-U | Core FormatTable unit-tested; "Show as a table" command not driven. |
 | ADV-006 | P2 | Clipboard timeline | DONE-U | More > Timeline: items per day with bars; pick a day to filter. DayHistogram is unit-tested. |
 | ADV-007 | P2 | Temporary clipboard sessions | NOT DONE | Not implemented. |
 | ADV-008 | P2 | Local plugin architecture | NOT DONE | Not implemented (deliberately). |
 | ADV-009 | P2 | Clipboard event debugger | PARTIAL | The format inspector shows the current clipboard state; no event log. |
-| ADV-010 | P2 | Per-application paste profiles | NOT DONE | Not implemented. |
+| ADV-010 | P2 | Per-application paste profiles | DONE-U | Paste profiles per target program (plain text, pipeline, delay, key after paste). ProfileFor is unit-tested. |

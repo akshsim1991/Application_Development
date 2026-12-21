@@ -2,11 +2,13 @@
 #include "app.h"
 #include <cwctype>
 #include <memory>
+#include <psapi.h>
 
 HINSTANCE g_inst;
 HWND g_main;
 Theme g_th;
 HFONT g_font, g_fontBold, g_fontSmall, g_fontIcon;
+static HFONT g_fontMono;
 static int g_dpi = 96;
 static int S(int v) { return MulDiv(v, g_dpi, 96); }
 
@@ -32,6 +34,7 @@ enum {
     IDM_RECENT_BASE = 1600,
     IDM_PIPE_BASE = 1700,
     IDM_FINDREPL = 1750, IDM_TEMPLATE, IDM_QUEUE_ADD, IDM_QUEUE_CLEAR, IDM_DIFF, IDM_UNICODE, IDM_TABLE, IDM_FORMATS, IDM_SHORTCUTS, IDM_TOPMOST, IDM_INTEGRITY, IDM_LOG, IDM_FAV, IDM_CLEARALL,
+    IDM_REGEXTEST = 2000, IDM_PERF, IDM_EXPSET = CMD_EXPSET, IDM_IMPSET = CMD_IMPSET,
 };
 enum Filter { FL_ALL = 0, FL_TEXT, FL_PICS, FL_FILES, FL_PINNED, FL_TODAY, FL_SNIPPETS, FL_TRASH, FL_LINKS, FL_EMAILS, FL_PHONES, FL_COLOURS, FL_PATHS, FL_JSON, FL_GROUP, FL_COUNT };
 enum { TM_CAPTURE = 1, TM_PASTE, TM_CLEAN, TM_SEARCH, TM_STATUS, TM_HOTKEYS, TM_UPDATE };
@@ -54,6 +57,9 @@ static uint64_t g_prevBmpId;
 static bool g_actualSize;
 static std::vector<std::wstring> g_menuGroups;
 static std::vector<uint64_t> g_recentIds;
+// measurements shown in More > Tools > Performance (no clipboard content, only times)
+struct Perf { double captureMs = 0, captureMax = 0, searchMs = 0, searchMax = 0, rebuildMs = 0, popupMs = 0; int captures = 0, searches = 0; DWORD started = GetTickCount(); } g_perf;
+static double NowMs() { LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return (double)c.QuadPart * 1000.0 / (double)f.QuadPart; }
 static std::vector<std::wstring> g_hlNeedles;               // words of the current search, highlighted in the list
 static std::vector<uint64_t> g_queue;                       // paste queue, oldest first
 static std::function<std::wstring(const std::wstring&)> g_customXf;   // used by paste mode 5 (find/replace, pipelines, templates)
@@ -72,6 +78,9 @@ static void UpdateStatus();
 static void Layout();
 static void SetStatus(const std::wstring& s, int ms = 4000);
 static void SetButtonGlyphs();
+static void ShowPerformance();
+static void ExportSettingsFile();
+static void ImportSettingsFile();
 
 // ---------------------------------------------------------------- theme
 bool SystemUsesDark() {
@@ -172,6 +181,14 @@ static void MakeFonts() {
     wcscpy_s(lf.lfFaceName, iconFace ? iconFace : L"Segoe UI");
     lf.lfHeight = -S(16);
     g_fontIcon = CreateFontIndirectW(&lf);
+    if (g_fontMono) DeleteObject(g_fontMono);
+    LOGFONTW mf = {};
+    mf.lfCharSet = DEFAULT_CHARSET;
+    mf.lfQuality = CLEARTYPE_QUALITY;
+    mf.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
+    wcscpy_s(mf.lfFaceName, HasFont(L"Cascadia Mono") ? L"Cascadia Mono" : L"Consolas");
+    mf.lfHeight = -S(13) * pct / 100;
+    g_fontMono = CreateFontIndirectW(&mf);
 }
 
 // ---------------------------------------------------------------- owner drawn buttons (shared with the dialogs)
@@ -324,12 +341,18 @@ static void Rebuild(bool keepSelection) {
     g_hlNeedles = q.words;
     g_hlNeedles.insert(g_hlNeedles.end(), q.phrases.begin(), q.phrases.end());
     view.clear();
+    double t0 = NowMs();
     for (size_t i = g_store.items.size(); i-- > 0;) {
         const Item& it = g_store.items[i];
         if (!PassesFilter(it)) continue;
         if (!q.empty() && !g_store.Matches(it, q)) continue;
         view.push_back((int)i);
     }
+    if (g_set.pinnedFirst)                                    // pinned items stay on top, each group newest first
+        std::stable_partition(view.begin(), view.end(), [](int i) { const Item& p = g_store.items[i]; return p.pinned && p.kind != K_SNIPPET; });
+    double ms = NowMs() - t0;
+    if (!q.empty()) { g_perf.searches++; g_perf.searchMs = ms; g_perf.searchMax = std::max(g_perf.searchMax, ms); }
+    g_perf.rebuildMs = ms;
     SendMessageW(hList, WM_SETREDRAW, FALSE, 0);
     ListView_SetItemCountEx(hList, (int)view.size(), LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL);
     ListView_SetItemState(hList, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
@@ -401,7 +424,7 @@ static void UpdatePreview() {
         if (it->deleted) when = std::wstring(T(L"Recently deleted")) + L"  •  " + when;
         PreviewHeader2 = when;
         if (it->kind == K_PICTURE) {
-            PreviewHeader1 = std::wstring(T(L"Picture")) + L"  •  " + std::to_wstring(it->w) + L" × " + std::to_wstring(it->h) + L" " + T(L"pixels") + L"  •  " + FormatBytes(it->bytes);
+            PreviewHeader1 = std::wstring(T(L"Picture")) + L"  •  " + std::to_wstring(it->w) + L" × " + std::to_wstring(it->h) + L" " + T(L"pixels") + L"  •  PNG  •  " + FormatBytes(it->bytes);
             LoadPreviewBitmap(it);
             if (!it->head.empty()) { showText = false; }
         } else if (it->kind == K_FILES) {
@@ -416,6 +439,8 @@ static void UpdatePreview() {
             if (core::Trim(t).empty()) PreviewHeader1 += L"  •  " + std::wstring(T(L"(spaces or empty lines only)"));
             if (t.size() > 200000) { t.resize(200000); PreviewHeader2 += L"  •  " + std::wstring(T(L"the start is shown")); }
             if (g_set.maskPreviews) t = core::MaskSensitive(t);
+            bool mono = g_set.monoPreview == 1 || (g_set.monoPreview == 0 && (it->st == core::ST_JSON || it->st == core::ST_PATH || core::LooksLikeCode(t)));
+            SendMessageW(hPrevText, WM_SETFONT, (WPARAM)(mono ? g_fontMono : g_font), TRUE);
             body = CRLF(t);
             showText = true;
         }
@@ -707,6 +732,7 @@ static void PositionNearCaret(HWND target) {
 }
 
 static void ShowMain(bool fromHotkey) {
+    double popT0 = NowMs();
     HWND fg = GetForegroundWindow();
     if (fg && fg != g_main && !IsShellWindow(fg)) {
         g_prevWnd = fg;
@@ -728,6 +754,7 @@ static void ShowMain(bool fromHotkey) {
         ListView_SetItemState(hList, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     }
     UpdateStatus();
+    g_perf.popupMs = NowMs() - popT0;
     if (g_pendingUpdate) {
         UpdateInfo* p = g_pendingUpdate;
         g_pendingUpdate = nullptr;
@@ -855,6 +882,8 @@ static std::vector<std::pair<std::wstring, std::wstring>> PipelineList() {
 
 // ---------------------------------------------------------------- clipboard capture
 static void OnCapture() {
+    double capT0 = NowMs();
+    struct CapTimer { double t0; ~CapTimer() { double ms = NowMs() - t0; g_perf.captures++; g_perf.captureMs = ms; g_perf.captureMax = std::max(g_perf.captureMax, ms); } } capTimer{capT0};
     if (g_paused) return;
     if (GetClipboardSequenceNumber() == g_ignoreSeq) return;
     HWND ownerWnd = GetClipboardOwner();
@@ -1116,6 +1145,13 @@ static void ExportBackup() {
     o.lpstrFilter = filter.c_str();
     o.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
     if (!GetSaveFileNameW(&o)) return;
+    {
+        std::wstring why;
+        if (IsNetworkOrCloudPath(file, &why)) {
+            MsgInfo(g_main, why + L"\n\n" + T(L"Backups stay on this PC: choose a local folder. (If you sync a local folder with other software, that is outside this program's control.)"), MB_ICONWARNING);
+            return;
+        }
+    }
     std::wstring err;
     SetCursor(LoadCursor(nullptr, IDC_WAIT));
     if (BackupExport(file, pw, err)) SetStatus(T(L"Backup saved."), 5000);
@@ -1201,6 +1237,10 @@ static HMENU BuildMoreMenu() {
     AppendMenuW(tools, MF_STRING, IDM_FORMATS, T(L"Clipboard &format inspector"));
     AppendMenuW(tools, MF_STRING, IDM_INTEGRITY, T(L"Check the history &integrity"));
     AppendMenuW(tools, MF_STRING, IDM_LOG, T(L"Diagnostic &log"));
+    AppendMenuW(tools, MF_STRING, IDM_REGEXTEST, T(L"Regular-expression &tester"));
+    AppendMenuW(tools, MF_STRING, IDM_PERF, T(L"&Performance"));
+    AppendMenuW(tools, MF_STRING, IDM_EXPSET, T(L"E&xport settings\u2026"));
+    AppendMenuW(tools, MF_STRING, IDM_IMPSET, T(L"I&mport settings\u2026"));
     AppendMenuW(tools, MF_STRING, IDM_SHORTCUTS, T(L"Keyboard &shortcuts"));
     AppendMenuW(m, MF_POPUP, (UINT_PTR)tools, T(L"T&ools"));
     AppendMenuW(m, MF_STRING, IDM_EXPORT, T(L"&Export backup…"));
@@ -1345,6 +1385,77 @@ static void TrayMenu() {
     DestroyMenu(m);
 }
 
+static void ShowPerformance() {
+    PROCESS_MEMORY_COUNTERS_EX pmc = {sizeof pmc};
+    GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof pmc);
+    DWORD handles = 0;
+    GetProcessHandleCount(GetCurrentProcess(), &handles);
+    FILETIME c, e, k, us;
+    GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &us);
+    auto ft = [](FILETIME f) { return (double)(((uint64_t)f.dwHighDateTime << 32) | f.dwLowDateTime) / 10000.0; };   // ms
+    double cpuMs = ft(k) + ft(us), wallMs = (double)(GetTickCount() - g_perf.started);
+    uint64_t journal = FileSizeW(JoinPath(g_store.dir, L"index.txt"));
+    auto line = [](const wchar_t* label, const std::wstring& value) { std::wstring l = std::wstring(label); l.resize(std::max<size_t>(l.size(), 34), L' '); return l + value + L"\r\n"; };
+    wchar_t b[96];
+    std::wstring t = std::wstring(T(L"Measured on this PC while the program runs. Nothing here contains what you copied.")) + L"\r\n\r\n";
+    _snwprintf(b, 96, L"%.1f ms (slowest %.1f ms, %d copies)", g_perf.captureMs, g_perf.captureMax, g_perf.captures);
+    t += line(T(L"Recording a copy, last"), b);
+    _snwprintf(b, 96, L"%.1f ms (slowest %.1f ms, %d searches)", g_perf.searchMs, g_perf.searchMax, g_perf.searches);
+    t += line(T(L"Search, last"), b);
+    _snwprintf(b, 96, L"%.1f ms", g_perf.rebuildMs);
+    t += line(T(L"Filling the list, last"), b);
+    _snwprintf(b, 96, L"%.1f ms", g_perf.popupMs);
+    t += line(T(L"Opening the window, last"), b);
+    _snwprintf(b, 96, L"%.2f %%  (%.0f s of CPU in %.0f s)", wallMs > 0 ? cpuMs * 100.0 / wallMs : 0.0, cpuMs / 1000.0, wallMs / 1000.0);
+    t += line(T(L"Average CPU since start"), b);
+    t += line(T(L"Private memory"), FormatBytes(pmc.PrivateUsage));
+    t += line(T(L"Working set"), FormatBytes(pmc.WorkingSetSize));
+    t += line(T(L"Open handles"), std::to_wstring(handles));
+    t += line(T(L"Items in the history"), Num((long long)g_store.items.size()));
+    t += line(T(L"Index file"), FormatBytes(journal));
+    uint64_t freeB = FreeDiskBytes(g_store.dir);
+    t += line(T(L"Free disk space"), freeB == ~0ULL ? std::wstring(L"?") : FormatBytes(freeB));
+    TextBoxDialog(g_main, T(L"Performance"), t);
+}
+
+static void ExportSettingsFile() {
+    wchar_t file[MAX_PATH] = L"Feather Clipboard Manager settings.cmsettings";
+    OPENFILENAMEW o = {sizeof o};
+    o.hwndOwner = g_main;
+    o.lpstrFile = file;
+    o.nMaxFile = MAX_PATH;
+    o.lpstrDefExt = L"cmsettings";
+    std::wstring filter = std::wstring(T(L"Settings")) + L" (*.cmsettings)" + L'\0' + L"*.cmsettings" + L'\0';
+    o.lpstrFilter = filter.c_str();
+    o.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    if (!GetSaveFileNameW(&o)) return;
+    std::wstring why;
+    if (IsNetworkOrCloudPath(file, &why)) { MsgInfo(g_main, why + L"\n\n" + T(L"Choose a local folder."), MB_ICONWARNING); return; }
+    std::string u = "\xEF\xBB\xBF" + core::ToUtf8(g_set.ToText());
+    if (WriteFileAtomic(file, u.data(), u.size())) SetStatus(T(L"Settings saved to the file."), 4000);
+    else MsgInfo(g_main, T(L"The file could not be saved."), MB_ICONWARNING);
+}
+
+static void ImportSettingsFile() {
+    wchar_t file[MAX_PATH] = L"";
+    OPENFILENAMEW o = {sizeof o};
+    o.hwndOwner = g_main;
+    o.lpstrFile = file;
+    o.nMaxFile = MAX_PATH;
+    std::wstring filter = std::wstring(T(L"Settings")) + L" (*.cmsettings)" + L'\0' + L"*.cmsettings" + L'\0';
+    o.lpstrFilter = filter.c_str();
+    o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    if (!GetOpenFileNameW(&o)) return;
+    std::string raw;
+    if (!ReadFileBytes(file, raw) || raw.size() > 2 * 1024 * 1024) { MsgInfo(g_main, T(L"The file could not be read."), MB_ICONWARNING); return; }
+    Settings n = g_set;
+    int count = n.FromText(core::FromUtf8(raw));
+    if (!count) { MsgInfo(g_main, T(L"This is not a settings file from Feather Clipboard Manager."), MB_ICONWARNING); return; }
+    g_set = n;
+    SettingsChanged();
+    MsgInfo(g_main, std::to_wstring(count) + L" " + T(L"settings were applied."));
+}
+
 static void DoCommand(int id) {
     if (id >= IDM_RECENT_BASE && id < IDM_RECENT_BASE + 9) {
         size_t idx = (size_t)(id - IDM_RECENT_BASE);
@@ -1428,6 +1539,10 @@ static void DoCommand(int id) {
         }
         break;
     case IDM_FORMATS: ShowClipboardFormats(g_main); break;
+    case IDM_REGEXTEST: { Item* it = SelectedOne(); ShowRegexTester(g_main, it && (it->kind == K_TEXT || it->kind == K_SNIPPET) ? g_store.ReadText(*it) : L""); break; }
+    case IDM_PERF: ShowPerformance(); break;
+    case IDM_EXPSET: ExportSettingsFile(); break;
+    case IDM_IMPSET: ImportSettingsFile(); break;
     case IDM_SHORTCUTS: ShowShortcuts(g_main); break;
     case IDM_LOG: TextBoxDialog(g_main, T(L"Diagnostic log"), ReadLog()); break;
     case IDM_TOPMOST:

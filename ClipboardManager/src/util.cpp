@@ -230,35 +230,47 @@ void SetBlobReg(const wchar_t* name, const void* data, DWORD size) {
 // ---- settings
 Settings g_set;
 
+namespace {
+// One table describes every setting: its registry name, type, limits and whether Export settings includes it.
+struct Field { const wchar_t* name; int type; void* p; int lo, hi; bool exp; };   // type 0 int, 1 bool, 2 text
+std::vector<Field> Fields(Settings& s) {
+    return {
+        {L"Theme", 0, &s.theme, 0, 2, true}, {L"MinFreeMB", 0, &s.minFreeMB, 0, 1000000, true},
+        {L"KeyOpen", 0, &s.keyOpen, 0, 0x7FFFFFFF, true}, {L"KeyPlain", 0, &s.keyPlain, 0, 0x7FFFFFFF, true}, {L"KeyQueue", 0, &s.keyQueue, 0, 0x7FFFFFFF, true},
+        {L"QuickNumbers", 1, &s.quickNumbers, 0, 1, true}, {L"PasteOnEnter", 1, &s.pasteOnEnter, 0, 1, true},
+        {L"RecordImages", 1, &s.recordImages, 0, 1, true}, {L"RecordFiles", 1, &s.recordFiles, 0, 1, true}, {L"RecordRich", 1, &s.recordRich, 0, 1, true}, {L"Ocr", 1, &s.ocr, 0, 1, true},
+        {L"StartInTray", 1, &s.startInTray, 0, 1, true}, {L"CloseToTray", 1, &s.closeToTray, 0, 1, true},
+        {L"DeleteAfterDays", 0, &s.deleteAfterDays, 0, 36500, true}, {L"MaxItems", 0, &s.maxItems, 0, 10000000, true}, {L"MaxMB", 0, &s.maxMB, 0, 10000000, true},
+        {L"Sensitive", 0, &s.sensitive, 0, 2, true}, {L"ExpireSeconds", 0, &s.expireSeconds, 5, 86400, true}, {L"IgnoreList", 2, &s.ignoreList, 0, 0, true},
+        {L"Sound", 1, &s.sound, 0, 1, true}, {L"Toast", 1, &s.toast, 0, 1, true}, {L"PopupAtCursor", 1, &s.popupAtCursor, 0, 1, true}, {L"Compact", 1, &s.compact, 0, 1, true},
+        {L"Language", 0, &s.language, 0, LANG_COUNT - 1, true}, {L"Filter", 0, &s.filter, 0, 100, false}, {L"ListWidth", 0, &s.listWidth, 0, 100000, false},
+        {L"MaxEntryMB", 0, &s.maxEntryMB, 0, 100000, true}, {L"MaskPreviews", 1, &s.maskPreviews, 0, 1, true}, {L"FontSize", 0, &s.fontSize, 0, 2, true},
+        {L"Accent", 0, &s.accent, 0, 4, true}, {L"PreviewLen", 0, &s.previewLen, 0, 2, true}, {L"AlwaysOnTop", 1, &s.alwaysOnTop, 0, 1, true}, {L"Logging", 1, &s.logging, 0, 1, true},
+        {L"Pipelines", 2, &s.pipelines, 0, 0, true}, {L"AskedAutostart", 1, &s.askedAutostart, 0, 1, false}, {L"ToldAboutTray", 1, &s.toldAboutTray, 0, 1, false},
+        {L"CheckUpdates", 1, &s.checkUpdates, 0, 1, true}, {L"SkipVersion", 2, &s.skipVersion, 0, 0, false},
+        {L"PinnedFirst", 1, &s.pinnedFirst, 0, 1, true}, {L"MonoPreview", 0, &s.monoPreview, 0, 2, true},
+        {L"Encrypt", 1, &s.encrypt, 0, 1, false}, {L"LockEnabled", 1, &s.lockEnabled, 0, 1, true}, {L"LockMinutes", 0, &s.lockMinutes, 0, 1440, true}, {L"LockOnSession", 1, &s.lockOnSession, 0, 1, true},
+        {L"GridView", 1, &s.gridView, 0, 1, true}, {L"RowSpacing", 0, &s.rowSpacing, 0, 2, true}, {L"ThumbCacheMB", 0, &s.thumbCacheMB, 4, 1024, true},
+        {L"SavedSearches", 2, &s.savedSearches, 0, 0, true}, {L"Rules", 2, &s.rules, 0, 0, true}, {L"FavKeysGlobal", 1, &s.favKeysGlobal, 0, 1, true},
+        {L"Bindings", 2, &s.bindings, 0, 0, true}, {L"Macros", 2, &s.macros, 0, 0, true}, {L"Slots", 2, &s.slots, 0, 0, false}, {L"SlotKeysGlobal", 1, &s.slotKeysGlobal, 0, 1, true},
+        {L"Profiles", 2, &s.profiles, 0, 0, true}, {L"BackupDir", 2, &s.backupDir, 0, 0, false}, {L"BackupKeep", 0, &s.backupKeep, 1, 100, true}, {L"BackupAuto", 0, &s.backupAuto, 0, 2, true},
+        {L"LastBackup", 2, &s.lastBackup, 0, 0, false}, {L"MarkdownPreview", 1, &s.markdownPreview, 0, 1, true}, {L"SyntaxHighlight", 1, &s.syntaxHighlight, 0, 1, true},
+    };
+}
+}  // namespace
+
 void Settings::Load() {
     int v;
-    auto I = [&](const wchar_t* n, int& d) { if (GetIntReg(n, v)) d = v; };
-    auto B = [&](const wchar_t* n, bool& d) { if (GetIntReg(n, v)) d = v != 0; };
-    I(L"Theme", theme); I(L"MinFreeMB", minFreeMB);
-    if (GetIntReg(L"KeyOpen", v)) keyOpen = v;                       // earlier versions stored a choice number instead of the keys
-    else if (GetIntReg(L"Hotkey", v)) { static const int old[] = {core::HotkeyPack(core::HKM_CTRL | core::HKM_SHIFT, 'V'), core::HotkeyPack(core::HKM_CTRL | core::HKM_ALT, 'V'), core::HotkeyPack(core::HKM_WIN | core::HKM_SHIFT, 'V'), 0}; keyOpen = old[std::clamp(v, 0, 3)]; }
-    if (GetIntReg(L"KeyPlain", v)) keyPlain = v;
-    else if (GetIntReg(L"HotkeyPlain", v)) { static const int old2[] = {core::HotkeyPack(core::HKM_CTRL | core::HKM_ALT, 'P'), core::HotkeyPack(core::HKM_CTRL | core::HKM_ALT | core::HKM_SHIFT, 'V'), core::HotkeyPack(core::HKM_WIN | core::HKM_ALT, 'V'), 0}; keyPlain = old2[std::clamp(v, 0, 3)]; }
-    if (GetIntReg(L"KeyQueue", v)) keyQueue = v;
-    B(L"QuickNumbers", quickNumbers); B(L"PasteOnEnter", pasteOnEnter);
-    B(L"RecordImages", recordImages); B(L"RecordFiles", recordFiles); B(L"RecordRich", recordRich); B(L"Ocr", ocr);
-    B(L"StartInTray", startInTray); B(L"CloseToTray", closeToTray);
-    I(L"DeleteAfterDays", deleteAfterDays); I(L"MaxItems", maxItems); I(L"MaxMB", maxMB);
-    I(L"Sensitive", sensitive); I(L"ExpireSeconds", expireSeconds);
-    std::wstring s;
-    if (GetStrReg(L"IgnoreList", s)) ignoreList = s;
-    B(L"Sound", sound); B(L"Toast", toast); B(L"PopupAtCursor", popupAtCursor); B(L"Compact", compact);
-    I(L"Language", language); I(L"Filter", filter); I(L"ListWidth", listWidth);
-    I(L"MaxEntryMB", maxEntryMB); B(L"MaskPreviews", maskPreviews); I(L"FontSize", fontSize); I(L"Accent", accent); I(L"PreviewLen", previewLen);
-    B(L"AlwaysOnTop", alwaysOnTop); B(L"Logging", logging);
-    if (GetStrReg(L"Pipelines", s)) pipelines = s;
-    B(L"AskedAutostart", askedAutostart); B(L"ToldAboutTray", toldAboutTray); B(L"CheckUpdates", checkUpdates);
-    if (GetStrReg(L"SkipVersion", s)) skipVersion = s;
-    theme = std::clamp(theme, 0, 2); minFreeMB = std::clamp(minFreeMB, 0, 1000000);
-    deleteAfterDays = std::clamp(deleteAfterDays, 0, 36500); maxItems = std::clamp(maxItems, 0, 10000000);
-    maxMB = std::clamp(maxMB, 0, 10000000); sensitive = std::clamp(sensitive, 0, 2);
-    maxEntryMB = std::clamp(maxEntryMB, 0, 100000); fontSize = std::clamp(fontSize, 0, 2); accent = std::clamp(accent, 0, 4); previewLen = std::clamp(previewLen, 0, 2);
-    expireSeconds = std::clamp(expireSeconds, 5, 86400); language = std::clamp(language, 0, LANG_COUNT - 1);
+    // earlier versions stored a choice number instead of the keys
+    if (!GetIntReg(L"KeyOpen", v) && GetIntReg(L"Hotkey", v)) { static const int old[] = {core::HotkeyPack(core::HKM_CTRL | core::HKM_SHIFT, 'V'), core::HotkeyPack(core::HKM_CTRL | core::HKM_ALT, 'V'), core::HotkeyPack(core::HKM_WIN | core::HKM_SHIFT, 'V'), 0}; keyOpen = old[std::clamp(v, 0, 3)]; }
+    if (!GetIntReg(L"KeyPlain", v) && GetIntReg(L"HotkeyPlain", v)) { static const int old2[] = {core::HotkeyPack(core::HKM_CTRL | core::HKM_ALT, 'P'), core::HotkeyPack(core::HKM_CTRL | core::HKM_ALT | core::HKM_SHIFT, 'V'), core::HotkeyPack(core::HKM_WIN | core::HKM_ALT, 'V'), 0}; keyPlain = old2[std::clamp(v, 0, 3)]; }
+    for (auto& f : Fields(*this)) {
+        if (f.type == 2) { std::wstring s; if (GetStrReg(f.name, s)) *(std::wstring*)f.p = s; }
+        else if (GetIntReg(f.name, v)) {
+            if (f.type == 1) *(bool*)f.p = v != 0;
+            else *(int*)f.p = std::clamp(v, f.lo, f.hi);
+        }
+    }
     HKEY k;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_QUERY_VALUE, &k) == ERROR_SUCCESS) {
         autostart = RegQueryValueExW(k, L"FeatherClipboardManager", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
@@ -267,19 +279,41 @@ void Settings::Load() {
 }
 
 void Settings::Save() const {
-    SetIntReg(L"Theme", theme); SetIntReg(L"MinFreeMB", minFreeMB); SetIntReg(L"KeyOpen", keyOpen); SetIntReg(L"KeyPlain", keyPlain); SetIntReg(L"KeyQueue", keyQueue);
-    SetIntReg(L"QuickNumbers", quickNumbers); SetIntReg(L"PasteOnEnter", pasteOnEnter);
-    SetIntReg(L"RecordImages", recordImages); SetIntReg(L"RecordFiles", recordFiles); SetIntReg(L"RecordRich", recordRich); SetIntReg(L"Ocr", ocr);
-    SetIntReg(L"StartInTray", startInTray); SetIntReg(L"CloseToTray", closeToTray);
-    SetIntReg(L"DeleteAfterDays", deleteAfterDays); SetIntReg(L"MaxItems", maxItems); SetIntReg(L"MaxMB", maxMB);
-    SetIntReg(L"Sensitive", sensitive); SetIntReg(L"ExpireSeconds", expireSeconds);
-    SetStrReg(L"IgnoreList", ignoreList);
-    SetIntReg(L"Sound", sound); SetIntReg(L"Toast", toast); SetIntReg(L"PopupAtCursor", popupAtCursor); SetIntReg(L"Compact", compact);
-    SetIntReg(L"Language", language); SetIntReg(L"Filter", filter); SetIntReg(L"ListWidth", listWidth);
-    SetIntReg(L"MaxEntryMB", maxEntryMB); SetIntReg(L"MaskPreviews", maskPreviews); SetIntReg(L"FontSize", fontSize); SetIntReg(L"Accent", accent); SetIntReg(L"PreviewLen", previewLen);
-    SetIntReg(L"AlwaysOnTop", alwaysOnTop); SetIntReg(L"Logging", logging); SetStrReg(L"Pipelines", pipelines);
-    SetIntReg(L"AskedAutostart", askedAutostart); SetIntReg(L"ToldAboutTray", toldAboutTray); SetIntReg(L"CheckUpdates", checkUpdates);
-    SetStrReg(L"SkipVersion", skipVersion);
+    for (auto& f : Fields(*const_cast<Settings*>(this))) {
+        if (f.type == 2) SetStrReg(f.name, *(std::wstring*)f.p);
+        else if (f.type == 1) SetIntReg(f.name, *(bool*)f.p ? 1 : 0);
+        else SetIntReg(f.name, *(int*)f.p);
+    }
+}
+
+std::wstring Settings::ToText() const {
+    std::wstring o = L"# Feather Clipboard Manager settings\r\n";
+    for (auto& f : Fields(*const_cast<Settings*>(this))) {
+        if (!f.exp) continue;
+        std::wstring val = f.type == 2 ? core::EscapeField(*(std::wstring*)f.p) : std::to_wstring(f.type == 1 ? (*(bool*)f.p ? 1 : 0) : *(int*)f.p);
+        o += std::wstring(f.name) + L"=" + val + L"\r\n";
+    }
+    return o;
+}
+
+int Settings::FromText(const std::wstring& text) {
+    int n = 0;
+    auto fields = Fields(*this);
+    for (auto& line : core::SplitLines(text)) {
+        if (line.empty() || line[0] == L'#') continue;
+        size_t eq = line.find(L'=');
+        if (eq == std::wstring::npos) continue;
+        std::wstring name = line.substr(0, eq), val = line.substr(eq + 1);
+        for (auto& f : fields) {
+            if (!f.exp || name != f.name) continue;
+            if (f.type == 2) *(std::wstring*)f.p = core::UnescapeField(val);
+            else if (f.type == 1) *(bool*)f.p = wcstol(val.c_str(), nullptr, 10) != 0;
+            else *(int*)f.p = std::clamp((int)wcstol(val.c_str(), nullptr, 10), f.lo, f.hi);
+            n++;
+            break;
+        }
+    }
+    return n;
 }
 
 bool IsIgnoredProgram(const std::wstring& exe) {
@@ -320,4 +354,25 @@ uint64_t FreeDiskBytes(const std::wstring& dir) {
     ULARGE_INTEGER avail = {}, total = {}, freeAll = {};
     if (!GetDiskFreeSpaceExW(dir.c_str(), &avail, &total, &freeAll)) return ~0ULL;      // unknown: do not block recording
     return avail.QuadPart;
+}
+
+// A backup must stay on this PC: refuse network drives, UNC paths and the usual cloud-sync folders (including the folders named in
+// the OneDrive environment variables). Where it cannot tell, the path is accepted: other software that syncs a folder is outside our control.
+bool IsNetworkOrCloudPath(const std::wstring& path, std::wstring* why) {
+    auto no = [&](const wchar_t* w) { if (why) *why = w; return true; };
+    if (path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\') return no(L"This is a network location.");
+    if (path.size() >= 3 && path[1] == L':') {
+        wchar_t root[4] = {path[0], L':', L'\\', 0};
+        if (GetDriveTypeW(root) == DRIVE_REMOTE) return no(L"This is a network drive.");
+    }
+    if (core::PathLooksCloudSynced(path)) return no(L"This looks like a cloud-synchronised folder (OneDrive, Dropbox, Google Drive ...).");
+    for (const wchar_t* env : {L"OneDrive", L"OneDriveConsumer", L"OneDriveCommercial"}) {
+        wchar_t v[MAX_PATH];
+        DWORD n = GetEnvironmentVariableW(env, v, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) {
+            std::wstring root = core::Lower(v), p = core::Lower(path);
+            if (p.size() >= root.size() && p.compare(0, root.size(), root) == 0) return no(L"This folder is inside your OneDrive.");
+        }
+    }
+    return false;
 }

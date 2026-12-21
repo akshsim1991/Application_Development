@@ -206,7 +206,7 @@ S = {
 'A11Y-009': (N, 'Not implemented.'),
 'MAINT-001': (UU, 'Per-user, no administrator, no service, statically linked (no runtime to install).'),
 'MAINT-002': (T, 'Run under Wine: asks (or /DELETEDATA) about history; keeps it by default.'),
-'MAINT-003': (UU, 'About dialog and file properties show 2.2.0.'),
+'MAINT-003': (UU, 'About dialog and file properties show 2.3.0.'),
 'MAINT-004': (T, 'Single self-contained installer (about 0.7 MB).'),
 'MAINT-005': (X, 'EXCLUDED by your decision (not portable).'),
 'MAINT-006': (T, 'W: content-free local log.'),
@@ -225,6 +225,14 @@ S = {
 'ADV-009': (P, 'The format inspector shows the current clipboard state; no event log.'),
 'ADV-010': (N, 'Not implemented.'),
 }
+# ---- 2.3.0 changes
+S.update({
+'IMG-006': (UU, 'Width, height, "PNG" (the stored format) and file size are shown in the preview.'),
+'DEV-001': (UU, 'Fixed-width font for code, JSON, XML, SQL and paths (detected by LooksLikeCode, unit-tested); Settings > Appearance.'),
+'DEV-010': (UU, 'More > Tools > Regular-expression tester: live matches in your text. The matching engine (RegexMatches) is unit-tested.'),
+'CUST-008': (UU, 'Export/Import settings to a .cmsettings file (More > Tools and Settings > Backup); values are range-checked on import; machine-specific values are not exported.'),
+'PERF-013': (UU, 'More > Tools > Performance: last/slowest capture and search times, CPU, memory, handles, journal size, free disk space.'),
+})
 missing = [r['id'] for r in rows if r['id'] not in S]
 extra = [k for k in S if k not in {r['id'] for r in rows}]
 assert not missing and not extra, (missing, extra)
@@ -232,7 +240,7 @@ cnt = collections.Counter(S[r['id']][0] for r in rows)
 bypri = collections.defaultdict(collections.Counter)
 for r in rows: bypri[r['pri']][S[r['id']][0]] += 1
 out = []
-out.append('# Requirement matrix — Feather Clipboard Manager 2.2.0\n')
+out.append('# Requirement matrix — Feather Clipboard Manager 2.3.0\n')
 out.append('One row for each of the 216 feature rows in *Windows Clipboard Manager Development Specification*. **Status is stated honestly:** this build was written and tested on Linux with a cross-compiler and Wine, never on a real Windows PC, so many rows are "implemented, not tested on Windows".\n')
 out.append('| Status | Meaning |\n|---|---|\n| DONE-T | implemented **and** checked by an automated test or measurement |\n| DONE-U | implemented and compiled, but never exercised on real Windows (at most seen in Wine) |\n| PARTIAL | part of the row is implemented; the note says what is missing |\n| NOT DONE | not implemented |\n| EXCLUDED | deliberately not built (your decision) |\n')
 out.append('Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-test under Wine (`--selftest`, 52 checks) · **V** screenshot under Wine · **B** benchmark (`--bench`) · **R** code review only.\n')

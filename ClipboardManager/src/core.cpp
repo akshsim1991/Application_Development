@@ -1123,4 +1123,69 @@ bool HotkeyAllowed(int p, std::wstring* why) {
     return true;
 }
 
+bool RegexMatches(const std::wstring& pattern, const std::wstring& text, size_t maxHits, std::vector<RegexHit>& hits, std::wstring& err) {
+    hits.clear();
+    err.clear();
+    if (pattern.empty()) return true;
+    if (pattern.size() > 300) { err = L"The pattern is too long (300 characters at most)."; return false; }
+    try {
+        std::wregex re(pattern, std::regex::icase | std::regex::ECMAScript);
+        std::wstring t = text.substr(0, 50000);
+        auto begin = std::wsregex_iterator(t.begin(), t.end(), re), end = std::wsregex_iterator();
+        for (auto it = begin; it != end && hits.size() < maxHits; ++it) {
+            size_t len = (size_t)it->length();
+            if (len == 0) continue;                         // an empty match is not shown
+            hits.push_back({(size_t)it->position(), len});
+        }
+        return true;
+    } catch (const std::regex_error&) {
+        err = L"This is not a valid regular expression.";
+    } catch (...) {
+        err = L"The expression is too complex.";
+    }
+    return false;
+}
+
+bool LooksLikeCode(const std::wstring& text) {
+    if (text.size() < 12 || text.size() > 200000) return false;
+    auto lines = SplitLines(text.substr(0, 4000));
+    if (lines.size() < 2) {
+        std::wstring t = Trim(text);
+        return t.find(L"();") != std::wstring::npos || t.find(L"=>") != std::wstring::npos || (t.find(L'{') != std::wstring::npos && t.find(L';') != std::wstring::npos);
+    }
+    int score = 0, indented = 0, semis = 0, braces = 0, kw = 0;
+    static const wchar_t* keys[] = {L"function ", L"return ", L"class ", L"def ", L"import ", L"#include", L"public ", L"const ", L"var ", L"let ", L"if (", L"for (", L"while (", L"SELECT ", L"FROM ", L"<?xml", L"</"};
+    for (auto& l : lines) {
+        if (!l.empty() && (l[0] == L' ' || l[0] == L'\t') && !Trim(l).empty()) indented++;
+        if (!l.empty() && (l.back() == L';' || l.back() == L'{' || l.back() == L'}')) semis++;
+        if (l.find_first_of(L"{}") != std::wstring::npos) braces++;
+        for (auto k : keys) if (l.find(k) != std::wstring::npos) { kw++; break; }
+    }
+    size_t n = lines.size();
+    if (indented * 3 >= (int)n) score++;
+    if (semis * 4 >= (int)n) score++;
+    if (braces >= 2) score++;
+    if (kw >= 2) score++;
+    return score >= 2;
+}
+
+bool PathLooksCloudSynced(const std::wstring& path) {
+    std::wstring p = Lower(path);
+    for (auto& ch : p) if (ch == L'/') ch = L'\\';
+    size_t i = 0;
+    while (i <= p.size()) {
+        size_t j = p.find(L'\\', i);
+        if (j == std::wstring::npos) j = p.size();
+        std::wstring part = p.substr(i, j - i);
+        i = j + 1;
+        if (part.empty()) continue;
+        if (StartsWith(part, L"onedrive") || StartsWith(part, L"dropbox") || StartsWith(part, L"google drive") || StartsWith(part, L"googledrive") ||
+            StartsWith(part, L"icloud") || part == L"box" || part == L"box sync" || StartsWith(part, L"mega") || StartsWith(part, L"pcloud") ||
+            StartsWith(part, L"nextcloud") || StartsWith(part, L"owncloud") || StartsWith(part, L"sync.com") || StartsWith(part, L"tresorit") ||
+            StartsWith(part, L"yandex.disk") || StartsWith(part, L"my drive"))
+            return true;
+    }
+    return false;
+}
+
 }  // namespace core

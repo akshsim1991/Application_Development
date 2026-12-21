@@ -1,4 +1,4 @@
-# Requirement matrix — Feather Clipboard Manager 2.2.0
+# Requirement matrix — Feather Clipboard Manager 2.3.0
 
 One row for each of the 216 feature rows in *Windows Clipboard Manager Development Specification*. **Status is stated honestly:** this build was written and tested on Linux with a cross-compiler and Wine, never on a real Windows PC, so many rows are "implemented, not tested on Windows".
 
@@ -17,9 +17,9 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | Priority | rows | DONE-T | DONE-U | PARTIAL | NOT DONE | EXCLUDED |
 |---|---|---|---|---|---|---|
 | P0 | 69 | 22 | 35 | 12 | 0 | 0 |
-| P1 | 89 | 26 | 36 | 12 | 13 | 2 |
-| P2 | 58 | 7 | 11 | 9 | 31 | 0 |
-| **all** | **216** | **55** | **82** | **33** | **44** | **2** |
+| P1 | 89 | 26 | 39 | 10 | 12 | 2 |
+| P2 | 58 | 7 | 13 | 8 | 30 | 0 |
+| **all** | **216** | **55** | **87** | **30** | **42** | **2** |
 
 
 ## 1. Clipboard Capture and History Management
@@ -135,7 +135,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | IMG-003 | P0 | Original image preservation | DONE-U | A PNG offered by the source is stored byte for byte; a bitmap-only source is converted to PNG. |
 | IMG-004 | P1 | Full-size image preview | DONE-U | Preview pane; double-click for actual size. |
 | IMG-005 | P1 | Save image to file | DONE-U | Save as PNG, JPEG or BMP. |
-| IMG-006 | P1 | Image dimensions | PARTIAL | Width, height and file size are shown; the format is not named. |
+| IMG-006 | P1 | Image dimensions | DONE-U | Width, height, "PNG" (the stored format) and file size are shown in the preview. |
 | IMG-007 | P1 | Image resizing | DONE-U | Picture editor: Resize (75/50/25/200%). |
 | IMG-008 | P1 | Image compression | PARTIAL | JPEG save at quality 90; stored history pictures are not recompressed. |
 | IMG-009 | P1 | Format conversion | DONE-U | Save as PNG/JPEG/BMP. No WebP/TIFF/GIF. |
@@ -182,7 +182,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | PERF-010 | P1 | Automatic database maintenance | DONE-U | Journal compaction at start and exit; cleanup every 5 s. |
 | PERF-011 | P1 | Storage usage dashboard | PARTIAL | Statistics shows the total space used and counts, not a split into database/image/cache. |
 | PERF-012 | P1 | Large-content safeguards | DONE-U | Settings > What to keep: largest single copy (default 20 MB). |
-| PERF-013 | P2 | Performance diagnostics | PARTIAL | --bench command line mode only; nothing in the UI. |
+| PERF-013 | P2 | Performance diagnostics | DONE-U | More > Tools > Performance: last/slowest capture and search times, CPU, memory, handles, journal size, free disk space. |
 | PERF-014 | P2 | Adaptive cache management | NOT DONE | Not implemented. |
 
 ## 9. Reliability, Recovery, and Data Integrity
@@ -228,7 +228,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 
 | ID | Pri | Feature | Status | Notes / evidence |
 |---|---|---|---|---|
-| DEV-001 | P1 | Code-friendly previews | PARTIAL | Indentation and line breaks are preserved; the font is proportional (not monospace). |
+| DEV-001 | P1 | Code-friendly previews | DONE-U | Fixed-width font for code, JSON, XML, SQL and paths (detected by LooksLikeCode, unit-tested); Settings > Appearance. |
 | DEV-002 | P1 | Syntax highlighting | NOT DONE | No syntax highlighting. |
 | DEV-003 | P1 | JSON formatting | DONE-T | U: format and validate (invalid JSON is left unchanged). |
 | DEV-004 | P1 | XML formatting | DONE-T | U: format; ill-formed XML left unchanged; entities never resolved. |
@@ -237,7 +237,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | DEV-007 | P1 | Line numbering | DONE-T | U: Number the lines (on paste). |
 | DEV-008 | P2 | JSON minification | DONE-T | U. |
 | DEV-009 | P2 | Text diff viewer | DONE-U | Core LineDiff unit-tested; select two items > Compare (line by line only). |
-| DEV-010 | P2 | Regex tester | NOT DONE | Regex search exists (SEARCH-014) but there is no regex tester dialog. |
+| DEV-010 | P2 | Regex tester | DONE-U | More > Tools > Regular-expression tester: live matches in your text. The matching engine (RegexMatches) is unit-tested. |
 | DEV-011 | P2 | Encoding utilities | DONE-T | U: Base64 and URL encoding of UTF-8. |
 | DEV-012 | P2 | Hash generation | PARTIAL | SHA-256 only (U). |
 | DEV-013 | P2 | SQL formatting | DONE-T | U: basic keyword line-breaking formatter. |
@@ -270,7 +270,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 | CUST-005 | P1 | Configurable startup behavior | DONE-U | Start with Windows, start in tray, close to tray. |
 | CUST-006 | P1 | Configurable history retention | DONE-U | Days, items, MB. |
 | CUST-007 | P1 | Configurable paste behavior | DONE-U | Enter pastes or only copies. |
-| CUST-008 | P1 | Settings import/export | NOT DONE | No settings export/import (settings are in HKCU\Software\FeatherClipboardManager). |
+| CUST-008 | P1 | Settings import/export | DONE-U | Export/Import settings to a .cmsettings file (More > Tools and Settings > Backup); values are range-checked on import; machine-specific values are not exported. |
 | CUST-009 | P2 | Custom CSS or theme definitions | NOT DONE | No theme files. |
 | CUST-010 | P2 | Customizable entry actions | NOT DONE | Actions per type are fixed. |
 
@@ -294,7 +294,7 @@ Evidence letters: **U** unit tests (`tests/run.sh`, 115 checks) · **W** self-te
 |---|---|---|---|---|
 | MAINT-001 | P0 | Clean installation | DONE-U | Per-user, no administrator, no service, statically linked (no runtime to install). |
 | MAINT-002 | P0 | Clean uninstallation | DONE-T | Run under Wine: asks (or /DELETEDATA) about history; keeps it by default. |
-| MAINT-003 | P0 | Application version display | DONE-U | About dialog and file properties show 2.2.0. |
+| MAINT-003 | P0 | Application version display | DONE-U | About dialog and file properties show 2.3.0. |
 | MAINT-004 | P1 | Offline installer | DONE-T | Single self-contained installer (about 0.7 MB). |
 | MAINT-005 | P1 | Portable executable distribution | EXCLUDED | EXCLUDED by your decision (not portable). |
 | MAINT-006 | P1 | Local diagnostic logging | DONE-T | W: content-free local log. |

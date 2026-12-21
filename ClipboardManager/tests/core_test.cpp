@@ -148,6 +148,21 @@ int main() {
     CHECK(!HotkeyAllowed(HotkeyPack(HKM_CTRL, 'V')) && !HotkeyAllowed(HotkeyPack(HKM_CTRL, 'C')) && !HotkeyAllowed(HotkeyPack(HKM_ALT, 'F')) && !HotkeyAllowed(HotkeyPack(HKM_SHIFT, 'A')));
     CHECK(!HotkeyAllowed(HotkeyPack(HKM_ALT, 0x73)) && !HotkeyAllowed(HotkeyPack(HKM_CTRL | HKM_ALT, 0x2E)) && !HotkeyAllowed(HotkeyPack(HKM_WIN, 'L')) && !HotkeyAllowed(HotkeyPack(HKM_CTRL, 0x11)));
 
+    // regex tester, code detection
+    std::vector<RegexHit> rh;
+    std::wstring rerr;
+    CHECK(RegexMatches(L"\\d+", L"a12 b345 c6", 10, rh, rerr) && rh.size() == 3 && rh[1].start == 5 && rh[1].len == 3);
+    CHECK(RegexMatches(L"\\d+", L"1 2 3 4 5", 2, rh, rerr) && rh.size() == 2);
+    CHECK(!RegexMatches(L"([unclosed", L"x", 5, rh, rerr) && !rerr.empty());
+    CHECK(RegexMatches(L"x*", L"abc", 5, rh, rerr) && rh.empty());
+    CHECK(LooksLikeCode(L"function f(a) {\n  return a + 1;\n}\n"));
+    CHECK(LooksLikeCode(L"def main():\n    print('x')\n    return 0\n"));
+    CHECK(!LooksLikeCode(L"Dear Sam,\nThank you for the meeting.\nBest wishes\n"));
+    CHECK(!LooksLikeCode(L"short"));
+
+    CHECK(PathLooksCloudSynced(L"C:\\Users\\me\\OneDrive\\Backups\\x.cmbackup") && PathLooksCloudSynced(L"C:\\Users\\me\\OneDrive - Contoso\\a") && PathLooksCloudSynced(L"D:/Dropbox/a") && PathLooksCloudSynced(L"G:\\My Drive\\a"));
+    CHECK(!PathLooksCloudSynced(L"C:\\Backups\\clip") && !PathLooksCloudSynced(L"D:\\Data\\Documents\\x.cmbackup") && !PathLooksCloudSynced(L"C:\\boxes\\a"));
+
     std::printf("%d checks, %d failed\n", total, fails);
     return fails ? 1 : 0;
 }

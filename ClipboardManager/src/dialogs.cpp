@@ -534,6 +534,11 @@ void ShowSettingsDialog(HWND parent) {
     y += 50;
     HWND cCompact = chk(4, T(L"Compact view: only the list, without the preview"), g_set.compact);
     HWND cTop = chk(4, T(L"Keep the window on top of other windows"), g_set.alwaysOnTop);
+    HWND cPinFirst = chk(4, T(L"Show pinned items at the top of the list"), g_set.pinnedFirst);
+    y += 6;
+    oneLine(4, T(L"Fixed-width font in the preview:"), y, 250);
+    std::vector<std::wstring> mono = {T(L"For code and data"), T(L"Always"), T(L"Never")};
+    HWND selMono = add(4, MakeSel(d, d.h, 609, S(X) + S(260), S(y), S(180), mono, g_set.monoPreview));
 
     // ---- page 5: Text tools
     y = 20;
@@ -554,6 +559,11 @@ void ShowSettingsDialog(HWND parent) {
     y += 56;
     add(6, Make(d.h, L"BUTTON", T(L"Export backup…"), BS_OWNERDRAW | WS_TABSTOP, S(X), S(y), S(170), S(32), 701));
     add(6, Make(d.h, L"BUTTON", T(L"Import backup…"), BS_OWNERDRAW | WS_TABSTOP, S(X) + S(184), S(y), S(170), S(32), 702));
+    y += 62;
+    label(6, T(L"Settings can be saved to a file and loaded on another PC (the history is not part of it)."), y);
+    y += 40;
+    add(6, Make(d.h, L"BUTTON", T(L"Export settings…"), BS_OWNERDRAW | WS_TABSTOP, S(X), S(y), S(170), S(32), 704));
+    add(6, Make(d.h, L"BUTTON", T(L"Import settings…"), BS_OWNERDRAW | WS_TABSTOP, S(X) + S(184), S(y), S(170), S(32), 705));
 
     HWND bOk = Make(d.h, L"BUTTON", T(L"OK"), BS_OWNERDRAW | WS_TABSTOP, S(W - 190), S(H - 46), S(84), S(30), IDOK);
     HWND bCancel = Make(d.h, L"BUTTON", T(L"Cancel"), BS_OWNERDRAW | WS_TABSTOP, S(W - 98), S(H - 46), S(84), S(30), IDCANCEL);
@@ -577,6 +587,8 @@ void ShowSettingsDialog(HWND parent) {
         else if (id == 701) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_EXPORT, 0); EnableWindow(d.h, TRUE); }
         else if (id == 702) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_IMPORT, 0); EnableWindow(d.h, TRUE); }
         else if (id == 703) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_UPDATE, 0); EnableWindow(d.h, TRUE); }
+        else if (id == 704) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_EXPSET, 0); EnableWindow(d.h, TRUE); }
+        else if (id == 705) { EnableWindow(d.h, FALSE); SendMessageW(g_main, WM_COMMAND, CMD_IMPSET, 0); EnableWindow(d.h, TRUE); }
         else if (id == IDCANCEL) { d.result = 0; d.done = true; }
         else if (id == IDOK) {
             Settings n = g_set;
@@ -605,6 +617,8 @@ void ShowSettingsDialog(HWND parent) {
             n.theme = d.chosen[604];
             n.compact = GetCheck(cCompact);
             n.alwaysOnTop = GetCheck(cTop);
+            n.pinnedFirst = GetCheck(cPinFirst);
+            n.monoPreview = d.chosen[609];
             n.accent = d.chosen[605];
             n.fontSize = d.chosen[606];
             n.previewLen = d.chosen[607];
@@ -633,7 +647,7 @@ void ShowSettingsDialog(HWND parent) {
             d.done = true;
         }
     };
-    (void)selLang; (void)selSens; (void)selTheme; (void)selAcc; (void)selFont; (void)selPrev;
+    (void)selLang; (void)selSens; (void)selTheme; (void)selAcc; (void)selFont; (void)selPrev; (void)selMono;
     RunModal(d, parent);
     if (d.result == 1) SettingsChanged();
 }
@@ -771,4 +785,41 @@ void ShowShortcuts(HWND parent) {
         L"  tag:work                " + T(L"in this group") + L"\r\n"
         L"  date:today  date:7d  date:2026-11-13   " + T(L"when it was copied") + L"\r\n";
     TextBoxDialog(parent, T(L"Keyboard shortcuts"), t);
+}
+
+// ================================================================= regular-expression tester
+void ShowRegexTester(HWND parent, const std::wstring& sampleText) {
+    Dlg d;
+    NewDialog(d, parent, T(L"Regular-expression tester"), 660, 520);
+    Make(d.h, L"STATIC", T(L"Pattern (ECMAScript, not case-sensitive)"), 0, S(16), S(14), S(628), S(18));
+    HWND ePat = Make(d.h, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, S(16), S(34), S(628), S(26), 801);
+    Make(d.h, L"STATIC", T(L"Text to test"), 0, S(16), S(70), S(628), S(18));
+    std::wstring crlf;
+    for (size_t i = 0; i < sampleText.size() && i < 50000; i++) {
+        if (sampleText[i] == L'\n' && (i == 0 || sampleText[i - 1] != L'\r')) crlf += L"\r\n"; else crlf += sampleText[i];
+    }
+    HWND eTxt = Make(d.h, L"EDIT", crlf.c_str(), ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP | WS_BORDER | ES_NOHIDESEL, S(16), S(90), S(628), S(190), 802);
+    Make(d.h, L"STATIC", T(L"Matches"), 0, S(16), S(290), S(628), S(18));
+    HWND eOut = Make(d.h, L"EDIT", L"", ES_MULTILINE | ES_READONLY | WS_VSCROLL | WS_BORDER, S(16), S(310), S(628), S(148), 803);
+    Make(d.h, L"BUTTON", T(L"Close"), BS_OWNERDRAW | WS_TABSTOP, S(660 - 100), S(520 - 46), S(84), S(30), IDCANCEL);
+    auto refresh = [&]() {
+        std::vector<core::RegexHit> hits;
+        std::wstring err, pat = TextAt(ePat), txt = TextAt(eTxt);
+        bool ok = core::RegexMatches(pat, txt, 200, hits, err);
+        std::wstring o;
+        if (pat.empty()) o = T(L"Type a pattern, for example  \\d+  or  [A-Z]\\w+");
+        else if (!ok) o = err;
+        else {
+            o = std::to_wstring(hits.size()) + L" " + T(L"matches") + L"\r\n";
+            for (size_t i = 0; i < hits.size() && i < 100; i++) o += L"  [" + std::to_wstring(hits[i].start) + L"]  " + core::OneLinePreview(txt.substr(hits[i].start, hits[i].len), 80) + L"\r\n";
+            if (!hits.empty()) { SendMessageW(eTxt, EM_SETSEL, hits[0].start, hits[0].start + hits[0].len); }
+        }
+        SetWindowTextW(eOut, o.c_str());
+    };
+    d.onCommand = [&](int id, int code) {
+        if ((id == 801 || id == 802) && code == EN_CHANGE) refresh();
+        else if (id == IDCANCEL) d.done = true;
+    };
+    refresh();
+    RunModal(d, parent, ePat);
 }

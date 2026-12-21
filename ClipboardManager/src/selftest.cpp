@@ -192,6 +192,23 @@ int RunSelfTest(const std::wstring& outFile) {
         RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\FeatherClipboardManager");
     }
 
+    // settings export / import and local-only paths
+    {
+        Settings a;
+        a.theme = 2; a.pinnedFirst = true; a.maxItems = 77; a.pipelines = L"One = trim | upper\r\nTwo = lower";
+        a.keyOpen = core::HotkeyPack(core::HKM_CTRL | core::HKM_ALT, 'K');
+        std::wstring text = a.ToText();
+        Settings b;
+        int n = b.FromText(text);
+        Check(n > 20 && b.theme == 2 && b.pinnedFirst && b.maxItems == 77 && b.pipelines == a.pipelines && b.keyOpen == a.keyOpen, L"settings export and import round trip (multi-line text included)");
+        Settings c;
+        c.FromText(L"MaxItems=-5\nTheme=99\nNotASetting=1\nSkipVersion=9.9.9\n");
+        Check(c.maxItems == 0 && c.theme == 2 && c.skipVersion.empty(), L"imported values are limited to valid ranges; unknown and machine-specific names are ignored");
+        std::wstring why;
+        Check(IsNetworkOrCloudPath(L"\\\\server\\share\\a.cmbackup", &why) && !why.empty() && IsNetworkOrCloudPath(L"C:\\Users\\x\\OneDrive\\a"), L"network and cloud-sync folders are refused for backups");
+        Check(!IsNetworkOrCloudPath(L"C:\\Backups\\a.cmbackup"), L"a plain local folder is accepted");
+    }
+
     // clear everything
     {
         g_store.AddText(L"pinned one", "", "<b>x</b>", L"a.exe", 0, &isNew);

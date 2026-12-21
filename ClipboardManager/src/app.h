@@ -32,8 +32,8 @@ using std::max;
 #include "core.h"
 
 #define APP_NAME L"Feather Clipboard Manager"
-#define APP_VERSION L"2.2.0"
-#define APP_VERSION_SHORT L"2.2"
+#define APP_VERSION L"2.3.0"
+#define APP_VERSION_SHORT L"2.3"
 #define APP_AUTHOR L"Akshaya Simha"
 #define APP_YEAR L"2026"
 
@@ -57,7 +57,8 @@ std::wstring FormatBytes(uint64_t b);
 void OpenShell(HWND owner, const std::wstring& what, const wchar_t* verb = L"open");
 void ShowInExplorer(const std::wstring& file);
 std::wstring TextAt(HWND h);
-uint64_t FreeDiskBytes(const std::wstring& dir);   // free space the user can use on the volume of dir
+uint64_t FreeDiskBytes(const std::wstring& dir);
+bool IsNetworkOrCloudPath(const std::wstring& path, std::wstring* why = nullptr);   // backups and exports must stay on this PC   // free space the user can use on the volume of dir
 void LogEvent(const std::wstring& message);       // local, content-free, bounded; only when logging is on
 std::wstring ReadLog();
 void SetFontAll(HWND parent, HFONT f);
@@ -114,9 +115,38 @@ struct Settings {
     bool alwaysOnTop = false;
     bool logging = true;           // content-free local diagnostic log (errors only)
     std::wstring pipelines = L"Clean paste = trim | blanklines | oneline\r\nTidy JSON = json\r\nShout = upper";
+    // ---- 2.3
+    bool pinnedFirst = false;      // show pinned items at the top of the list
+    int monoPreview = 0;           // fixed-width font in the preview: 0 for code and data only, 1 always, 2 never
+    // ---- 3.0
+    bool encrypt = false;          // encrypt the history on disk (AES-256-GCM, key protected by Windows DPAPI)
+    bool lockEnabled = false;      // ask Windows to confirm it is you (Windows Hello / PIN) before the history is shown
+    int lockMinutes = 10;          // lock again after this many idle minutes (0: only when Windows locks / you lock it)
+    bool lockOnSession = true;     // lock when Windows locks or the user switches away
+    // ---- 3.1
+    bool gridView = false;         // picture thumbnails in a grid instead of the list
+    int rowSpacing = 1;            // 0 tight, 1 normal, 2 roomy
+    int thumbCacheMB = 32;         // memory for decoded thumbnails
+    std::wstring savedSearches;    // "Name = search" per line (also the smart collections)
+    std::wstring rules;            // "search => action, action" per line, applied to each new copy
+    bool favKeysGlobal = false;    // Ctrl+Alt+Shift+1..9 paste the Nth favourite from any program
+    // ---- 3.2
+    std::wstring bindings;         // "Ctrl+Shift+J = command" per line (in the window)
+    std::wstring macros;           // "Name = step | step" per line
+    std::wstring slots = L"0,0,0,0,0,0,0,0,0";   // item ids in the nine clipboard slots
+    bool slotKeysGlobal = false;   // Ctrl+Alt+F1..F9 paste a slot from any program
+    std::wstring profiles;         // "program.exe = plain" etc., paste rules per target program
+    std::wstring backupDir;        // folder for scheduled / "Back up now" backups (local only)
+    int backupKeep = 5;            // how many backup generations to keep
+    int backupAuto = 0;            // 0 off, 1 daily, 2 weekly
+    std::wstring lastBackup;       // time of the last automatic backup
+    bool markdownPreview = true;   // render Markdown in the preview
+    bool syntaxHighlight = true;   // colour code / JSON / XML / SQL in the preview
     bool autostart = false;        // mirrors the Run key (read at startup)
     void Load();
     void Save() const;
+    std::wstring ToText() const;               // "Name=value" lines, for Export settings
+    int FromText(const std::wstring& text);    // applies the lines it understands; returns how many
 };
 extern Settings g_set;
 bool IsIgnoredProgram(const std::wstring& exe);
@@ -259,7 +289,7 @@ extern HFONT g_font, g_fontBold, g_fontSmall, g_fontIcon;
 extern HINSTANCE g_inst;
 extern HWND g_main;
 
-enum { CMD_EXPORT = 1950, CMD_IMPORT = 1951, CMD_UPDATE = 1952 };   // sent by the settings dialog to the main window
+enum { CMD_EXPORT = 1950, CMD_IMPORT = 1951, CMD_UPDATE = 1952, CMD_EXPSET = 1960, CMD_IMPSET = 1961 };   // sent by the settings dialog to the main window
 
 enum {
     WM_TRAY = WM_APP + 1,
@@ -280,6 +310,7 @@ void ShowImageEditor(HWND parent, const Item& it);
 void ShowAbout(HWND parent);
 void ShowClipboardFormats(HWND parent);
 void ShowShortcuts(HWND parent);
+void ShowRegexTester(HWND parent, const std::wstring& sampleText);
 void SetDialogLabels(const wchar_t* l1, const wchar_t* l2);   // labels for the next EditTextDialog call
 void ShowStats(HWND parent);
 void MsgInfo(HWND parent, const std::wstring& text, UINT icon = MB_ICONINFORMATION);

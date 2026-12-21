@@ -83,4 +83,13 @@ std::wstring HotkeyName(int packed);                                 // "Ctrl+Sh
 bool HotkeyAllowed(int packed, std::wstring* why = nullptr);         // refuses shortcuts that would break normal typing or Windows
 bool IsModifierVk(int vk);
 
+// ---- regular-expression tester and code detection (2.3)
+struct RegexHit { size_t start, len; };
+// All matches of an ECMAScript pattern in the first 50,000 characters of the text; err is set (and false returned) when the pattern is bad.
+bool RegexMatches(const std::wstring& pattern, const std::wstring& text, size_t maxHits, std::vector<RegexHit>& hits, std::wstring& err);
+bool LooksLikeCode(const std::wstring& text);       // indentation, braces, semicolons, keywords: shown in a fixed-width font
+
+// True when a path runs through a folder that is normally synchronised to the cloud (OneDrive, Dropbox, Google Drive, iCloud, Box, MEGA ...).
+bool PathLooksCloudSynced(const std::wstring& path);
+
 }  // namespace core

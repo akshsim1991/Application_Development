@@ -175,6 +175,10 @@ for sz in (1, -1):
     for x, dz in inner_pos:                                               # 2 mm seat for taller inner spring
         b = b.cut(cyl(sum(SPRINGS["Outer"][:2])/2 + 1, (x, BOL_BOT, sz*ZJ+dz), (0, 1, 0), H_INNER-H_OUTER))
 b = b.cut(cyl(25, (0, 300, 0), (0, 1, 0), 60))
+for sz in (1, -1):                                                        # lateral stops either side of each side frame
+    for x0 in (228, -245):
+        for dz in (92, -110):
+            b = b.union(box(x0, x0+17, 150, 300, sz*ZJ+dz, sz*ZJ+dz+18))
 add("Bolster group", "Bolster", b.clean(), CAST, (.15, .55, .25))
 
 sphere = cq.Workplane().add(cq.Solid.makeSphere(400, cq.Vector(0, 780, 0), cq.Vector(0, 1, 0),
@@ -199,8 +203,6 @@ def sector(r0, r1, half_deg, z0, z1):     # annular sector facing -X, about the 
     return (cq.Workplane("XY", origin=(0, 0, z0)).moveTo(*p(r0, -a)).threePointArc(p(r0, 0), p(r0, a))
             .lineTo(*p(r1, a)).threePointArc(p(r1, 0), p(r1, -a)).close().extrude(z1 - z0))
 
-levers = {end: box(x-30, x+30, -115, 130, -12, 12) for x, end in ((420, "A"), (-420, "B"))}
-rod = cyl(18, (-445, -90, 0), (1, 0, 0), 890)
 for x, end in ((420, "A"), (-420, "B")):
     g = "Brake gear"
     beam = cyl(40, (x, 0, -985), (0, 0, 1), 1970)
@@ -214,8 +216,6 @@ for x, end in ((420, "A"), (-420, "B")):
         hanger = box(x-32, x+32, 0, 405, hz0, hz1)
         add(g, f"Brake block {end}{side}", shoe, BRAKE, (.15, .15, .15))
         heads.append((side, head)); hangers.append((side, hanger))
-    levers[end] = levers[end].cut(rod)
-    beam = beam.cut(levers[end])
     for side, sz in (("L", 1), ("R", -1)):
         pin = cyl(22, (x, 380, sz*(ZJ-85)), (0, 0, -sz), 110)
         head, hanger = dict(heads)[side], dict(hangers)[side].cut(pin)
@@ -223,8 +223,8 @@ for x, end in ((420, "A"), (-420, "B")):
         add(g, f"Brake hanger {end}{side}", hanger, STEEL, (.6, .6, .2))
         add(g, f"Brake head {end}{side}", head, CAST, (.7, .4, .15))
     add(g, f"Brake beam {end}", beam, STEEL, (.95, .6, .1))
-    add(g, f"Brake lever {end}", levers[end], STEEL, (.2, .7, .9))
-add("Brake gear", "Brake push rod", rod, STEEL, (.8, .1, .5))
+
+exec(open(__file__.replace('build.py', 'extras.py')).read())
 
 def export(path):
     asm = cq.Assembly(name="CASNUB_22NLB_type_bogie")

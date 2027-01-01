@@ -71,6 +71,7 @@ jobs:
           run env FEATHER_UI_CHECK="$PWD/ui-rulers" FEATHER_UI_ACTION=toggleRulers: "$app" "$in/hf_basic.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-ocr" FEATHER_UI_ACTION=recogniseText: "$app" "$in/hf_basic.pdf"
           python3 tests/make_samples.py "$PWD/ui-samples" >/dev/null 2>&1 || true
+          python3 tests/make_invoice.py "$PWD/ui-samples/invoice.pdf"; ls -l ui-samples/invoice.pdf   # (made here too: make_samples.py stops early on a Mac)
           python3 -c "import pikepdf;p=pikepdf.open('ui-samples/order.pdf');f={str(x.T):x for x in p.Root.AcroForm.Fields};f['price'].V='200';f['tax'].V='18.09';p.Root.AcroForm.NeedAppearances=True;p.save('ui-samples/fc-filled.pdf')" || true
           run env FEATHER_UI_CHECK="$PWD/ui-edpara" FEATHER_UI_ACTION=uiEditAt: FEATHER_UI_EDIT="200 750 para" "$app" "$in/hf_basic.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-edline" FEATHER_UI_ACTION=uiEditAt: FEATHER_UI_EDIT="200 750 line" "$app" "$in/hf_basic.pdf"

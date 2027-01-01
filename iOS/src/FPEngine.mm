@@ -10,6 +10,7 @@
 #include "annot.hpp"
 #include "blur.hpp"
 #include "document.hpp"
+#include "access.hpp"
 #include "einvoice.hpp"
 #include "equation.hpp"
 #include "exporter.hpp"
@@ -23,6 +24,7 @@
 #include "review.hpp"
 #include "search.hpp"
 #include "sensitive.hpp"
+#include "textpdf.hpp"
 #include "topdf.hpp"
 
 @implementation FPMatch
@@ -768,6 +770,46 @@ static impose::PosterOptions posterOptions(int page, int across, double scale, C
     if (doc && einvoice::makeFromForm(docOf(doc)->d, ws(form), pdf, err)) return [NSData dataWithBytes:pdf.data() length:pdf.size()];
     if (error) *error = ns(err);
     return nil;
+}
+
++ (NSArray<NSString*>*)uaPlan:(FPDoc)doc {
+    LOCK;
+    if (!doc) return @[];
+    Document& d = docOf(doc)->d;
+    const a11y::TagPlan p = a11y::planTags(d);
+    int pictures = 0, undescribed = 0;
+    for (const auto& t : p.tags)
+        if (t.kind == a11y::Tag::Figure) { ++pictures; undescribed += t.alt.empty(); }
+    return @[ ns(a11y::planText(p)), @(p.tags.size()).stringValue, @(pictures).stringValue, @(undescribed).stringValue, p.tagged ? @"1" : @"0",
+              a11y::meetsUA(a11y::checkUA(d)) ? @"1" : @"0" ];
+}
+
++ (NSString*)uaKinds { return ns(a11y::planKinds()); }
+
++ (NSArray<NSString*>*)uaTag:(FPDoc)doc plan:(NSString*)plan {
+    LOCK;
+    if (!doc) return @[ @"0", @"No document." ];
+    Document& d = docOf(doc)->d;
+    a11y::TagPlan p = a11y::planTags(d);
+    std::wstring problem;
+    if (!a11y::readPlan(ws(plan), p, problem)) return @[ @"0", ns(problem) ];
+    a11y::TagResult r;
+    if (!a11y::applyTags(d, p, r, problem)) return @[ @"0", ns(L"The document could not be tagged. " + problem) ];
+    std::wstring notes, left;
+    for (const auto& n : r.notes) notes += n + L"\n";
+    for (const auto& i : a11y::checkUA(d))
+        if (i.result == a11y::Result::Failed) left += i.rule + L": " + i.detail + L"\n";
+    return @[ @"1", ns(notes), @(r.elements).stringValue, @(r.pages).stringValue, @(r.figures).stringValue, @(r.described).stringValue,
+              @(r.annotations).stringValue, ns(left) ];
+}
+
++ (NSData*)uaReport:(FPDoc)doc {
+    LOCK;
+    if (!doc) return nil;
+    Document& d = docOf(doc)->d;
+    std::vector<unsigned char> pdf;
+    if (!textpdf::build(a11y::reportUA(a11y::checkUA(d), d.title()), true, pdf).ok) return nil;
+    return [NSData dataWithBytes:pdf.data() length:pdf.size()];
 }
 
 + (NSString*)feedbackAddress { return ns(about::kFeedbackAddress); }

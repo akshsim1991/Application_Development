@@ -68,6 +68,7 @@ jobs:
           mkdir -p "$data/Documents"
           python3 tests/android/make_test_pdf.py "$data/Documents/in.pdf"
           python3 tests/make_invoice.py "$data/Documents/invoice.pdf" || true
+          python3 tests/make_ua_sample.py "$data/Documents/ua.pdf" || true
           xcrun simctl launch "$udid" com.featherpdf.ios --selftest
           done=0
           for i in $(seq 1 90); do
@@ -118,6 +119,15 @@ jobs:
                   eok = False; print("   ", e)
               print(("  ok   " if eok else "  FAIL ") + "the e-invoice made on the iPhone: PDF/A-3 with factur-x.xml as its Alternative, the total 2820.30")
               ok = ok and eok
+          if os.path.exists("sim-check/ua-tagged.pdf"):
+              try:
+                  tp = pikepdf.open("sim-check/ua-tagged.pdf"); kids = list(tp.Root.StructTreeRoot.K.K); fig = [k for k in kids if k.S == "/Figure"]
+                  uok = tp.Root.MarkInfo.Marked == True and tp.open_metadata().get("pdfuaid:part") == "1" and str(kids[0].S) == "/H1" and \
+                        len(fig) == 1 and str(fig[0].Alt) == "A bar chart: incidents fell in each quarter"
+              except Exception as e:
+                  uok = False; print("   ", e)
+              print(("  ok   " if uok else "  FAIL ") + "tagged on the iPhone for PDF/UA: the structure, the picture's description, PDF/UA in the metadata")
+              ok = ok and uok
           sys.exit(0 if ok and pok else 1)
           PY
           python3 tests/android/files_check.py sim-check "Edited on iPhone."

@@ -28,6 +28,7 @@ set(ENGINE_SOURCES
   ${SHARED}/attach.cpp
   ${SHARED}/webview.cpp
   ${SHARED}/access.cpp
+  ${SHARED}/tagging.cpp
   ${SHARED}/impose.cpp
   ${SHARED}/einvoice.cpp
   ${SHARED}/xmlread.cpp

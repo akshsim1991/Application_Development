@@ -47,6 +47,7 @@ adb shell mkdir -p "$dir"
 adb push "$out/in.pdf" "$dir/in.pdf" >/dev/null
 adb push "$out/camera.jpg" "$dir/camera.jpg" >/dev/null
 python3 "$root/tests/make_invoice.py" "$out/invoice.pdf" >/dev/null && adb push "$out/invoice.pdf" "$dir/invoice.pdf" >/dev/null
+python3 "$root/tests/make_ua_sample.py" "$out/ua.pdf" >/dev/null && adb push "$out/ua.pdf" "$dir/ua.pdf" >/dev/null
 adb shell rm -rf "$dir/selftest"
 adb logcat -c
 adb shell am start -W -n $pkg/.ViewerActivity \
@@ -122,6 +123,16 @@ if os.path.exists(os.path.join(os.path.dirname(d), "invoice.pdf")) or os.path.ex
         eok = False; print("   ", e)
     print(("  ok   " if eok else "  FAIL ") + "the e-invoice made on the phone: PDF/A-3 with factur-x.xml as its Alternative, the total 2820.30")
     ok = ok and eok
+ut = os.path.join(d, "ua-tagged.pdf")
+if os.path.exists(os.path.join(os.path.dirname(d), "ua.pdf")) or os.path.exists(ut):
+    try:
+        tp = pikepdf.open(ut); kids = list(tp.Root.StructTreeRoot.K.K); fig = [k for k in kids if k.S == "/Figure"]
+        uok = tp.Root.MarkInfo.Marked == True and tp.open_metadata().get("pdfuaid:part") == "1" and str(kids[0].S) == "/H1" and \
+              len(fig) == 1 and str(fig[0].Alt) == "A bar chart: incidents fell in each quarter"
+    except Exception as e:
+        uok = False; print("   ", e)
+    print(("  ok   " if uok else "  FAIL ") + "tagged on the phone for PDF/UA: the structure, the picture's description, PDF/UA in the metadata")
+    ok = ok and uok
 sys.exit(0 if ok else 1)
 PY
 python3 "$root/tests/android/files_check.py" "$out/selftest" "Edited on Android." || fail=1

@@ -183,6 +183,15 @@ public final class Engine {
     public static native String invoiceFormProblems(String form);
     /** A Factur-X PDF/A-3 made of the document and the form, or null with error[0] saying why not. */
     public static native byte[] invoiceMake(long doc, String form, String[] error);
+
+    /** Accessible PDFs (PDF/UA): {the tags plan as text, parts, pictures, pictures without a description, has tags ("1"), meets PDF/UA ("1")}. */
+    public static native String[] uaPlan(long doc);
+    /** The kinds of part a plan line can name. */
+    public static native String uaKinds();
+    /** Tags the document after the edited plan: {"1", notes, parts, pages, pictures, described, annotations, rules still not met}, or {"0", why}. */
+    public static native String[] uaTag(long doc, String plan);
+    /** The PDF/UA check as a PDF report, or null. */
+    public static native byte[] uaReport(long doc);
     // ---- reading mode: the text reflowed to the screen's width ----
     public static final int BLOCK_HEADING = 0, BLOCK_PARAGRAPH = 1, BLOCK_BULLET = 2, BLOCK_TABLE = 3, BLOCK_FIGURE = 4;
     /** The body text's size (points), from the first pages: what makes a line a heading. */

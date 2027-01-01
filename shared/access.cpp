@@ -71,7 +71,8 @@ bool placeholder(const std::wstring& t) {
     std::wstring l;
     for (wchar_t c : t) l += static_cast<wchar_t>(std::towlower(static_cast<wint_t>(c)));
     while (!l.empty() && l.back() == L' ') l.pop_back();
-    if (l.empty() || l == L"untitled" || l == L"untitled document" || l == L"document" || l == L"no title" || l.rfind(L"microsoft word - ", 0) == 0) return true;
+    if (l.empty() || l == L"untitled" || l == L"untitled document" || l == L"document" || l == L"no title" || l == L"(anonymous)" || l == L"anonymous" ||
+        l == L"(untitled)" || l.rfind(L"microsoft word - ", 0) == 0) return true;
     for (const wchar_t* ext : {L".doc", L".docx", L".pdf", L".rtf", L".odt", L".xls", L".xlsx", L".ppt", L".pptx"}) {
         const std::wstring e = ext;
         if (l.size() > e.size() && l.compare(l.size() - e.size(), e.size(), e) == 0) return true;
@@ -107,13 +108,23 @@ std::wstring suggestedTitle(Document& d) {
             if (u > 32 && api.FPDFText_GetFontSize(tp, i) > best) best = api.FPDFText_GetFontSize(tp, i);
         }
         if (best > 0) {
+            // when most of the page is in that size there is no title line: only the first line is taken
+            int bigChars = 0, letters = 0;
+            for (int i = 0; i < n; ++i)
+                if (api.FPDFText_GetUnicode(tp, i) > 32) { ++letters; if (std::abs(api.FPDFText_GetFontSize(tp, i) - best) < 0.6) ++bigChars; }
+            const bool distinct = bigChars * 100 < letters * 40;
             std::wstring t;
-            bool started = false;
+            bool started = false, broken = false;
+            double lastBottom = 0;
             for (int i = 0; i < n && t.size() < 120; ++i) {
                 const unsigned u = api.FPDFText_GetUnicode(tp, i);
                 const bool big = std::abs(api.FPDFText_GetFontSize(tp, i) - best) < 0.6;
-                if (big && u >= 32) { t += static_cast<wchar_t>(u); started = true; }
-                else if (started && (u == L'\r' || u == L'\n' || u == L' ')) t += L' ';
+                double l = 0, r = 0, b = 0, tt = 0;
+                const bool placed = api.FPDFText_GetCharBox(tp, i, &l, &r, &b, &tt) != 0;
+                if (big && u > 32 && broken && placed && lastBottom - tt > best * 0.8) break;   // a line further down: another heading
+                if (big && u >= 32) { t += static_cast<wchar_t>(u); started = true; broken = false; if (placed && u > 32) lastBottom = b; }
+                else if (started && !distinct && (u == L'\r' || u == L'\n')) break;
+                else if (started && (u == L'\r' || u == L'\n' || u == L' ')) { t += L' '; if (u != L' ') broken = true; }
                 else if (started && !big && u > 32) break;
             }
             std::wstring c;

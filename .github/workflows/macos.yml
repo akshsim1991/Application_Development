@@ -107,6 +107,8 @@ jobs:
           run env FEATHER_UI_CHECK="$PWD/ui-web" FEATHER_UI_ACTION=saveForWeb: FEATHER_UI_WEB_TO="$PWD/ui-samples/web.pdf" FEATHER_UI_WAIT=6 "$app" "$PWD/ui-samples/book.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-history" FEATHER_UI_ACTION=showUndoHistory: FEATHER_UI_HISTORY=1 FEATHER_UI_WAIT=6 "$app" "$PWD/ui-samples/book.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-access" FEATHER_UI_ACTION=accessibilityCheck: FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=7 "$app" "$PWD/ui-samples/access.pdf"
+          python3 tests/make_ua_sample.py "$PWD/ui-samples/ua.pdf"
+          run env FEATHER_UI_CHECK="$PWD/ui-uatags" FEATHER_UI_ACTION=uaTags: FEATHER_UI_UA_DESCRIBE="A bar chart: incidents fell in each quarter" FEATHER_UI_UA_TO="$PWD/ui-samples/ua-tagged.pdf" FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=12 "$app" "$PWD/ui-samples/ua.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-einvoice" FEATHER_UI_ACTION=showEInvoice: FEATHER_UI_EINVOICE_TO="$PWD/ui-samples/fx-made.pdf" FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=12 "$app" "$PWD/ui-samples/invoice.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-einvoice2" FEATHER_UI_ACTION=showEInvoice: FEATHER_UI_EINVOICE_REPORT=1 FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=9 "$app" "$PWD/ui-samples/fx-made.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-review" FEATHER_UI_ACTION=reviewComments: FEATHER_UI_REVIEW="Looks right to me." FEATHER_UI_WAIT=8 "$app" "$PWD/ui-samples/search.pdf"
@@ -164,6 +166,8 @@ jobs:
           grep -q "web copy:" ui-web/trace.txt && python3 -c "import pikepdf;p=pikepdf.open('ui-samples/web.pdf');assert p.is_linearized and p.check_linearization() and not p.get_warnings()"   # Fast Web View, checked by qpdf
           grep -q "history: Rotate pages; Insert a blank page; Reverse the page order;" ui-history/trace.txt && grep -q "history: went 3 step(s) back, ok 1, now 0 steps done, 3 undone, 9 pages" ui-history/trace.txt && grep -q "history: went 1 step(s) forward, ok 1, now 1 steps done, 2 undone, 9 pages" ui-history/trace.txt   # named steps, back and forward
           grep -q "access: 13 checks, 8 failed, 3 for a person, 6 fixable" ui-access/trace.txt && grep -q "access: fixed 6, still failed 2" ui-access/trace.txt   # accessibility checked and fixed
+          grep -q "uatags: 11 parts, 1 pictures, 1 without a description, tagged 0, meets 0" ui-uatags/trace.txt && grep -q "uatags: tagged .* 1 pictures (1 described), 1 annotations; still failed $([ -e /System/Library/Fonts/Supplemental/Arial.ttf ] && echo 0 || echo 1)" ui-uatags/trace.txt && grep -q "uatags: saved" ui-uatags/trace.txt && grep -q "uatags: report" ui-uatags/trace.txt   # tagged for PDF/UA, a picture described
+          python3 -c "import pikepdf;p=pikepdf.open('ui-samples/ua-tagged.pdf');k=list(p.Root.StructTreeRoot.K.K);f=[x for x in k if x.S=='/Figure'];assert p.Root.MarkInfo.Marked and p.open_metadata().get('pdfuaid:part')=='1' and str(f[0].Alt)=='A bar chart: incidents fell in each quarter' and str(k[0].S)=='/H1'"
           grep -q "einvoice: present 0" ui-einvoice/trace.txt && grep -q "einvoice: draft with 3 lines" ui-einvoice/trace.txt && grep -q "einvoice: saved" ui-einvoice/trace.txt   # an e-invoice made of an ordinary invoice
           python3 -c "import pikepdf;p=pikepdf.open('ui-samples/fx-made.pdf');assert list(p.attachments)==['factur-x.xml'] and p.open_metadata().get('pdfaid:part')=='3'"
           grep -q "einvoice: present 1 readable 1 errors 0" ui-einvoice2/trace.txt && grep -q "einvoice: report" ui-einvoice2/trace.txt   # and read back, checked, its report opened

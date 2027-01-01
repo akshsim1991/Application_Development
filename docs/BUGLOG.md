@@ -2335,3 +2335,53 @@ build). Every download matches latest.json.
   the build: veraPDF says PDF/A-3B, the official Factur-X 1.09 EN 16931 schematron finds nothing, and the factur-x
   library reads the invoice back; English, French, German invoices and one made by the factur-x library read right.
   The Mac build check makes an e-invoice of the sample invoice from the menu and reads it back.
+
+### B-173 New: accessible PDFs (PDF/UA): tags, reading order, picture descriptions and the PDF/UA check - Feature (all)
+- **Asked:** "Accessible PDFs (PDF/UA): add and fix the hidden labels that tell screen readers what each part of a page
+  is, set the reading order, add picture descriptions, and get a check report saying whether the file meets PDF/UA".
+- **Made:** tagging (shared) reads the pages into parts in reading order (headings with their levels, paragraphs, list
+  items, tables with their cells, figures) and shows them as a plan, one line a part, to put in another order, to say
+  what each part is, to leave out (decoration) and to describe the pictures. Tagging then marks every piece of every
+  page as a part or as decoration, builds the structure tree in the plan's order (Document, H1 to H6, P, L > LI >
+  LBody, Table > TR > TH (column headings) / TD, Figure with its description and box), puts links, form fields and
+  comments in it, and writes the parent tree, the title, the language, "show the title", tab order and the PDF/UA
+  identification in the metadata (with the extension schema PDF/A asks for, so a PDF/A file and a Factur-X invoice
+  stay valid). It is one undo step. Running heads and page numbers repeated on several pages become decoration. A file
+  that has tags already (Word's, LibreOffice's, ours) keeps what they say where they match the pages: the order, the
+  headings and list items, and the pictures' descriptions. The PDF/UA check follows the machine-checkable rules of
+  PDF/UA-1 (the Matterhorn Protocol's): the identification, tags, untagged content, descriptions, headings, tables,
+  lists, roles, annotations, the letters' Unicode values, fonts embedded, layers, the title and language, and what
+  only a person can judge; the report opens in a tab. Windows: Tools > Accessibility: tags (also from the
+  accessibility check); Mac: File > Accessibility: Tags; Android: the menu; iPhone and iPad: More.
+- **Tests:** cli_check (the plan of an untagged report: title, headings, list items, the table, the figure, the running
+  head left out; the check says it does not meet PDF/UA; tagged as read, only the picture's description missing;
+  tagged after an edited plan (a picture described, a heading level put right, a part moved, one left out, the
+  language changed): the check passes, and pikepdf reads the structure, the order, the description, the table's
+  headings, the link, the parent tree, the language and the metadata; the pages drawn the same; opened again, the plan
+  keeps everything; plans with an unknown kind or a part listed twice refused; an e-invoice tagged stays PDF/A-3 and
+  a Factur-X invoice). Checked outside the build: veraPDF finds no PDF/UA-1 failures in the tagged files apart from
+  fonts that are not embedded, which the check reports too (Word's, a Google Docs PDF, a LaTeX paper, a question
+  paper, tables, forms, layers, the PDF/A and Factur-X files pass in full after tagging; tagging a tagged file again
+  passes too); the pages of 15 sample PDFs look the same after tagging (at most 0.06% of pixels differ, from
+  anti-aliasing). The Windows, Mac, Android and iPhone build checks tag the sample with a picture described and read
+  the saved file.
+
+### B-174 Bullets made by Word with its Symbol font were read as part of the paragraph - Low (all)
+- **Found:** tagging a Word document: its list items were tagged as one paragraph.
+- **Root cause:** list items were found only by "•", "-" and "*" at the start of a line. Word writes its bullets with
+  private-use letters of the Symbol and Wingdings fonts (U+F0B7 and others), and other programs use ▪, ◦, ‣, ■, ➢
+  or a dash; a bullet followed by a tab or a no-break space was not seen either.
+- **Fix:** the bullet marks of Word, LibreOffice and common fonts are recognised, followed by a space, a tab or a
+  no-break space. Export to Word and reading mode find the same list items.
+- **Tests:** the Word sample's list items are tagged as a list (veraPDF passes); the engine's Windows comparison and the
+  export checks unchanged.
+
+### B-175 The suggested title took the whole first page, or joined two headings - Low (all)
+- **Found:** tagging files whose letters are all one size (a LaTeX paper's body, Google Docs), and files with a title
+  and a subtitle: the title suggested was a long run of body text, or title and subtitle in one.
+- **Root cause:** the title was taken as every line in the largest size on the first page, however much text that was;
+  "(anonymous)" and "(untitled)" were not seen as titles that are only placeholders.
+- **Fix:** when the largest size is not distinct (it covers 40% of the letters or more), only its first line is taken;
+  otherwise the lines are joined only while they follow one another. Placeholder titles include "(anonymous)" and
+  "(untitled)".
+- **Tests:** the plans of the real-world PDFs (titles checked by hand); cli_check's accessibility section unchanged.

@@ -13,6 +13,8 @@
 #include "fpdf_transformpage.h"
 #include "fpdf_flatten.h"
 #include "fpdf_attachment.h"
+#include "fpdf_structtree.h"
+#include "fpdf_catalog.h"
 
 // Every PDFium function the app calls. Add a name here and it is available as pdfium::api().NAME.
 #define PDFIUM_FUNCS(X)          \
@@ -75,6 +77,21 @@
     X(FPDFPageObj_GetMark) \
     X(FPDFPageObj_CountMarks) \
     X(FPDFPageObj_AddMark) \
+    X(FPDFPageObjMark_SetIntParam) \
+    X(FPDFPageObj_GetMarkedContentID) \
+    X(FPDFPageObjMark_GetParamIntValue) \
+    X(FPDFPageObjMark_CountParams) \
+    X(FPDF_StructTree_GetForPage) \
+    X(FPDFCatalog_IsTagged) \
+    X(FPDF_StructTree_Close) \
+    X(FPDF_StructTree_CountChildren) \
+    X(FPDF_StructTree_GetChildAtIndex) \
+    X(FPDF_StructElement_GetType) \
+    X(FPDF_StructElement_GetAltText) \
+    X(FPDF_StructElement_CountChildren) \
+    X(FPDF_StructElement_GetChildAtIndex) \
+    X(FPDF_StructElement_GetMarkedContentIdCount) \
+    X(FPDF_StructElement_GetMarkedContentIdAtIndex) \
     X(FPDFAnnot_SetURI) \
     X(FPDFAction_GetURIPath) \
     X(FPDFAction_GetType) \

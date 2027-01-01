@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include "about.hpp"
+#include "access.hpp"
 #include "annot.hpp"
 #include "blur.hpp"
 #include "crypto.hpp"
@@ -29,6 +30,7 @@
 #include "impose.hpp"
 #include "search.hpp"
 #include "sensitive.hpp"
+#include "textpdf.hpp"
 #include "topdf.hpp"
 
 namespace {
@@ -1074,6 +1076,51 @@ JNIEXPORT jbyteArray FN(invoiceMake)(JNIEnv* env, jclass, jlong h, jstring form,
     if (h && einvoice::makeFromForm(docOf(h)->d, wstr(env, form), pdf, err)) return jbytes(env, pdf);
     if (error && env->GetArrayLength(error) > 0) env->SetObjectArrayElement(error, 0, jstr(env, err));
     return nullptr;
+}
+
+// ---- accessible PDFs (PDF/UA): the tags plan read from the pages, edited and applied; the PDF/UA check ----
+// the plan's text, its parts, pictures, pictures without a description, whether the file has tags, whether it meets PDF/UA
+JNIEXPORT jobjectArray FN(uaPlan)(JNIEnv* env, jclass, jlong h) {
+    LOCK;
+    if (!h) return strings(env, {});
+    Document& d = docOf(h)->d;
+    const a11y::TagPlan p = a11y::planTags(d);
+    int pictures = 0, undescribed = 0;
+    for (const auto& t : p.tags)
+        if (t.kind == a11y::Tag::Figure) { ++pictures; undescribed += t.alt.empty(); }
+    return strings(env, {a11y::planText(p), std::to_wstring(p.tags.size()), std::to_wstring(pictures), std::to_wstring(undescribed),
+                         p.tagged ? L"1" : L"0", a11y::meetsUA(a11y::checkUA(d)) ? L"1" : L"0"});
+}
+
+JNIEXPORT jstring FN(uaKinds)(JNIEnv* env, jclass) { return jstr(env, a11y::planKinds()); }
+
+// Tags the document after the edited plan (one undo step): {"1", notes, parts, pages, pictures, described, annotations,
+// the rules still not met (one a line)}, or {"0", why: a plan line that cannot be read, or why it could not be tagged}.
+JNIEXPORT jobjectArray FN(uaTag)(JNIEnv* env, jclass, jlong h, jstring plan) {
+    LOCK;
+    if (!h) return strings(env, {L"0", L"No document."});
+    Document& d = docOf(h)->d;
+    a11y::TagPlan p = a11y::planTags(d);
+    std::wstring problem;
+    if (!a11y::readPlan(wstr(env, plan), p, problem)) return strings(env, {L"0", problem});
+    a11y::TagResult r;
+    if (!a11y::applyTags(d, p, r, problem)) return strings(env, {L"0", L"The document could not be tagged. " + problem});
+    std::wstring notes, left;
+    for (const auto& n : r.notes) notes += n + L"\n";
+    for (const auto& i : a11y::checkUA(d))
+        if (i.result == a11y::Result::Failed) left += i.rule + L": " + i.detail + L"\n";
+    return strings(env, {L"1", notes, std::to_wstring(r.elements), std::to_wstring(r.pages), std::to_wstring(r.figures), std::to_wstring(r.described),
+                         std::to_wstring(r.annotations), left});
+}
+
+// The PDF/UA check as a PDF report, or null.
+JNIEXPORT jbyteArray FN(uaReport)(JNIEnv* env, jclass, jlong h) {
+    LOCK;
+    if (!h) return nullptr;
+    Document& d = docOf(h)->d;
+    std::vector<unsigned char> pdf;
+    if (!textpdf::build(a11y::reportUA(a11y::checkUA(d), d.title()), true, pdf).ok) return nullptr;
+    return jbytes(env, pdf);
 }
 
 JNIEXPORT jstring FN(feedbackAddress)(JNIEnv* env, jclass) { return jstr(env, about::kFeedbackAddress); }

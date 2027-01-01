@@ -9,6 +9,7 @@
 #import "FPComments.h"
 #import "FPReading.h"
 #import "FPInvoice.h"
+#import "FPUaTags.h"
 #import "FPPagesView.h"
 #import "FPFiles.h"
 #import "FPScan.h"
@@ -509,6 +510,42 @@
             [v dismissViewControllerAnimated:NO completion:nil];
             inv = nil;
             [v closeTab:v.tabCount - 1];
+            [v closeTab:v.tabCount - 1];
+            [v switchToTab:0];
+            [me check:@"back to the first document" ok:v.tabCount == tabsBefore && v.document == doc];
+        }];
+    }
+    // ---- accessible PDFs (PDF/UA): the tags plan, a picture described, tagged, the report opened, the tagged file kept ----
+    NSString* uaPath = [[_in stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"ua.pdf"];
+    if ([NSFileManager.defaultManager fileExistsAtPath:uaPath]) {
+        __block FPUaTagsController* ua = nil;
+        __block NSInteger tabsBefore = 0;
+        __block FPDoc uaDoc = NULL;
+        [self step:@"pdf/ua: an untagged report" do:^{ tabsBefore = v.tabCount; [v openPath:uaPath]; }];
+        [self step:@"pdf/ua plan" when:^BOOL { return v.tabCount == tabsBefore + 1 && v.document != NULL && v.document != doc; } do:^{
+            uaDoc = v.document;
+            ua = [v showUaTags];
+            NSArray<NSString*>* p = ua.plan;
+            [me check:[NSString stringWithFormat:@"its plan: 11 parts, a picture without a description, not PDF/UA (%@)", p.count == 6 ? [[p subarrayWithRange:NSMakeRange(1, 5)] componentsJoinedByString:@" "] : @""]
+                   ok:p.count == 6 && [p[1] isEqualToString:@"11"] && [p[3] isEqualToString:@"1"] && [p[5] isEqualToString:@"0"] && [p[0] containsString:@"#7 Figure:\n"]];
+        }];
+        [self step:@"pdf/ua plan shown" when:^BOOL { return ua.isViewLoaded; } do:^{
+            [me shot:@"09-pdfua-plan"];
+            ua.textView.text = [ua.textView.text stringByReplacingOccurrencesOfString:@"#7 Figure:\n" withString:@"#7 Figure: A bar chart: incidents fell in each quarter\n"];
+            const BOOL tagged = [ua tagNow];
+            NSArray<NSString*>* r = ua.result;
+            [me check:[NSString stringWithFormat:@"tagged: %@ parts, %@ picture (%@ described); still not met: %@", r.count == 8 ? r[2] : @"", r.count == 8 ? r[4] : @"",
+                                                  r.count == 8 ? r[5] : @"", r.count == 8 ? r[7] : (r.count > 1 ? r[1] : @"")]
+                   ok:tagged && r.count == 8 && [r[5] isEqualToString:@"1"] && [FPEngine isModified:uaDoc]];
+            NSData* bytes = [FPEngine bytesToSave:uaDoc];
+            if (bytes) [bytes writeToFile:[self->_out stringByAppendingPathComponent:@"ua-tagged.pdf"] atomically:YES];
+        }];
+        [self step:@"pdf/ua report" when:^BOOL { return v.tabCount == tabsBefore + 2 && v.presentedViewController == nil && v.document != NULL; } do:^{
+            [me shot:@"09-pdfua-report"];
+            [me check:@"the PDF/UA report opens in a tab" ok:v.document != uaDoc];
+            ua = nil;
+            [v closeTab:v.tabCount - 1];
+            [FPEngine markSaved:uaDoc];
             [v closeTab:v.tabCount - 1];
             [v switchToTab:0];
             [me check:@"back to the first document" ok:v.tabCount == tabsBefore && v.document == doc];

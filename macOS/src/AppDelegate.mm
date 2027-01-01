@@ -351,6 +351,7 @@ static NSMenu* submenu(NSMenu* bar, NSString* title) {
     add(m, @"Layers (Show or Hide)\u2026", @selector(showLayers:), nil);
     add(m, @"Fonts Used\u2026", @selector(showFonts:), nil);
     add(m, @"Accessibility: Check and Fix\u2026", @selector(accessibilityCheck:), nil);
+    add(m, @"Accessibility: Tags, Reading Order and Picture Descriptions (PDF/UA)\u2026", @selector(uaTags:), nil);
     add(m, @"E-invoice (ZUGFeRD / Factur-X)\u2026", @selector(showEInvoice:), nil);
 
     m = submenu(bar, @"Edit");

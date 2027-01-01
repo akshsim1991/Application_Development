@@ -873,6 +873,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         menu.add(0, M_BLUR_FIND, 9, "Find and blur out…")
         menu.add(0, M_SENSITIVE, 9, "Find sensitive information…")
         menu.add(0, M_EINVOICE, 9, "E-invoice (ZUGFeRD / Factur-X)…")
+        menu.add(0, M_UATAGS, 9, "Accessibility tags (PDF/UA)…")
         menu.add(0, M_REDACT, 9, "Redact the marked areas…")
         menu.add(0, M_SCAN, 13, "Scan with the camera…")
         menu.add(0, M_OPEN, 13, "Open another PDF…")
@@ -890,7 +891,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
     private fun updateMenus() {
         val m = menuRef ?: return
         val open = doc != 0L
-        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_RENAME, M_EXPORT, M_BLUR_FIND, M_SENSITIVE, M_COMMENTS, M_PRINT, M_READING, M_EINVOICE))
+        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_RENAME, M_EXPORT, M_BLUR_FIND, M_SENSITIVE, M_COMMENTS, M_PRINT, M_READING, M_EINVOICE, M_UATAGS))
             m.findItem(id)?.isEnabled = open
         m.findItem(M_REDACT)?.isEnabled = open && Engine.redactionMarks(doc).isNotEmpty()
         m.findItem(M_UNDO)?.isEnabled = open && Engine.canUndo(doc)
@@ -923,6 +924,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             M_PRINT -> printing.show()
             M_READING -> reading.show()
             M_EINVOICE -> einvoice.show()
+            M_UATAGS -> uaTags.show()
             M_REDACT -> applyRedactions()
             M_SCAN -> startScan()
             M_SETTINGS -> Settings.show(this)
@@ -1450,6 +1452,8 @@ class ViewerActivity : Activity(), DocumentView.Listener {
 
     /** E-invoices: the one inside shown and checked, or one made of an ordinary invoice (EInvoice.kt). */
     val einvoice by lazy { EInvoice(this) }
+    /** Accessible PDFs: the tags plan, picture descriptions, the PDF/UA check (UaTags.kt). */
+    val uaTags by lazy { UaTags(this) }
 
     /** Print, Print as a booklet, Print as a poster (Printing.kt). */
     val printing by lazy { Printing(this) }
@@ -1649,6 +1653,6 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         private const val REQ_SCAN = 3
         private const val REQ_CREATE = 4
         private const val M_EXPORT = 17; private const val M_BLUR_FIND = 18; private const val M_SENSITIVE = 19; private const val M_REDACT = 20
-        private const val M_SCAN = 21; private const val M_RENAME = 22; private const val M_COMMENTS = 23; private const val M_PRINT = 24; private const val M_READING = 25; private const val M_EINVOICE = 26
+        private const val M_SCAN = 21; private const val M_RENAME = 22; private const val M_COMMENTS = 23; private const val M_PRINT = 24; private const val M_READING = 25; private const val M_EINVOICE = 26; private const val M_UATAGS = 27
     }
 }

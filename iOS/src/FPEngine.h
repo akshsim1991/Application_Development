@@ -170,6 +170,17 @@ typedef NS_ENUM(int, FPExport) { FPExportPNG = 0, FPExportJPEG = 1, FPExportText
 /// A Factur-X PDF/A-3 made of the document and the form, or nil with `error` saying why not.
 + (nullable NSData*)invoiceMake:(FPDoc)doc form:(NSString*)form error:(NSString* _Nullable * _Nullable)error;
 
+// ---- accessible PDFs (PDF/UA, shared/tagging): the tags plan read from the pages, edited and applied; the check ----
+/// {the tags plan as text, parts, pictures, pictures without a description, has tags ("1"), meets PDF/UA ("1")}
++ (NSArray<NSString*>*)uaPlan:(FPDoc)doc;
+/// The kinds of part a plan line can name.
++ (NSString*)uaKinds;
+/// Tags the document after the edited plan (one undo step): {"1", notes, parts, pages, pictures, described, annotations,
+/// the rules still not met}, or {"0", why}.
++ (NSArray<NSString*>*)uaTag:(FPDoc)doc plan:(NSString*)plan;
+/// The PDF/UA check as a PDF report.
++ (nullable NSData*)uaReport:(FPDoc)doc;
+
 // ---- printing (shared/impose): the sheets handed to the system's print window ----
 /// The pages as they print: comments, drawings and filled fields made part of them.
 + (nullable NSData*)printCopy:(FPDoc)doc;

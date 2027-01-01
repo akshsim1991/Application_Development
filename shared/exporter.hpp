@@ -31,6 +31,8 @@ struct ReadingBlock {
     std::wstring text;                                // a heading, a paragraph or a bullet item (lines joined)
     std::vector<std::vector<std::wstring>> rows;      // a table's rows of cells
     double left = 0, bottom = 0, right = 0, top = 0;  // its place on the page (points); a figure is that part of the page
+    struct Box { double left, bottom, right, top; };
+    std::vector<std::vector<Box>> cells;              // a table's cells, as `rows`
 };
 // The size of the body text (points), from the first pages: what makes a line a heading.
 double readingBodySize(Document& d);

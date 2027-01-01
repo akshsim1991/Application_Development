@@ -535,6 +535,47 @@ int run(std::vector<std::wstring> files) {
         const std::string u = platform::utf8(rep);
         return Document::writeFile(files[2], std::vector<unsigned char>(u.begin(), u.end())) == SaveResult::Ok ? 0 : 4;
     }
+    if (!files.empty() && (files[0] == L"--ua-plan" || files[0] == L"--ua-tag" || files[0] == L"--ua-check")) {
+        // --ua-plan in.pdf out.txt : the parts of the pages in reading order, as the plan's text
+        // --ua-tag in.pdf plan.txt|auto out.pdf [result.txt] : tagged after the plan (edited or as read); exit 5 when the plan is wrong
+        // --ua-check in.pdf out.txt [report.pdf] : id|passed/failed/person|detail per check; exit 5 when it does not meet PDF/UA
+        if (files.size() < 3) return 2;
+        Document doc;
+        if (doc.open(files[1]) != OpenResult::Ok) return 3;
+        auto writeText = [](const std::wstring& path, const std::wstring& t) {
+            const std::string u = platform::utf8(t);
+            return Document::writeFile(path, std::vector<unsigned char>(u.begin(), u.end())) == SaveResult::Ok;
+        };
+        if (files[0] == L"--ua-plan") return writeText(files[2], a11y::planText(a11y::planTags(doc))) ? 0 : 4;
+        if (files[0] == L"--ua-tag") {
+            if (files.size() < 4) return 2;
+            a11y::TagPlan plan = a11y::planTags(doc);
+            std::wstring problem;
+            if (files[2] != L"auto" && !a11y::readPlan(platform::readTextFile(files[2]), plan, problem)) { std::fputs((platform::utf8(problem) + "\n").c_str(), stderr); return 5; }
+            a11y::TagResult res;
+            std::wstring error;
+            if (!a11y::applyTags(doc, plan, res, error)) { std::fputs((platform::utf8(error) + "\n").c_str(), stderr); return 6; }
+            std::vector<unsigned char> bytes;
+            if (!doc.serialize(bytes) || Document::writeFile(files[3], bytes) != SaveResult::Ok) return 4;
+            if (files.size() > 4) {
+                std::wstring t = L"pages " + std::to_wstring(res.pages) + L"\nelements " + std::to_wstring(res.elements) + L"\nfigures " + std::to_wstring(res.figures) +
+                                 L"\ndescribed " + std::to_wstring(res.described) + L"\nannotations " + std::to_wstring(res.annotations) + L"\n";
+                for (const auto& n : res.notes) t += L"note " + n + L"\n";
+                if (!writeText(files[4], t)) return 4;
+            }
+            return 0;
+        }
+        const auto items = a11y::checkUA(doc);
+        std::wstring t;
+        for (const auto& i : items)
+            t += platform::wide(i.id) + L"|" + (i.result == a11y::Result::Passed ? L"passed" : i.result == a11y::Result::Failed ? L"failed" : L"person") + L"|" + i.detail + L"\n";
+        if (!writeText(files[2], t)) return 4;
+        if (files.size() > 3) {
+            std::vector<unsigned char> pdf;
+            if (!textpdf::build(a11y::reportUA(items, doc.title()), true, pdf).ok || Document::writeFile(files[3], pdf) != SaveResult::Ok) return 4;
+        }
+        return a11y::meetsUA(items) ? 0 : 5;
+    }
     if (!files.empty() && files[0] == L"--access") {
         // --access in.pdf out.txt [fixed.pdf] : id|passed/failed/person|fixable per check; with fixed.pdf, fixes then checks again
         if (files.size() < 3) return 2;

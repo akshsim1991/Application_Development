@@ -50,5 +50,6 @@ p = pikepdf.open(f"{w}/plain.pdf")
 p.save(f"{w}/locked.pdf", encryption=pikepdf.Encryption(user="s3cret", owner="owner-pw", R=6))
 PY
 python3 "$root/tests/make_invoice.py" "$work/invoice.pdf" >/dev/null
+python3 "$root/tests/make_ua_sample.py" "$work/ua.pdf" >/dev/null
 FEATHER_PDFIUM="$root/third_party/pdfium-linux/lib/libpdfium.so" \
   java -Djava.library.path="$build" -cp "$work/classes" BridgeCheck "$work"

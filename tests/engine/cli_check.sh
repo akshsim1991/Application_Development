@@ -513,6 +513,89 @@ XML
 "$prog" --invoice "$W/ubl.xml" "$W/ubl.txt" </dev/null >/dev/null 2>&1; rc=$?
 check "an XRechnung in UBL is read and adds up" "[ $rc -eq 0 ] && grep -q '^Profile: XRechnung 3.0' '$W/ubl.txt' && grep -q 'Kontor Ruhr GmbH' '$W/ubl.txt' && grep -q 'Beratung' '$W/ubl.txt' && ! grep -q '^ERROR' '$W/ubl.txt'"
 
+echo "accessible PDFs (PDF/UA): tags made from the pages, a plan edited, the check"
+uaembedded=$(python3 "$root/tests/make_ua_sample.py" "$W/ua.pdf")
+run --ua-plan "$W/ua.pdf" "$W/ua-plan.txt"
+check "the plan: title, headings, paragraphs, list items, a table, a figure; running heads and page numbers left out" "grep -qx 'Title: Annual Safety Report' '$W/ua-plan.txt' && grep -qx '#1 Heading 1: Annual Safety Report' '$W/ua-plan.txt' && grep -qx '#2 Heading 2: Summary' '$W/ua-plan.txt' && grep -qx '#5 List item: New lifting rules for the cranes' '$W/ua-plan.txt' && grep -qx '#7 Figure:' '$W/ua-plan.txt' && grep -q '^#10 Table: Quarter | Minor | Serious (5 rows)' '$W/ua-plan.txt' && ! grep -q 'Harbour Works\|^#.*Page [12]$' '$W/ua-plan.txt'"
+"$prog" --ua-check "$W/ua.pdf" "$W/ua-check0.txt" </dev/null >/dev/null 2>&1; rc=$?
+check "untagged: the check says it does not meet PDF/UA" "[ $rc -eq 5 ] && grep -q '^tagged|failed' '$W/ua-check0.txt' && grep -q '^ua-id|failed' '$W/ua-check0.txt' && grep -q '^content|failed' '$W/ua-check0.txt'"
+"$prog" --ua-tag "$W/ua.pdf" auto "$W/ua-auto.pdf" "$W/ua-auto.txt" </dev/null >/dev/null 2>&1; rc=$?
+"$prog" --ua-check "$W/ua-auto.pdf" "$W/ua-check1.txt" </dev/null >/dev/null 2>&1; rc2=$?
+check "tagged as read: everything tagged, only the picture's description missing" "[ $rc -eq 0 ] && [ $rc2 -eq 5 ] && grep -q '^content|passed' '$W/ua-check1.txt' && grep -q '^alt|failed' '$W/ua-check1.txt' && [ \$(grep -c '|failed|' '$W/ua-check1.txt') -eq \$([ -n '$uaembedded' ] && echo 1 || echo 2) ] && grep -qx 'annotations 1' '$W/ua-auto.txt'"
+python3 - "$W/ua-plan.txt" "$W/ua-edited.txt" <<'PY'
+import sys
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+lines = [l.replace("#7 Figure:", "#7 Figure: A bar chart: incidents fell in each quarter") for l in lines]
+lines = [l.replace("#2 Heading 2:", "#2 Heading 3:") for l in lines]            # a level skipped: put right when tagged
+i9 = next(i for i, l in enumerate(lines) if l.startswith("#9 ")); i11 = next(i for i, l in enumerate(lines) if l.startswith("#11 "))
+l11 = lines.pop(i11); lines.insert(i9, l11)                                          # the note before the table's heading
+lines = [l for l in lines if not l.startswith("#8 ")]                               # the web address: not read
+lines = [l.replace("Language: en-US", "Language: en-GB") for l in lines]
+open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines))
+PY
+"$prog" --ua-tag "$W/ua.pdf" "$W/ua-edited.txt" "$W/ua-tagged.pdf" "$W/ua-tagged.txt" </dev/null >/dev/null 2>&1; rc=$?
+"$prog" --ua-check "$W/ua-tagged.pdf" "$W/ua-check2.txt" "$W/ua-report.pdf" </dev/null >/dev/null 2>&1; rc2=$?
+check "tagged after the edited plan: the check passes$([ -z "$uaembedded" ] && echo ' (but for the fonts, not embedded here)')" "[ $rc -eq 0 ] && grep -qx 'described 1' '$W/ua-tagged.txt' && grep -q '^alt|passed' '$W/ua-check2.txt' && grep -q '^headings|passed' '$W/ua-check2.txt' && if [ -n '$uaembedded' ]; then [ $rc2 -eq 0 ]; else [ \$(grep -c '|failed|' '$W/ua-check2.txt') -eq 1 ] && grep -q '^fonts|failed' '$W/ua-check2.txt'; fi && [ -s '$W/ua-report.pdf' ]"
+check "the tags in the file (pikepdf): order, kinds, description, table headings, the link, parent tree, language, PDF/UA in the metadata" "python3 -c \"
+import pikepdf
+p = pikepdf.open('$W/ua-tagged.pdf')
+r = p.Root; t = r.StructTreeRoot
+assert r.MarkInfo.Marked == True and str(r.Lang) == 'en-GB' and r.ViewerPreferences.DisplayDocTitle == True
+assert str(p.docinfo.Title) == 'Annual Safety Report'
+m = p.open_metadata(); assert m.get('pdfuaid:part') == '1' and 'Annual Safety Report' in str(m.get('dc:title'))
+kids = list(t.K.K)
+kinds = [str(k.S) for k in kids]
+assert kinds == ['/H1', '/H2', '/P', '/H2', '/L', '/Figure', '/Link', '/P', '/H2', '/Table'], kinds   # (the link's text is not read: the link alone)
+assert str(kids[5].Alt) == 'A bar chart: incidents fell in each quarter' and '/BBox' in kids[5].A
+rows = list(kids[9].K); assert len(rows) == 5 and all(str(c.S) == '/TH' and c.A.Scope == '/Column' for c in rows[0].K) and str(rows[1].K[0].S) == '/TD'
+assert [str(x.S) for x in kids[4].K] == ['/LI', '/LI'] and str(kids[4].K[0].K.S) == '/LBody'
+def links(e):
+    if isinstance(e, pikepdf.Dictionary):
+        if e.get('/S') == '/Link': yield e
+        k = e.get('/K')
+        for x in (k if isinstance(k, pikepdf.Array) else [k] if k is not None else []): yield from links(x)
+ls = list(links(t.K)); assert len(ls) == 1 and [x for x in ls[0].K][0].Type == '/OBJR'
+a = p.pages[0].Annots[0]; assert a.StructParent >= 2 and p.pages[0].Tabs == '/S' and p.pages[0].StructParents == 0 and p.pages[1].StructParents == 1
+nums = list(t.ParentTree.Nums); assert nums[0] == 0 and len(nums[1]) > 5 and nums[2] == 1
+c = p.pages[0].Contents.read_bytes(); assert b'/Artifact BMC' in c and b'/H1 <</MCID 0>> BDC' in c
+\""
+if python3 -c "import pypdfium2" 2>/dev/null; then
+  check "the pages look as before (drawn by PDFium)" "python3 -c \"
+import pypdfium2 as pdfium
+from PIL import ImageChops
+a, b = pdfium.PdfDocument('$W/ua.pdf'), pdfium.PdfDocument('$W/ua-tagged.pdf')
+for i in range(len(a)):
+    x = a[i].render(scale=1).to_pil().convert('L'); y = b[i].render(scale=1).to_pil().convert('L')
+    d = ImageChops.difference(x, y).point(lambda v: 255 if v > 40 else 0)
+    assert d.getbbox() is None or sum(d.histogram()[255:]) < x.size[0] * x.size[1] * 0.001, i
+\""
+fi
+"$prog" --ua-plan "$W/ua-tagged.pdf" "$W/ua-plan2.txt" </dev/null >/dev/null 2>&1
+check "opened again: the plan keeps the order, the kinds, the description and what was left out" "grep -qx '#7 Figure: A bar chart: incidents fell in each quarter' '$W/ua-plan2.txt' && grep -qx '#8 Decoration: More at https://example.org/safety' '$W/ua-plan2.txt' && grep -qx '#2 Heading 2: Summary' '$W/ua-plan2.txt' && [ \$(grep -n '^#11 ' '$W/ua-plan2.txt' | cut -d: -f1) -lt \$(grep -n '^#9 ' '$W/ua-plan2.txt' | cut -d: -f1) ] && grep -qx 'Language: en-GB' '$W/ua-plan2.txt'"
+printf 'Title: Report\n#1 Headline: Annual Safety Report\n' > "$W/ua-bad.txt"
+"$prog" --ua-tag "$W/ua.pdf" "$W/ua-bad.txt" "$W/ua-bad.pdf" </dev/null >/dev/null 2>"$W/ua-bad.err"; rc=$?
+check "a plan with an unknown kind is refused, saying which line" "[ $rc -eq 5 ] && grep -q 'Line 2' '$W/ua-bad.err' && grep -q 'Headline' '$W/ua-bad.err' && [ ! -e '$W/ua-bad.pdf' ]"
+printf 'Title: Report\n#1 Paragraph: a\n#1 Paragraph: b\n' > "$W/ua-bad.txt"
+"$prog" --ua-tag "$W/ua.pdf" "$W/ua-bad.txt" "$W/ua-bad.pdf" </dev/null >/dev/null 2>"$W/ua-bad.err"; rc=$?
+check "a part listed twice is refused" "[ $rc -eq 5 ] && grep -q 'listed twice' '$W/ua-bad.err'"
+if [ -n "$embedded" ]; then
+  "$prog" --ua-tag "$W/fx.pdf" auto "$W/fx-ua.pdf" </dev/null >/dev/null 2>&1; rc=$?
+  "$prog" --invoice "$W/fx-ua.pdf" "$W/fx-ua.txt" </dev/null >/dev/null 2>&1; rc2=$?
+  check "an e-invoice tagged: still PDF/A-3 with its Factur-X XML, PDF/UA named in its metadata with the schema PDF/A asks for" "[ $rc -eq 0 ] && [ $rc2 -eq 0 ] && python3 -c \"
+import pikepdf
+p = pikepdf.open('$W/fx-ua.pdf'); m = p.open_metadata()
+assert m.get('pdfaid:part') == '3' and m.get('pdfuaid:part') == '1'
+x = p.Root.Metadata.read_bytes().decode('utf-8'); assert x.count('http://www.aiim.org/pdfua/ns/id/</pdfaSchema:namespaceURI>') == 1 and 'factur-x.xml' in x
+\""
+fi
+if [ -n "${FEATHER_VERAPDF:-}" ]; then
+  check "veraPDF: PDF/UA-1$([ -z "$uaembedded" ] && echo ', all but the fonts')" "$FEATHER_VERAPDF --flavour ua1 --format xml '$W/ua-tagged.pdf' 2>/dev/null | python3 -c \"
+import sys, re
+s = sys.stdin.read(); bad = set(re.findall(r'clause=.([0-9.]+).[^>]*status=.failed', s))
+assert bad <= ({'7.21.4.1'} if not '$uaembedded' else set()), bad
+\""
+fi
+
 echo "read aloud: words on the page, sentences"
 run --readaloud "$W/version1.pdf" "$W/ra.txt"
 check "each word found on its page"  "grep -q '^Payment=1:Payment$' '$W/ra.txt' && grep -q '^Second=2:Second$' '$W/ra.txt' && grep -q '^Final=3:Final$' '$W/ra.txt'"

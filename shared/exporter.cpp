@@ -126,9 +126,14 @@ int headingLevel(const Line& l, double body) {
 }
 
 bool isBullet(const std::wstring& t, std::wstring& rest) {
-    if (t.size() > 2 && (t[0] == L'•' || t[0] == L'-' || t[0] == L'*' || t[0] == L'●' || t[0] == L'▪') && t[1] == L' ') {
-        rest = t.substr(2);
-        return true;
+    // (Word and LibreOffice write their bullets in the Symbol and Wingdings fonts, as private-use characters)
+    static const wchar_t marks[] = {L'•', L'-', L'*', L'●', L'▪', 0x25E6, 0x2023, 0x2013, 0x25A0, 0x25AA, 0x2043, 0x27A2,
+                                    0xF0B7, 0xF0A7, 0xF076, 0xF0D8, 0xF0FC, 0xF0A8, 0xF06E, 0xF0E0, 0xF0A2, 0};
+    const bool mark = t.size() > 2 && std::wcschr(marks, t[0]) != nullptr;
+    if (mark && (t[1] == L' ' || t[1] == L'\t' || t[1] == 0xA0)) {
+        size_t i = 1;
+        while (i < t.size() && (t[i] == L' ' || t[i] == L'\t' || t[i] == 0xA0)) ++i;
+        if (i < t.size()) { rest = t.substr(i); return true; }
     }
     size_t i = 0;
     while (i < t.size() && iswdigit(t[i])) ++i;
@@ -155,6 +160,8 @@ struct Block {
     std::vector<Line> lines;                         // paragraph lines
     std::vector<std::vector<std::wstring>> rows;     // table rows
     double x0 = 0, x1 = 0, top = 0, bottom = 0;      // a table's place on the page
+    struct CellBox { double x0, x1, top, bottom; };
+    std::vector<std::vector<CellBox>> cells;         // where each cell of `rows` is
 };
 
 std::vector<Block> blocksOf(const std::vector<Line>& lines, bool wantTables, double body);
@@ -194,10 +201,12 @@ std::vector<Block> blocksOf(const std::vector<Line>& lines, bool wantTables, dou
                     Block b; b.table = true;
                     b.x0 = lines[i].x0; b.x1 = lines[i].x1; b.top = lines[i].top; b.bottom = lines[j - 1].bottom;
                     for (size_t k = i; k < j; ++k) { b.x0 = std::min(b.x0, lines[k].x0); b.x1 = std::max(b.x1, lines[k].x1); }
-                    for (auto& r : rows) {
+                    for (size_t r = 0; r < rows.size(); ++r) {
                         std::vector<std::wstring> row;
-                        for (auto& c : r) row.push_back(c.text);
+                        std::vector<Block::CellBox> boxes;
+                        for (auto& c : rows[r]) { row.push_back(c.text); boxes.push_back({c.x0, c.x1, lines[i + r].top, lines[i + r].bottom}); }
                         b.rows.push_back(std::move(row));
+                        b.cells.push_back(std::move(boxes));
                     }
                     blocks.push_back(std::move(b));
                     i = j;
@@ -561,6 +570,10 @@ std::vector<ReadingBlock> readingPage(Document& d, int page, double body) {
             ReadingBlock r;
             r.kind = ReadingBlock::Table;
             r.rows = b.rows;
+            for (const auto& row : b.cells) {
+                r.cells.emplace_back();
+                for (const auto& c : row) r.cells.back().push_back({c.x0, c.bottom, c.x1, c.top});
+            }
             r.left = b.x0; r.right = b.x1; r.top = b.top; r.bottom = b.bottom;
             out.push_back(std::move(r));
             continue;

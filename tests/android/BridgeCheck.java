@@ -223,6 +223,28 @@ public class BridgeCheck {
         if (fd != 0) Engine.close(fd);
         Engine.close(iv);
 
+        System.out.println("accessible PDFs (PDF/UA)");
+        long ua = Engine.open(w + "/ua.pdf", "", r);
+        check("the untagged report opens", ua != 0);
+        String[] up = ua == 0 ? new String[0] : Engine.uaPlan(ua);
+        check("its plan: 11 parts, a picture without a description, no tags, not PDF/UA (" + (up.length == 6 ? up[1] + " " + up[2] + " " + up[3] + " " + up[4] + " " + up[5] : "") + ")",
+              up.length == 6 && up[1].equals("11") && up[2].equals("1") && up[3].equals("1") && up[4].equals("0") && up[5].equals("0") &&
+              up[0].contains("#1 Heading 1: Annual Safety Report\n") && up[0].contains("#7 Figure:\n") && !up[0].contains("Harbour Works"));
+        check("the kinds a line can name", Engine.uaKinds().contains("List item"));
+        String[] bad = ua == 0 ? new String[0] : Engine.uaTag(ua, "Title: Report\n#1 Headline: x\n");
+        check("a plan with an unknown kind is refused (" + (bad.length > 1 ? bad[1] : "") + ")", bad.length == 2 && bad[0].equals("0") && bad[1].contains("Headline") && !Engine.isModified(ua));
+        String[] ut = ua == 0 || up.length != 6 ? new String[0] : Engine.uaTag(ua, up[0].replace("#7 Figure:\n", "#7 Figure: A bar chart: incidents fell in each quarter\n"));
+        check("tagged after the plan with the picture described (" + String.join("|", ut).replace('\n', ' ') + ")",
+              ut.length == 8 && ut[0].equals("1") && ut[3].equals("2") && ut[4].equals("1") && ut[5].equals("1") && ut[6].equals("1") && Engine.isModified(ua));
+        String[] again = ua == 0 ? new String[0] : Engine.uaPlan(ua);
+        check("then the plan keeps the description and the file has tags", again.length == 6 && again[0].contains("#7 Figure: A bar chart: incidents fell in each quarter\n") && again[4].equals("1") && again[3].equals("0"));
+        byte[] urep = ua == 0 ? null : Engine.uaReport(ua);
+        check("the PDF/UA report", urep != null && urep.length > 1000);
+        byte[] ub = ua == 0 ? null : Engine.bytesToSave(ua);
+        if (ub != null) java.nio.file.Files.write(java.nio.file.Paths.get(w + "/ua-tagged.pdf"), ub);
+        check("saved", ub != null && new String(ub, java.nio.charset.StandardCharsets.ISO_8859_1).contains("/StructTreeRoot"));
+        if (ua != 0) Engine.close(ua);
+
         System.out.println("comments: replies, resolved, filters");
         String[] cm = Engine.comments(d, 0, "", "", -1, "");
         check("the comments listed (" + (cm.length - 3) + " of " + cm[2] + "), their kinds (" + cm[1].replace('\u001F', ';') + ")",

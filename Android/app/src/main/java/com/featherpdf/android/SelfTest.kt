@@ -298,6 +298,36 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
                 check("back to the first document", a.tabCount == 1 && a.documentHandle == doc)
             }
         }
+        // ---- accessible PDFs (PDF/UA): the tags plan, a picture described, tagged, the report, kept ----
+        val uaFile = File(File(a.intent.getStringExtra(ViewerActivity.EXTRA_PATH) ?: "").parentFile, "ua.pdf")
+        if (uaFile.exists()) {
+            step("pdf/ua: an untagged report") { a.openPathInTab(uaFile.path) }
+            stepWhen("pdf/ua plan", { a.tabCount == 2 && a.documentHandle != 0L && a.documentHandle != doc }) {
+                a.uaTags.show()
+                val p = a.uaTags.plan
+                check("its plan: 11 parts, a picture without a description, not PDF/UA (${p.drop(1).joinToString(" ")})",
+                      p.size == 6 && p[1] == "11" && p[3] == "1" && p[5] == "0" && a.uaTags.planBox?.text?.contains("#7 Figure:\n") == true)
+            }
+            step("pdf/ua plan picture") { shot("09-pdfua-plan") }
+            step("pdf/ua tagged") {
+                val text = a.uaTags.planBox?.text?.toString() ?: ""
+                a.uaTags.dialog?.dismiss()
+                val r = a.uaTags.tag(text.replace("#7 Figure:\n", "#7 Figure: A bar chart: incidents fell in each quarter\n"))
+                check("tagged: ${r.getOrNull(2)} parts, ${r.getOrNull(4)} picture (${r.getOrNull(5)} described); still not met: ${r.getOrNull(7)?.trim()}",
+                      r.getOrNull(0) == "1" && r.getOrNull(5) == "1" && Engine.isModified(a.documentHandle))
+                Engine.bytesToSave(a.documentHandle)?.let { File(out, "ua-tagged.pdf").writeBytes(it) }
+                check("the report opens in a tab", a.uaTags.openReport())
+            }
+            stepWhen("pdf/ua report", { a.tabCount == 3 && a.documentHandle != 0L }) { shot("09-pdfua-report") }
+            step("pdf/ua closed") {
+                a.closeTab(2)
+                a.switchTo(1)
+                Engine.markSaved(a.documentHandle)
+                a.closeTab(1)
+                a.switchTo(0)
+                check("back to the first document", a.tabCount == 1 && a.documentHandle == doc)
+            }
+        }
         step("save") {
             val bytes = Engine.bytesToSave(doc)
             check("the document is written", bytes != null && bytes.size > 500)

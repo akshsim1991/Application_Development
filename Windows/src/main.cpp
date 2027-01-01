@@ -230,7 +230,7 @@ void applyDefaultZoom() {
     else if (app.defaultZoom == 1) app.viewer.fitPage();
     else app.viewer.setZoom(kDefaultZooms[std::clamp(app.defaultZoom, 2, 7)]);
 }
-std::wstring pickPdf(bool multi, std::vector<std::wstring>& out, const wchar_t* title); void accessibilityCheck(Document& d); void einvoiceDialog(Document& d); void reviewDialog(Document& d); void formCalcDialog(Document& d); void formCommitted(Document* d); void formStarting(Document* d); void afterPagesChanged(); void repairPdf(); void saveForWeb(Document& d); void attachmentsDialog(); void layersDialog(); void navBack(); void navForward(); void reloadFromDisk(); void geometryAction(int cmd); void compareDocs(); void sideBySideAction(int cmd); void endSideBySide();
+std::wstring pickPdf(bool multi, std::vector<std::wstring>& out, const wchar_t* title); void accessibilityCheck(Document& d); void uaTagsDialog(Document& d); void einvoiceDialog(Document& d); void reviewDialog(Document& d); void formCalcDialog(Document& d); void formCommitted(Document* d); void formStarting(Document* d); void afterPagesChanged(); void repairPdf(); void saveForWeb(Document& d); void attachmentsDialog(); void layersDialog(); void navBack(); void navForward(); void reloadFromDisk(); void geometryAction(int cmd); void compareDocs(); void sideBySideAction(int cmd); void endSideBySide();
 void commandPalette(); void combineOpenPdfs(); void newPdfFromPictures(); void scanToPdf(); void splitPdf(); void cropByBox(); void lookUpSelection(bool web); void readFromThisPage();
 bool featureDraw(Document& d, const Viewer::Event& e);
 bool featureClick(Document& d, const Viewer::Event& e);
@@ -607,7 +607,7 @@ enum MenuId { M_HIGHLIGHT = 300, M_UNDERLINE, M_STRIKE, M_SQUIGGLY, M_COMMENT, M
               T_WATERMARK = 500, T_NUMBERS, T_EXPORT, T_READ, T_RATE = 510, T_COLOURS = 520, T_PRINT = 530, T_PROPS, T_RED_AREA = 540, T_RED_SEL, T_RED_FIND, T_RED_CLEAR, T_RED_APPLY, M_RED_REMOVE, T_COMPRESS, T_EDIT_TEXT, T_ADD_TEXT, T_TEXT_STYLE, T_PROTECT, T_UNPROTECT, T_OCR, T_SIGN, T_OWNCERT, T_SHOWSIGS, T_NOTES, T_FULLSCREEN, T_PRESENT, T_STAMP = 700, T_STAMP_CUSTOM = 720, T_PICTURE, T_DEFAULT_VIEWER, T_RECENT = 600, T_RECENT_CLEAR = 620, M_COPY_PAGE,
               P_DELETE = 400, P_BLANK, P_ROT_R, P_ROT_L, P_ROT_ALL, P_MOVE, P_EXTRACT, P_INSERT, P_MERGE, P_CROP, P_SPLIT, P_CROPBOX, P_NEWPDF, P_NUP, P_REVERSE, P_BLANKS, P_DUPES, P_HEADER, P_BGCOLOR, P_HFDELETE, P_INTERLEAVE, M_HL_COLOUR = 320, M_DRAW_COLOUR = 340, M_WIDTH = 360 };
 // extra menu ids
-enum ExtraId { M_SELALL = 990, M_ADDCOMMENT_HERE, M_EDITTEXT_HERE, N_SELECTOBJ = 1012, N_EDITPARA = 1010, M_EDITPARA_HERE, N_RED_CHECK = 999, N_BATCH = 998, N_RED_SENSITIVE = 997, N_SANITIZE = 1020, N_PDFA, N_FONTS, N_ACCESS, N_REVIEW, N_EINVOICE, F_RADIO = 1030, F_LIST, F_DATE, F_RESET, F_FLATTEN, F_CALC, A_POLYGON = 1040, A_CLOUD, A_CALLOUT, A_DATESTAMP = 1050, M_TABLE_HERE = 1080, M_TABLEDEL_HERE, N_EQUATION_INS = 1095, PX_ROT_R = 1060, PX_ROT_L, PX_FLIP_H, PX_FLIP_V, PX_CROP, PX_ADJUST, PX_GREY, PX_REPLACE, PX_SAVE, PX_FRONT, PX_BACK, PX_PASTE, B_SEL = 1100, B_AREA, B_PIC, B_FIND, F_EXPORT = 1000, F_FILL, F_TEXT, F_CHECK, F_COMBO, F_AUTO, N_FINDREPLACE = 800, N_TABLE_INS, N_TABLE_EDIT, N_TABLE_DEL, N_BOOKMARK, N_BW, N_LINK, N_SIG_TYPE, N_SIG_DRAW, N_SIG_PIC, N_SIG_SAVED,
+enum ExtraId { M_SELALL = 990, M_ADDCOMMENT_HERE, M_EDITTEXT_HERE, N_SELECTOBJ = 1012, N_EDITPARA = 1010, M_EDITPARA_HERE, N_RED_CHECK = 999, N_BATCH = 998, N_RED_SENSITIVE = 997, N_SANITIZE = 1020, N_PDFA, N_FONTS, N_ACCESS, N_REVIEW, N_EINVOICE, N_UATAGS, F_RADIO = 1030, F_LIST, F_DATE, F_RESET, F_FLATTEN, F_CALC, A_POLYGON = 1040, A_CLOUD, A_CALLOUT, A_DATESTAMP = 1050, M_TABLE_HERE = 1080, M_TABLEDEL_HERE, N_EQUATION_INS = 1095, PX_ROT_R = 1060, PX_ROT_L, PX_FLIP_H, PX_FLIP_V, PX_CROP, PX_ADJUST, PX_GREY, PX_REPLACE, PX_SAVE, PX_FRONT, PX_BACK, PX_PASTE, B_SEL = 1100, B_AREA, B_PIC, B_FIND, F_EXPORT = 1000, F_FILL, F_TEXT, F_CHECK, F_COMBO, F_AUTO, N_FINDREPLACE = 800, N_TABLE_INS, N_TABLE_EDIT, N_TABLE_DEL, N_BOOKMARK, N_BW, N_LINK, N_SIG_TYPE, N_SIG_DRAW, N_SIG_PIC, N_SIG_SAVED,
                N_TEXTSIZE = 820, N_LAYOUT = 840, N_ROTL = 850, N_ROTR, N_BACK, N_FWD, N_RELOAD, N_COPYAREA, N_PALETTE, N_COMPARE, N_SBS_OPEN, N_SBS_TAB, N_SBS_OFF, N_SBS_LINK, N_SBS_HORZ, N_SBS_VERT, N_SBS_SWAP,
                G_RULER = 870, G_PROT, G_RULERS, G_KEEP, G_CLEAR, G_UNITS = 880, G_SCALE = 890, Z_BASE = 900, N_OPENFILEBOX = 950, N_SEARCH_WEB, N_LOOKUP = 960, N_READ_FROM = 970, N_SELECT_NOTES };
 constexpr double kZoomPresets[] = {0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0};
@@ -1364,13 +1364,14 @@ void accessibilityCheck(Document& d) {
         langNames.push_back(langs[i].first);
         if (_wcsicmp(langs[i].second.c_str(), loc) == 0) langChoice = static_cast<int>(i);
     }
-    std::vector<FormField> f(5);
+    std::vector<FormField> f(6);
     f[0] = {FormField::Note, L"", {}, summary};
     f[1] = {FormField::Text, L"Title:", {}, title};
     f[2] = {FormField::Choice, L"Language of the text:", langNames, L"", langChoice};
     f[3] = {FormField::Check, L"Fix what can be fixed now (title, language, tab order, links, field tooltips)"};
     f[3].checked = fixable > 0;
     f[4] = {FormField::Check, L"Open the full report in a new tab"};
+    f[5] = {FormField::Check, L"Then tag it for screen readers (PDF/UA): reading order, the kind of each part, picture descriptions"};
     if (!showForm(app.wnd, app.inst, L"Accessibility check", f, L"OK")) return;
     std::wstring msg;
     if (f[3].checked) {
@@ -1392,6 +1393,76 @@ void accessibilityCheck(Document& d) {
         }
     }
     if (!msg.empty()) MessageBoxW(app.wnd, (L"Fixed:\n" + msg + L"\nSave the document to keep the changes; Undo (Ctrl+Z) takes them back.").c_str(), L"Accessibility", MB_OK | MB_ICONINFORMATION);
+    if (f[5].checked) uaTagsDialog(d);
+}
+
+// ---- tags for screen readers (PDF/UA): what each part of the pages is, the reading order, picture descriptions ----
+
+a11y::TagPlan uaPlanShown;   // the plan the form was filled from: what its lines' numbers name
+
+std::wstring uaPlanCheck(const std::vector<FormField>& f) {
+    a11y::TagPlan p = uaPlanShown;
+    std::wstring problem;
+    return a11y::readPlan(f[1].text, p, problem) ? L"" : problem;
+}
+
+std::wstring uaCountText(int n, const wchar_t* one, const wchar_t* many) { return std::to_wstring(n) + L" " + (n == 1 ? one : many); }
+
+void uaTagsDialog(Document& d) {
+    if (d.isProtected()) { MessageBoxW(app.wnd, L"A password-protected document cannot be tagged. Remove the password first.", kAppName, MB_OK | MB_ICONWARNING); return; }
+    HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    uaPlanShown = a11y::planTags(d);
+    const std::vector<a11y::Item> before = a11y::checkUA(d);
+    SetCursor(old);
+    if (uaPlanShown.tags.empty()) { MessageBoxW(app.wnd, L"These pages hold no text or pictures to tag. A scanned page needs its text recognised first (Tools > OCR).", kAppName, MB_OK | MB_ICONINFORMATION); return; }
+    int pictures = 0, undescribed = 0;
+    for (const auto& t : uaPlanShown.tags)
+        if (t.kind == a11y::Tag::Figure) { ++pictures; undescribed += t.alt.empty(); }
+    std::wstring intro = a11y::meetsUA(before) ? L"This file meets PDF/UA already. " : L"This file does not meet PDF/UA yet. ";
+    intro += std::wstring(uaPlanShown.tagged ? L"It has tags; the plan below follows them where they match the pages, and tagging replaces them. "
+                                             : L"It has no tags. ") +
+             L"Screen readers read the parts below in this order, one a line:\n"
+             L"\u2022 Move a line to change the reading order; take a line out for something not to be read (it becomes decoration).\n"
+             L"\u2022 The word before the colon says what the part is: " + std::wstring(a11y::planKinds()) + L".\n"
+             L"\u2022 A picture's description goes after \"Figure:\" (what the picture shows, in a sentence). Decorative pictures: write Decoration instead of Figure.";
+    if (pictures) intro += L"\n\n" + uaCountText(pictures, L"picture", L"pictures") + L", " + (undescribed ? uaCountText(undescribed, L"without a description", L"without descriptions") : L"all described") + L".";
+    std::vector<FormField> f(3);
+    f[0] = {FormField::Note, L"", {}, intro};
+    f[1] = {FormField::Lines, L"", {}, a11y::planText(uaPlanShown)};
+    f[2] = {FormField::Check, L"Open the PDF/UA check report in a new tab afterwards"};
+    f[2].checked = true;
+    if (!showForm(app.wnd, app.inst, L"Tags for accessibility (PDF/UA)", f, L"Tag", uaPlanCheck)) return;
+    a11y::TagPlan p = uaPlanShown;
+    std::wstring problem;
+    if (!a11y::readPlan(f[1].text, p, problem)) return;   // (the form checked it)
+    a11y::TagResult r;
+    std::wstring err;
+    old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const bool ok = a11y::applyTags(d, p, r, err);
+    SetCursor(old);
+    if (!ok) { MessageBoxW(app.wnd, (L"The document could not be tagged.\n\n" + err).c_str(), kAppName, MB_OK | MB_ICONWARNING); return; }
+    afterDocReplaced();
+    const std::vector<a11y::Item> after = a11y::checkUA(d);
+    if (f[2].checked) {
+        std::vector<unsigned char> pdf;
+        auto rep = std::make_unique<Document>();
+        if (textpdf::build(a11y::reportUA(after, d.title()), true, pdf).ok && rep->load(std::move(pdf), {}) == OpenResult::Ok) {
+            rep->setName(L"PDF/UA report - " + d.title());
+            addDocumentTab(std::move(rep));
+        }
+    }
+    std::wstring msg = L"Tagged: " + uaCountText(r.elements, L"part", L"parts") + L" on " + uaCountText(r.pages, L"page", L"pages");
+    if (r.figures) msg += L", " + uaCountText(r.figures, L"picture", L"pictures") + L" (" + std::to_wstring(r.described) + L" described)";
+    if (r.annotations) msg += L", " + uaCountText(r.annotations, L"link or comment", L"links and comments");
+    msg += L".\n";
+    for (const auto& n : r.notes) msg += L"\u2022 " + n + L"\n";
+    int failed = 0;
+    std::wstring left;
+    for (const auto& i : after)
+        if (i.result == a11y::Result::Failed) { ++failed; left += L"\u2022 " + i.rule + L": " + i.detail + L"\n"; }
+    msg += failed ? L"\nStill not met for PDF/UA:\n" + left : L"\nThe file now meets PDF/UA (what only a person can judge aside: read it once with a screen reader).\n";
+    msg += L"\nSave the document to keep the tags; Undo (Ctrl+Z) takes them back.";
+    MessageBoxW(app.wnd, msg.c_str(), L"Tags for accessibility", MB_OK | (failed ? MB_ICONWARNING : MB_ICONINFORMATION));
 }
 
 // ---- e-invoices (ZUGFeRD / Factur-X): the invoice inside shown in words and checked, or one made of an ordinary invoice ----
@@ -3830,6 +3901,7 @@ void toolsDispatch(int cmd) {
         case N_FONTS: showFonts(*d); break;
         case N_ACCESS: accessibilityCheck(*d); break;
         case N_EINVOICE: einvoiceDialog(*d); break;
+        case N_UATAGS: uaTagsDialog(*d); break;
         case N_REVIEW: reviewDialog(*d); break;
         case F_EXPORT: formExport(); break;
         case F_FILL: formFillFromCsv(); break;
@@ -3877,6 +3949,7 @@ void showToolsMenu(const RECT& anchor) {
     add(T_OCR, L"Recognise text (OCR)...");
     add(N_FONTS, L"Fonts used in this PDF...");
     add(N_ACCESS, L"Accessibility: check and fix...");
+    add(N_UATAGS, L"Accessibility: tags, reading order and picture descriptions (PDF/UA)...");
     add(N_EINVOICE, L"E-invoice (ZUGFeRD / Factur-X): show, check or make...");
     add(T_WATERMARK, L"Watermark...");
     add(T_NUMBERS, L"Page numbers...");
@@ -6765,6 +6838,7 @@ void commandPalette() {
         add(L"Repair a damaged PDF", [] { repairPdf(); });
         add(L"Form: calculated fields (totals) and checks on what is typed", [] { if (Document* d = activeDoc()) formCalcDialog(*d); });
         add(L"Accessibility: check for screen readers and fix (title, language, tab order...)", [] { if (Document* d = activeDoc()) accessibilityCheck(*d); });
+        add(L"PDF/UA: tags for screen readers, reading order, picture descriptions, and the PDF/UA check", [] { if (Document* d = activeDoc()) uaTagsDialog(*d); });
         add(L"E-invoice: show the ZUGFeRD / Factur-X invoice inside, check it, or make one of this invoice", [] { if (Document* d = activeDoc()) einvoiceDialog(*d); });
         add(L"Save a copy for the web (Fast Web View, linearized)", [] { if (Document* d = activeDoc()) saveForWeb(*d); });
         add(L"Layers: show or hide", [] { layersDialog(); });

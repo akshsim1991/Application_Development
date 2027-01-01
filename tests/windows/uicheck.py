@@ -544,5 +544,41 @@ if os.path.exists(invoice):
     if dlg: u.SendMessageW(u.GetDlgItem(dlg, 2), 0x00F5, 0, 0); time.sleep(1)   # Cancel
     close_app(p)
 
+# ---- Accessible PDFs (PDF/UA): the tags dialog, a picture described, tagged, the PDF/UA report, saved ----
+ua = os.path.join(out, "ua.pdf")
+subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "make_ua_sample.py"), ua], capture_output=True)
+check("pdf/ua: the sample report was made", os.path.exists(ua))
+if os.path.exists(ua):
+    p = open_app(ua)
+    key(0x11, 0x4B); typed("PDF/UA"); time.sleep(0.5); key(0x0D); time.sleep(4)
+    dlg = u.FindWindowW("#32770", "Tags for accessibility (PDF/UA)")
+    shot("90-pdfua-plan", log=True)
+    check("pdf/ua: the tags dialog opens", bool(dlg))
+    if dlg:
+        plan = text_in(u.GetDlgItem(dlg, 501))
+        check(f"pdf/ua: the plan read from the pages ({plan[:80]!r})",
+              "#1 Heading 1: Annual Safety Report" in plan and "#7 Figure:" in plan and "#10 Table:" in plan and "Harbour Works" not in plan)
+        set_text(u.GetDlgItem(dlg, 501), plan.replace("#7 Figure:", "#7 Figure: A bar chart: incidents fell in each quarter")); time.sleep(0.5)
+        u.SendMessageW(u.GetDlgItem(dlg, 1), 0x00F5, 0, 0); time.sleep(10)   # BM_CLICK: Tag
+    hh, words = wait_dialog("Tagged", 30, "Tags for accessibility")
+    shot("91-pdfua-tagged", log=True)
+    check(f"pdf/ua: tagged ({words[:160]!r})", bool(hh) and "described" in words)
+    if hh: u.PostMessageW(hh, 0x0010, 0, 0); time.sleep(1.5)
+    shot("92-pdfua-report")
+    key(0x11, 0x09); time.sleep(1.5)                       # Ctrl+Tab: back from the report to the tagged file
+    key(0x11, 0x53); time.sleep(3)                         # Ctrl+S
+    close_app(p)
+    ok = False
+    try:
+        with pikepdf.open(ua) as tp:
+            kids = list(tp.Root.StructTreeRoot.K.K)
+            fig = [k for k in kids if k.S == "/Figure"]
+            ok = tp.Root.MarkInfo.Marked == True and tp.open_metadata().get("pdfuaid:part") == "1" and len(fig) == 1 and \
+                 str(fig[0].Alt) == "A bar chart: incidents fell in each quarter" and str(kids[0].S) == "/H1"
+            print(f"  note saved tags: {[str(k.S) for k in kids]}", flush=True)
+    except Exception as e:
+        print(f"  note ua.pdf not readable: {e}", flush=True)
+    check("pdf/ua: saved with its tags, the description and PDF/UA in the metadata", ok)
+
 print("ALL PASSED" if fails == 0 else f"{fails} FAILED", flush=True)
 sys.exit(1 if fails else 0)

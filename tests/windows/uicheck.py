@@ -404,5 +404,79 @@ if os.path.exists(spreads):
 else:
     print("  note spreads.pdf not there: the wheel check was not run", flush=True)
 
+# ---- Comments and review: the list, filters, a reply, resolved; kept in the file when saved ----
+def open_app(path):
+    p = subprocess.Popen([exe, path])
+    for _ in range(60):
+        time.sleep(1)
+        if window(): break
+    time.sleep(3)
+    hh = window()[0][0] if window() else None
+    if hh: u.ShowWindow(hh, 3); u.SetForegroundWindow(hh); time.sleep(2)
+    return p
+
+u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]; u.SendMessageW.restype = ctypes.c_ssize_t
+u.SetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
+def text_in(hh):
+    n = u.SendMessageW(hh, 0x000E, 0, 0)                       # WM_GETTEXTLENGTH
+    b = ctypes.create_unicode_buffer(n + 1); u.SendMessageW(hh, 0x000D, n + 1, ctypes.addressof(b))   # WM_GETTEXT
+    return b.value
+
+work = os.path.join(out, "comments.pdf")
+with pikepdf.open(pdf) as src:
+    for i, (pg, who, words) in enumerate([(0, "Asha", "Check the total"), (0, "Ravi", "Typo in the heading"), (1, "Asha", "Move this picture")]):
+        a = src.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Annot, Subtype=pikepdf.Name.Text, Rect=[60 + 40 * i, 700, 80 + 40 * i, 720],
+                                                 Contents=words, T=who, F=4, Name=pikepdf.Name.Comment))
+        page = src.pages[pg]
+        if "/Annots" not in page.obj: page.obj.Annots = pikepdf.Array()
+        page.obj.Annots.append(a)
+    src.save(work)
+app = open_app(work)
+key(0x11, 0x4B); typed("Comments and review"); time.sleep(0.5); key(0x0D); time.sleep(3)
+dlg = u.FindWindowW("#32770", "Comments and review")
+shot("70-comments", log=True)
+check("comments: the Comments window opens", bool(dlg))
+if dlg:
+    lst = u.GetDlgItem(dlg, 606)
+    count = lambda: u.SendMessageW(lst, 0x1004, 0, 0)          # LVM_GETITEMCOUNT
+    check(f"comments: all three listed ({count()})", count() == 3)
+    author = u.GetDlgItem(dlg, 601)
+    def pick(combo, cid, i):
+        u.SendMessageW(combo, 0x014E, i, 0)                      # CB_SETCURSEL
+        u.SendMessageW(dlg, 0x0111, (1 << 16) | cid, combo); time.sleep(1)   # WM_COMMAND, CBN_SELCHANGE
+    pick(author, 601, 2)                                         # Everyone, Asha, Ravi
+    shot("71-comments-by-ravi")
+    check(f"comments: filtered by author, one left ({count()})", count() == 1)
+    pick(author, 601, 0)
+    find = u.GetDlgItem(dlg, 604)
+    u.SetWindowTextW(find, "picture"); time.sleep(1)
+    check(f"comments: filtered by words, one left ({count()})", count() == 1)
+    u.SetWindowTextW(find, ""); time.sleep(1)
+    check(f"comments: the filter cleared, all three again ({count()})", count() == 3)
+    u.SetWindowTextW(u.GetDlgItem(dlg, 609), "Fixed in the next version"); time.sleep(0.5)
+    u.SendMessageW(u.GetDlgItem(dlg, 610), 0x00F5, 0, 0); time.sleep(2)    # BM_CLICK: Reply
+    thread = text_in(u.GetDlgItem(dlg, 607))
+    check(f"comments: the reply shows in the thread ({thread[:160]!r})", "Fixed in the next version" in thread)
+    u.SendMessageW(u.GetDlgItem(dlg, 612), 0x00F5, 0, 0); time.sleep(2)    # Mark resolved
+    thread = text_in(u.GetDlgItem(dlg, 607))
+    shot("72-comments-resolved", log=True)
+    check(f"comments: marked resolved ({thread[-60:]!r})", "Resolved" in thread and text_in(u.GetDlgItem(dlg, 612)) == "Reopen")
+    pick(u.GetDlgItem(dlg, 600), 600, 1)                         # Show: Open
+    check(f"comments: the open ones, two left ({count()})", count() == 2)
+    u.SendMessageW(u.GetDlgItem(dlg, 2), 0x00F5, 0, 0); time.sleep(1.5)    # Close
+key(0x11, 0x53); time.sleep(3)                                   # Ctrl+S
+close_app(app)
+ok = False
+try:
+    with pikepdf.open(work) as sp:
+        a = [x for pg in sp.pages for x in pg.get("/Annots", [])]
+        rep = [x for x in a if "/IRT" in x and "/State" not in x]
+        mk = [x for x in a if str(x.get("/StateModel", "")) == "Marked"]
+        print(f"  note saved: {len(a)} annotations, replies {[str(x.Contents) for x in rep]}, marked {[str(x.State) for x in mk]}", flush=True)
+        ok = len(rep) == 1 and str(rep[0].Contents) == "Fixed in the next version" and len(mk) == 1 and str(mk[0].State) == "Marked"
+except Exception as e:
+    print(f"  note comments.pdf not readable: {e}", flush=True)
+check("comments: the reply and the resolved mark are kept in the saved file", ok)
+
 print("ALL PASSED" if fails == 0 else f"{fails} FAILED", flush=True)
 sys.exit(1 if fails else 0)

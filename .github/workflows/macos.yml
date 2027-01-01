@@ -106,7 +106,7 @@ jobs:
           run env FEATHER_UI_CHECK="$PWD/ui-web" FEATHER_UI_ACTION=saveForWeb: FEATHER_UI_WEB_TO="$PWD/ui-samples/web.pdf" FEATHER_UI_WAIT=6 "$app" "$PWD/ui-samples/book.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-history" FEATHER_UI_ACTION=showUndoHistory: FEATHER_UI_HISTORY=1 FEATHER_UI_WAIT=6 "$app" "$PWD/ui-samples/book.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-access" FEATHER_UI_ACTION=accessibilityCheck: FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=7 "$app" "$PWD/ui-samples/access.pdf"
-          run env FEATHER_UI_CHECK="$PWD/ui-review" FEATHER_UI_ACTION=reviewComments: FEATHER_UI_REVIEW="0|Looks right to me." FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=7 "$app" "$PWD/ui-samples/search.pdf"
+          run env FEATHER_UI_CHECK="$PWD/ui-review" FEATHER_UI_ACTION=reviewComments: FEATHER_UI_REVIEW="Looks right to me." FEATHER_UI_WAIT=8 "$app" "$PWD/ui-samples/search.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-read" FEATHER_UI_ACTION=readAloud: FEATHER_FAKE_VOICE=1 FEATHER_UI_READ_FORWARD=1 FEATHER_UI_WAIT=6 "$app" "$PWD/ui-samples/version1.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-formcalc" FEATHER_UI_ACTION=formCalcDialog: FEATHER_UI_FORMCALC="total|6|price, tax" FEATHER_UI_PRESS=1 FEATHER_UI_WAIT=7 "$app" "$PWD/ui-samples/fc-filled.pdf"
           run env FEATHER_UI_CHECK="$PWD/ui-find" FEATHER_UI_ACTION=uiFind: FEATHER_UI_FIND="cat*|word wild comments" "$app" "$PWD/ui-samples/search.pdf"
@@ -160,6 +160,9 @@ jobs:
           grep -q "history: Rotate pages; Insert a blank page; Reverse the page order;" ui-history/trace.txt && grep -q "history: went 3 step(s) back, ok 1, now 0 steps done, 3 undone, 9 pages" ui-history/trace.txt && grep -q "history: went 1 step(s) forward, ok 1, now 1 steps done, 2 undone, 9 pages" ui-history/trace.txt   # named steps, back and forward
           grep -q "access: 13 checks, 8 failed, 3 for a person, 6 fixable" ui-access/trace.txt && grep -q "access: fixed 6, still failed 2" ui-access/trace.txt   # accessibility checked and fixed
           grep -q "review: 2 comments" ui-review/trace.txt && grep -q "review: reply ok 1, first comment has 1 replies" ui-review/trace.txt   # a reply added to a comment
+          grep -q "review: opened: shows 2 of 2, chosen has 0 replies, Open" ui-review/trace.txt && grep -q "review: resolved: shows 2 of 2, chosen has 1 replies, Resolved" ui-review/trace.txt   # marked resolved
+          grep -q "review: filter Open: shows 1 of 2" ui-review/trace.txt && grep -q "review: filter Resolved: shows 1 of 2, chosen has 1 replies, Resolved" ui-review/trace.txt   # filtered by status
+          grep -q "review: filter words: shows 0 of 2" ui-review/trace.txt && grep -q "review: filter cleared: shows 2 of 2" ui-review/trace.txt   # filtered by words
           grep -q "reading: 'Alpha' on page 1" ui-read/trace.txt && grep -q "reading: forward to 'The quick'" ui-read/trace.txt   # words followed, a sentence on
           grep -q "formcalc: set 1, total = 218.09" ui-formcalc/trace.txt   # a total set up and worked out
           grep -q "interleave: 6 pages, page 2 says Back 1" ui-interleave/trace.txt   # two-sided scan put in order

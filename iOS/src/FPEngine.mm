@@ -18,6 +18,7 @@
 #include "pdfium_api.hpp"
 #include "platform.hpp"
 #include "redact.hpp"
+#include "review.hpp"
 #include "search.hpp"
 #include "sensitive.hpp"
 #include "topdf.hpp"
@@ -99,6 +100,55 @@ NSValue* box(double l, double b, double r, double t) { return [NSValue valueWith
 } // namespace
 
 #define LOCK std::lock_guard<std::recursive_mutex> guard(g_lock)
+
+@implementation FPCommentReply
+@end
+
+@implementation FPComment
+- (NSString*)threadText {
+    NSMutableString* s = [NSMutableString stringWithFormat:@"%@%@%@ — page %d\n", self.kind, self.author.length ? [@" by " stringByAppendingString:self.author] : @"",
+                                                           self.date.length ? [@", " stringByAppendingString:self.date] : @"", self.page + 1];
+    if (self.quoted.length) [s appendFormat:@"“%@”\n", self.quoted];
+    if (self.text.length) [s appendFormat:@"%@\n", self.text];
+    for (FPCommentReply* r in self.replies) [s appendFormat:@"\n    %@%@: %@", r.author.length ? r.author : @"Reply", r.date.length ? [NSString stringWithFormat:@" (%@)", r.date] : @"", r.text];
+    if (self.replies.count) [s appendString:@"\n"];
+    [s appendString:@"\n"];
+    NSArray* states = @[@"None", @"Accepted", @"Rejected", @"Cancelled", @"Completed"];
+    if (self.state > 0 && self.state < 5) [s appendFormat:@"Review status: %@%@\n", states[self.state], self.stateBy.length ? [@", set by " stringByAppendingString:self.stateBy] : @""];
+    [s appendString:self.resolved ? [@"Resolved" stringByAppendingString:self.resolvedBy.length ? [@" by " stringByAppendingString:self.resolvedBy] : @""] : @"Open (not resolved)"];
+    return s;
+}
+@end
+
+@implementation FPCommentFilter
+- (instancetype)init {
+    if ((self = [super init])) { _page = -1; _author = @""; _kind = @""; _words = @""; }
+    return self;
+}
++ (NSArray<NSString*>*)statusNames {
+    NSMutableArray* a = [NSMutableArray array];
+    for (int i = 0; i < review::kStatusCount; ++i) [a addObject:ns(review::statusName(static_cast<review::Filter::Status>(i)))];
+    return a;
+}
+@end
+
+namespace {
+review::Filter filterOf(FPCommentFilter* f) {
+    review::Filter r;
+    if (!f) return r;
+    r.status = static_cast<review::Filter::Status>(std::clamp(f.status, 0, review::kStatusCount - 1));
+    r.author = ws(f.author ?: @"");
+    r.kind = ws(f.kind ?: @"");
+    r.page = f.page;
+    r.text = ws(f.words ?: @"");
+    return r;
+}
+NSArray<NSString*>* strings(const std::vector<std::wstring>& v) {
+    NSMutableArray* a = [NSMutableArray array];
+    for (const auto& s : v) [a addObject:ns(s)];
+    return a;
+}
+} // namespace
 
 @implementation FPEngine
 
@@ -401,6 +451,58 @@ NSValue* box(double l, double b, double r, double t) { return [NSValue valueWith
 + (BOOL)canUndo:(FPDoc)doc { LOCK; return doc && docOf(doc)->d.canUndo(); }
 + (BOOL)canRedo:(FPDoc)doc { LOCK; return doc && docOf(doc)->d.canRedo(); }
 + (BOOL)isModified:(FPDoc)doc { LOCK; return doc && docOf(doc)->d.dirty(); }
+
++ (NSArray<FPComment*>*)comments:(FPDoc)doc filter:(FPCommentFilter*)filter authors:(NSArray<NSString*>**)authors kinds:(NSArray<NSString*>**)kinds total:(int*)total {
+    LOCK;
+    NSMutableArray* out = [NSMutableArray array];
+    if (!doc) { if (total) *total = 0; return out; }
+    const auto all = review::threads(docOf(doc)->d);
+    if (authors) *authors = strings(review::authors(all));
+    if (kinds) *kinds = strings(review::kinds(all));
+    if (total) *total = static_cast<int>(all.size());
+    const review::Filter f = filterOf(filter);
+    for (const auto& t : all) {
+        if (!review::matches(t, f)) continue;
+        FPComment* c = [[FPComment alloc] init];
+        c.object = t.object; c.page = t.page; c.state = static_cast<int>(t.state); c.resolved = t.resolved;
+        c.kind = ns(t.kind); c.author = ns(t.author); c.date = ns(t.date); c.text = ns(t.text); c.quoted = ns(t.quoted);
+        c.status = ns(review::statusText(t)); c.stateBy = ns(t.stateBy); c.resolvedBy = ns(t.resolvedBy);
+        NSMutableArray* rs = [NSMutableArray array];
+        for (const auto& r : t.replies) {
+            FPCommentReply* x = [[FPCommentReply alloc] init];
+            x.object = r.object; x.author = ns(r.author); x.date = ns(r.date); x.text = ns(r.text);
+            [rs addObject:x];
+        }
+        c.replies = rs;
+        [out addObject:c];
+    }
+    return out;
+}
+
++ (BOOL)commentReply:(FPDoc)doc object:(int)object author:(NSString*)author text:(NSString*)text {
+    LOCK;
+    return doc && review::reply(docOf(doc)->d, object, ws(author ?: @""), ws(text ?: @""));
+}
+
++ (BOOL)commentResolve:(FPDoc)doc object:(int)object resolved:(BOOL)resolved author:(NSString*)author {
+    LOCK;
+    return doc && review::setResolved(docOf(doc)->d, object, resolved, ws(author ?: @""));
+}
+
++ (BOOL)commentState:(FPDoc)doc object:(int)object state:(int)state author:(NSString*)author {
+    LOCK;
+    return doc && review::setState(docOf(doc)->d, object, static_cast<review::State>(std::clamp(state, 0, 4)), ws(author ?: @""));
+}
+
++ (BOOL)commentRemoveReply:(FPDoc)doc object:(int)object {
+    LOCK;
+    return doc && review::removeReply(docOf(doc)->d, object);
+}
+
++ (NSString*)commentSummary:(FPDoc)doc filter:(FPCommentFilter*)filter {
+    LOCK;
+    return doc ? ns(review::summary(docOf(doc)->d, filterOf(filter))) : @"";
+}
 
 + (NSArray<NSString*>*)suggestedNames:(FPDoc)doc {
     LOCK;

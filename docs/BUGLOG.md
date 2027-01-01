@@ -2179,3 +2179,37 @@ and the real-world check passed on Linux; the Mac build check (cli_check with th
 the Android emulator check and the iPhone simulator check (each renaming a tab's file) and the Windows UI check passed
 in CI. On the way, the iPhone build stopped on a variable declared twice in its self-test (fixed before the release
 build). Every download matches latest.json.
+
+## Next feature release (2027, "Sierra"): comments, printing, phones and tablets, e-invoices, accessible PDFs
+
+### B-163 New: comment replies, resolved comments and filters, kept in the file - Feature (all)
+- **Asked:** "Comment replies, marking a comment resolved, and filtering comments, all stored in the file itself".
+- **Made:** shared/review.cpp. A reply is an annotation "in reply to" the comment (/IRT), as Acrobat writes it, and a
+  reply to a reply joins the same thread. Resolved and Reopened are hidden notes with the Marked state model (Acrobat's
+  check mark); the latest one counts, with who set it. Review statuses (Accepted, Rejected, Completed, Cancelled) as
+  before. A reply can be deleted, with the replies to it and its pop-up. Each change is one undo step and is written
+  in the PDF, so other readers see the same threads. Filters: status (open, resolved, each review status, none),
+  author (the comment's or any reply's), kind, page and words (in the comment, the text it marks or a reply). The
+  review summary shows the counts and the filter.
+  Windows: the Comments and review window (list, filters, thread, Reply to any reply, Mark resolved / Reopen, Review
+  status, Delete a reply, Go to page, Summary). macOS: the same as a sheet. Android: Comments... in the menu, a list
+  with filters and each thread with its actions. iPhone and iPad: Comments... in the More menu, a list with a filter
+  menu and a search field, and each thread with Reply, Mark Resolved and the rest.
+- **Tests:** cli_check (engine_check --comments: replies to replies, resolved and reopened, a status on a reply
+  ignored, every filter, a reply deleted with the replies to it, checked in the file with pikepdf); the Android
+  bridge check; the Windows UI check (the window, the author and word filters, a reply and Mark resolved, then the
+  saved file read with pikepdf); the Mac build check (a reply, resolved, the filters); the Android emulator and
+  iPhone simulator checks (a reply, a reply to it, resolved, filters, the saved file read with pikepdf).
+
+### B-164 Comments made in the app itself were not seen by the review summary or the Comments window - Medium (all)
+- **Found:** the Android bridge check of B-163 listed no comment at all in a document whose highlight, note and
+  drawing had been added in the app.
+- **Root cause:** PDFium writes an annotation it makes inside the page's /Annots array (a dictionary, not a reference
+  to an object of its own). The review code read only references, so such comments were skipped, and a reply could
+  not point to them in any case, having no object number.
+- **Fix:** shared/review.cpp reads the array with strings and nesting respected. An annotation written inside it is
+  given a number from the file's size on (the same each time the document is read), and becomes an object of its own,
+  in the same place in the list, when a reply or a status is written.
+- **Tests:** cli_check: comments made by the app are listed, replied to and resolved, every annotation kept in its
+  order, each now an object of its own, the reply pointing to the right one (pikepdf). The Android bridge check lists
+  the highlight, the note and the drawing.

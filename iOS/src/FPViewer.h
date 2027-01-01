@@ -6,6 +6,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class FPCommentsController;
+
 @interface FPViewer : UIViewController
 /** Opens a document in a new tab (or shows its tab when it is open): a file from Files or another app. */
 - (void)openURL:(NSURL*)url;
@@ -29,6 +31,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)renameTab:(NSInteger)i;
 /** Renames the shown document's file to `name` in its folder; `done` gets nil, or why not (the build check). */
 - (void)renameShownTo:(NSString*)name done:(void (^)(NSString* _Nullable problem))done;
+/** Comments and review: the list of comments (nil when the document has none). */
+- (nullable FPCommentsController*)showComments;
 - (void)setSidebar:(BOOL)open;
 - (void)setFullScreen:(BOOL)on;
 - (void)chooseTool:(FPTool)t;

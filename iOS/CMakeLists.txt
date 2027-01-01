@@ -29,6 +29,7 @@ string(TOLOWER ${IOS_PLATFORM} IOS_PLATFORM_LOWER)
 file(GLOB ICONS "${CMAKE_CURRENT_SOURCE_DIR}/resources/*.png")
 add_executable(FeatherPDFiOS MACOSX_BUNDLE
   src/FPApp.mm
+  src/FPComments.mm
   src/FPEngine.mm
   src/FPFiles.mm
   src/FPPagesView.mm

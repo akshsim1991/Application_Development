@@ -1,5 +1,6 @@
 #import "FPScan.h"
 #import "FPViewer.h"
+#import "FPComments.h"
 #import "FPFiles.h"
 #import "FPSettings.h"
 #import "FPSheets.h"
@@ -349,6 +350,23 @@
 // ---------------------------------------------------------------------------------------------------------------
 // Menus
 
+// Comments and review (FPComments.mm): the comments with their replies, filtered; reply, resolve, a review status.
+- (FPCommentsController*)showComments {
+    FPDoc d = self.document;
+    if (!d) return nil;
+    int total = 0;
+    [FPEngine comments:d filter:[[FPCommentFilter alloc] init] authors:nil kinds:nil total:&total];
+    if (total == 0) {
+        [self tell:@"Comments" message:@"This document has no comments yet. Add a note or a highlight first."];
+        return nil;
+    }
+    FPCommentsController* c = [[FPCommentsController alloc] initWithViewer:self];
+    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:c];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    [self presentViewController:nav animated:YES completion:nil];
+    return c;
+}
+
 - (void)updateMenus {
     FPDoc d = self.document;
     FPTab* t = _current >= 0 ? _tabs[_current] : nil;
@@ -388,6 +406,7 @@
             [UIMenu menuWithTitle:@"Export as" image:[UIImage systemImageNamed:@"square.and.arrow.up.on.square"] identifier:nil options:0 children:exports],
         ]],
         [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
+            act(@"Comments…", @"text.bubble", ^{ [me showComments]; }),
             act(@"Find and blur out…", @"eye.slash", ^{ [me findAndBlur]; }),
             act(@"Find sensitive information…", @"person.text.rectangle", ^{ [me findSensitive]; }),
             redact,

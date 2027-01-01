@@ -273,6 +273,85 @@ int run(std::vector<std::wstring> files) {
         const std::string u = platform::utf8(rep);
         return Document::writeFile(files[2], std::vector<unsigned char>(u.begin(), u.end())) == SaveResult::Ok ? 0 : 4;
     }
+    if (!files.empty() && files[0] == L"--comments") {
+        // --comments in.pdf out.txt [out.pdf] [step ...] : each step changes the comments, then the list is written
+        //   reply:N:author:text  resolve:N:author  reopen:N:author  state:N:Accepted:author  unreply:N:R (reply R of comment N)
+        //   filter:status=Open,author=Asha,kind=Note,page=1,text=word (applied to the list and the summary written at the end)
+        if (files.size() < 3) return 2;
+        Document doc;
+        if (doc.open(files[1]) != OpenResult::Ok) return 3;
+        auto split = [](const std::wstring& t, wchar_t sep) {
+            std::vector<std::wstring> v;
+            size_t a = 0, b;
+            while ((b = t.find(sep, a)) != std::wstring::npos) { v.push_back(t.substr(a, b - a)); a = b + 1; }
+            v.push_back(t.substr(a));
+            return v;
+        };
+        std::wstring rep;
+        review::Filter f;
+        for (size_t i = 4; i < files.size(); ++i) {
+            const auto p = split(files[i], L':');
+            const auto all = review::threads(doc);
+            const int n = p.size() > 1 ? wint(p[1].c_str()) - 1 : -1;
+            bool ok = false;
+            if (p[0] == L"filter") {
+                for (const auto& kv : split(files[i].substr(7), L',')) {
+                    const size_t eq = kv.find(L'=');
+                    if (eq == std::wstring::npos) continue;
+                    const std::wstring k = kv.substr(0, eq), v = kv.substr(eq + 1);
+                    if (k == L"status") for (int s = 0; s < review::kStatusCount; ++s) if (v == review::statusName(static_cast<review::Filter::Status>(s))) f.status = static_cast<review::Filter::Status>(s);
+                    if (k == L"author") f.author = v;
+                    if (k == L"kind") f.kind = v;
+                    if (k == L"page") f.page = wint(v.c_str()) - 1;
+                    if (k == L"text") f.text = v;
+                }
+                ok = true;
+            } else if (n >= 0 && n < static_cast<int>(all.size())) {
+                const int obj = all[static_cast<size_t>(n)].object;
+                if (p[0] == L"reply" && p.size() > 3) ok = review::reply(doc, obj, p[2], p[3]);
+                if (p[0] == L"resolve" && p.size() > 2) ok = review::setResolved(doc, obj, true, p[2]);
+                if (p[0] == L"reopen" && p.size() > 2) ok = review::setResolved(doc, obj, false, p[2]);
+                if (p[0] == L"state" && p.size() > 3) {
+                    review::State st = review::State::None;
+                    for (auto c : {review::State::Accepted, review::State::Rejected, review::State::Cancelled, review::State::Completed}) if (p[2] == review::stateName(c)) st = c;
+                    ok = review::setState(doc, obj, st, p[3]);
+                }
+                if (p[0] == L"replyto" && p.size() > 4) {   // replyto:N:R:author:text : a reply to reply R
+                    const auto& rs = all[static_cast<size_t>(n)].replies;
+                    const int r = wint(p[2].c_str()) - 1;
+                    if (r >= 0 && r < static_cast<int>(rs.size())) ok = review::reply(doc, rs[static_cast<size_t>(r)].object, p[3], p[4]);
+                }
+                if (p[0] == L"unreply" && p.size() > 2) {
+                    const auto& rs = all[static_cast<size_t>(n)].replies;
+                    const int r = wint(p[2].c_str()) - 1;
+                    if (r >= 0 && r < static_cast<int>(rs.size())) ok = review::removeReply(doc, rs[static_cast<size_t>(r)].object);
+                }
+            }
+            rep += L"step " + files[i] + L" " + (ok ? L"ok" : L"failed") + L"\n";
+        }
+        const auto all = review::threads(doc);
+        rep += L"authors=";
+        for (const auto& a : review::authors(all)) rep += a + L";";
+        rep += L"\nkinds=";
+        for (const auto& k : review::kinds(all)) rep += k + L";";
+        rep += L"\n";
+        int i = 0;
+        for (const auto& t : all) {
+            ++i;
+            if (!review::matches(t, f)) continue;
+            rep += L"comment " + std::to_wstring(i) + L" page=" + std::to_wstring(t.page + 1) + L" kind=" + t.kind + L" author=" + t.author + L" status=" +
+                   review::statusText(t) + L" state=" + review::stateName(t.state) + L" resolvedBy=" + t.resolvedBy + L" replies=";
+            for (const auto& r : t.replies) rep += r.author + L": " + r.text + L"|";
+            rep += L"\n";
+        }
+        rep += review::summary(doc, f);
+        if (files.size() > 3 && files[3] != L"-") {
+            std::vector<unsigned char> bytes;
+            if (!doc.serialize(bytes) || Document::writeFile(files[3], bytes) != SaveResult::Ok) return 4;
+        }
+        const std::string u = platform::utf8(rep);
+        return Document::writeFile(files[2], std::vector<unsigned char>(u.begin(), u.end())) == SaveResult::Ok ? 0 : 4;
+    }
     if (!files.empty() && files[0] == L"--access") {
         // --access in.pdf out.txt [fixed.pdf] : id|passed/failed/person|fixable per check; with fixed.pdf, fixes then checks again
         if (files.size() < 3) return 2;

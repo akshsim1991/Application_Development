@@ -41,6 +41,7 @@
 #include <winspool.h>
 #include <uxtheme.h>
 #include "formdialog.hpp"
+#include "commentsdlg.hpp"
 #include "pageobjects.hpp"
 #include "exporter.hpp"
 #include "speech.hpp"
@@ -1294,67 +1295,41 @@ std::wstring reviewerName() {
 }
 
 void reviewDialog(Document& d) {
-    const auto all = review::threads(d);
-    if (all.empty()) { MessageBoxW(app.wnd, L"This document has no comments yet. Add one with Comment, or highlight some text.", L"Comments and review", MB_OK | MB_ICONINFORMATION); return; }
-    std::wstring list;
-    std::vector<std::wstring> labels;
-    for (size_t i = 0; i < all.size(); ++i) {
-        const auto& t = all[i];
-        std::wstring line = std::to_wstring(i + 1) + L". Page " + std::to_wstring(t.page + 1) + L" \u00B7 " + t.kind + (t.author.empty() ? L"" : L" by " + t.author) +
-                            L" \u00B7 " + (t.state == review::State::None ? L"Open" : review::stateName(t.state));
-        std::wstring body = !t.text.empty() ? t.text : t.quoted;
-        list += line + L"\n    " + (body.size() > 120 ? body.substr(0, 120) + L"\u2026" : body) + L"\n";
-        for (const auto& r : t.replies) list += L"      reply by " + r.author + L": " + (r.text.size() > 100 ? r.text.substr(0, 100) + L"\u2026" : r.text) + L"\n";
-        list += L"\n";
-        labels.push_back(std::to_wstring(i + 1) + L". Page " + std::to_wstring(t.page + 1) + L": " + (body.size() > 40 ? body.substr(0, 40) + L"\u2026" : body));
-    }
-    std::vector<FormField> f(5);
-    f[0] = {FormField::Note, L"", {}, list};
-    f[1] = {FormField::Choice, L"Comment:", labels, L"", 0};
-    f[2] = {FormField::Choice, L"Do:", {L"Reply", L"Mark it Accepted", L"Mark it Rejected", L"Mark it Completed", L"Mark it Cancelled", L"Clear its status",
-                                       L"Open the review summary (all comments)", L"Save the review summary as a file..."}, L"", 0};
-    f[3] = {FormField::Text, L"Reply:", {}, L""};
-    f[4] = {FormField::Text, L"Your name:", {}, reviewerName()};
-    if (!showForm(app.wnd, app.inst, L"Comments and review", f, L"OK", [](const std::vector<FormField>& v) -> std::wstring {
-            return v[2].choice == 0 && v[3].text.empty() ? L"Type the reply." : L""; })) return;
-    const review::Thread& t = all[static_cast<size_t>(std::clamp(f[1].choice, 0, static_cast<int>(all.size()) - 1))];
-    const std::wstring who = f[4].text.empty() ? reviewerName() : f[4].text;
-    const int what = f[2].choice;
-    if (what >= 6) {
-        const std::wstring md = review::summary(d);
-        if (what == 6) {
-            std::vector<unsigned char> pdf;
-            auto doc = std::make_unique<Document>();
-            if (textpdf::build(md, true, pdf).ok && doc->load(std::move(pdf), {}) == OpenResult::Ok) {
-                doc->setName(L"Review summary - " + d.title());
-                addDocumentTab(std::move(doc));
-            }
-            return;
+    if (review::threads(d).empty()) { MessageBoxW(app.wnd, L"This document has no comments yet. Add one with Comment, or highlight some text.", L"Comments and review", MB_OK | MB_ICONINFORMATION); return; }
+    static review::Filter filter;              // kept while the app runs, as the window was left
+    static std::wstring name;
+    commentsdlg::Host host;
+    host.reviewer = reviewerName();
+    host.goToPage = [](int page) { app.viewer.goToPage(page); };
+    host.changed = [] { afterDocReplaced(); };
+    const commentsdlg::Outcome what = commentsdlg::show(app.wnd, app.inst, d, host, filter, name);
+    if (what == commentsdlg::Outcome::Closed) return;
+    const std::wstring md = review::summary(d, filter);
+    if (what == commentsdlg::Outcome::OpenSummary) {
+        std::vector<unsigned char> pdf;
+        auto doc = std::make_unique<Document>();
+        if (textpdf::build(md, true, pdf).ok && doc->load(std::move(pdf), {}) == OpenResult::Ok) {
+            doc->setName(L"Review summary - " + d.title());
+            addDocumentTab(std::move(doc));
         }
-        wchar_t buf[MAX_PATH * 2];
-        std::wstring base = d.title();
-        if (base.find_last_of(L'.') != std::wstring::npos) base.resize(base.find_last_of(L'.'));
-        wcsncpy_s(buf, (base + L" (review).md").c_str(), _TRUNCATE);
-        OPENFILENAMEW ofn{sizeof(ofn)};
-        ofn.hwndOwner = app.wnd;
-        ofn.lpstrTitle = L"Save the review summary as";
-        ofn.lpstrFilter = L"Markdown files (*.md)\0*.md\0Text files (*.txt)\0*.txt\0";
-        ofn.lpstrFile = buf; ofn.nMaxFile = MAX_PATH * 2; ofn.lpstrDefExt = L"md";
-        ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
-        if (!GetSaveFileNameW(&ofn)) return;
-        const std::string u = platform::utf8(md);
-        std::vector<unsigned char> bytes{0xEF, 0xBB, 0xBF};
-        bytes.insert(bytes.end(), u.begin(), u.end());
-        if (Document::writeFile(buf, bytes) != SaveResult::Ok) MessageBoxW(app.wnd, L"The summary could not be saved there.", kAppName, MB_OK | MB_ICONWARNING);
-        else notice(L"Review summary saved.");
         return;
     }
-    static const review::State states[] = {review::State::None, review::State::Accepted, review::State::Rejected, review::State::Completed, review::State::Cancelled, review::State::None};
-    const bool ok = what == 0 ? review::reply(d, t.object, who, f[3].text) : review::setState(d, t.object, states[what], who);
-    if (!ok) { MessageBoxW(app.wnd, L"That could not be saved in this document.", kAppName, MB_OK | MB_ICONWARNING); return; }
-    afterDocReplaced();
-    app.viewer.goToPage(t.page);
-    notice(what == 0 ? L"Reply added. Save the document to keep it." : std::wstring(L"Marked ") + review::stateName(states[what]) + L". Save the document to keep it.");
+    wchar_t buf[MAX_PATH * 2];
+    std::wstring base = d.title();
+    if (base.find_last_of(L'.') != std::wstring::npos) base.resize(base.find_last_of(L'.'));
+    wcsncpy_s(buf, (base + L" (review).md").c_str(), _TRUNCATE);
+    OPENFILENAMEW ofn{sizeof(ofn)};
+    ofn.hwndOwner = app.wnd;
+    ofn.lpstrTitle = L"Save the review summary as";
+    ofn.lpstrFilter = L"Markdown files (*.md)\0*.md\0Text files (*.txt)\0*.txt\0";
+    ofn.lpstrFile = buf; ofn.nMaxFile = MAX_PATH * 2; ofn.lpstrDefExt = L"md";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if (!GetSaveFileNameW(&ofn)) return;
+    const std::string u = platform::utf8(md);
+    std::vector<unsigned char> bytes{0xEF, 0xBB, 0xBF};
+    bytes.insert(bytes.end(), u.begin(), u.end());
+    if (Document::writeFile(buf, bytes) != SaveResult::Ok) MessageBoxW(app.wnd, L"The summary could not be saved there.", kAppName, MB_OK | MB_ICONWARNING);
+    else notice(L"Review summary saved.");
 }
 
 // ---- accessibility: check, and fix what needs no person ----
@@ -6782,7 +6757,7 @@ void commandPalette() {
         add(L"Copy page as image", [] { if (activeDoc()) pageobj::copyPageToClipboard(*activeDoc(), app.viewer.currentPage(), app.wnd); });
         add(L"Copy area as image", [] { startCopyArea(); });
         add(L"Notes summary", [] { toolsDispatch(T_NOTES); });
-        add(L"Comments and review: reply to a comment, accept or reject it, review summary", [] { if (Document* d = activeDoc()) reviewDialog(*d); });
+        add(L"Comments and review: reply, mark resolved, filter comments, accept or reject, review summary", [] { if (Document* d = activeDoc()) reviewDialog(*d); });
         add(L"Recognise text (OCR)", [] { toolsDispatch(T_OCR); });
         add(L"Blur out the selected text", [] { toolsDispatch(B_SEL); });
         add(L"Blur out an area (drag a box)", [] { toolsDispatch(B_AREA); });

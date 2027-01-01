@@ -13,6 +13,7 @@ add_executable(FeatherPDF WIN32
   src/sidebar.cpp
   ${SHARED}/annot.cpp
   src/formdialog.cpp
+  src/commentsdlg.cpp
   ${SHARED}/pageobjects.cpp
   ${SHARED}/equation.cpp
   ${SHARED}/mathfonts.cpp

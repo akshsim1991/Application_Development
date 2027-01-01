@@ -113,6 +113,23 @@ public final class Engine {
     /** Renames the file at path in its folder, never over another file: "ok|same|exists|invalid|nofile|failed newPath". */
     public static native String renameFile(String path, String name);
     /**
+     * Comment threads (review.hpp). The filter: status (0 all, 1 open, 2 resolved, 3 accepted, 4 rejected, 5 cancelled,
+     * 6 completed, 7 no review status), author and kind ("" for any), page (0-based, -1 for every page), words ("" for any).
+     * [0] every author, [1] every kind, [2] how many comments in all; then one entry a comment the filter lets through:
+     * object, page, kind, author, date, text, quoted, status shown, review state, set by, resolved (0/1), resolved by,
+     * number of replies, then each reply's object, author, date, text. Each field ends with U+001F.
+     */
+    public static native String[] comments(long doc, int status, String author, String kind, int page, String words);
+    /** A reply to a comment or to a reply (its object number). One undo step. */
+    public static native boolean commentReply(long doc, int object, String author, String text);
+    public static native boolean commentResolve(long doc, int object, boolean resolved, String author);
+    /** state: 0 clears it, 1 Accepted, 2 Rejected, 3 Cancelled, 4 Completed. */
+    public static native boolean commentState(long doc, int object, int state, String author);
+    /** Deletes a reply, with the replies to it. */
+    public static native boolean commentRemoveReply(long doc, int object);
+    /** The review summary (Markdown) of the comments the filter lets through. */
+    public static native String commentSummary(long doc, int status, String author, String kind, int page, String words);
+    /**
      * Blur out (the desktop apps' Blur out): areas holds page, left, bottom, right, top for each area. What is under them
      * is taken out of the file and a blurred picture put in its place; the rest of the page stays. One undo step.
      * Null when done (counts, 4 values: areas, text removed, redrawn, removed), else why not.

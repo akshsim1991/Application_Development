@@ -24,6 +24,7 @@
 #include "pdfium_api.hpp"
 #include "platform.hpp"
 #include "redact.hpp"
+#include "review.hpp"
 #include "search.hpp"
 #include "sensitive.hpp"
 #include "topdf.hpp"
@@ -835,6 +836,84 @@ JNIEXPORT jstring FN(scansToPdf)(JNIEnv* env, jclass, jobjectArray files, jfloat
     if (Document::writeFile(wstr(env, outPath), bytes) != SaveResult::Ok) return jstr(env, L"The new PDF could not be saved.");
     if (pages && env->GetArrayLength(pages) >= 1) { const jint c = r.pages; env->SetIntArrayRegion(pages, 0, 1, &c); }
     return nullptr;
+}
+
+// ---- comments and review (review.hpp): threads, replies, resolved, review status, filters
+
+review::Filter filterOf(JNIEnv* env, jint status, jstring author, jstring kind, jint page, jstring words) {
+    review::Filter f;
+    f.status = static_cast<review::Filter::Status>(std::clamp<int>(status, 0, review::kStatusCount - 1));
+    f.author = wstr(env, author);
+    f.kind = wstr(env, kind);
+    f.page = page;
+    f.text = wstr(env, words);
+    return f;
+}
+
+jobjectArray strings(JNIEnv* env, const std::vector<std::wstring>& rows) {
+    jclass str = env->FindClass("java/lang/String");
+    jobjectArray a = env->NewObjectArray(static_cast<jsize>(rows.size()), str, nullptr);
+    for (size_t i = 0; i < rows.size(); ++i) {
+        jstring s = jstr(env, rows[i]);
+        env->SetObjectArrayElement(a, static_cast<jsize>(i), s);
+        env->DeleteLocalRef(s);
+    }
+    return a;
+}
+
+// [0] the authors, [1] the kinds, [2] how many comments there are in all; then each comment the filter lets through:
+// object, page, kind, author, date, text, quoted, status shown, review state (0 none, 1 accepted, 2 rejected, 3 cancelled,
+// 4 completed), who set it, resolved (0/1), who resolved it, the number of replies, then each reply's object, author,
+// date and text. Each field ends with U+001F.
+JNIEXPORT jobjectArray FN(comments)(JNIEnv* env, jclass, jlong h, jint status, jstring author, jstring kind, jint page, jstring words) {
+    LOCK;
+    std::vector<std::wstring> rows(3);
+    if (!h) return strings(env, rows);
+    const auto all = review::threads(docOf(h)->d);
+    const wchar_t sep = 0x1F;
+    for (const auto& a : review::authors(all)) rows[0] += a + sep;
+    for (const auto& k : review::kinds(all)) rows[1] += k + sep;
+    rows[2] = std::to_wstring(all.size());
+    const review::Filter f = filterOf(env, status, author, kind, page, words);
+    for (const auto& t : all) {
+        if (!review::matches(t, f)) continue;
+        std::wstring r;
+        for (const std::wstring& v : {std::to_wstring(t.object), std::to_wstring(t.page), t.kind, t.author, t.date, t.text, t.quoted, review::statusText(t),
+                                      std::to_wstring(static_cast<int>(t.state)), t.stateBy, std::wstring(t.resolved ? L"1" : L"0"), t.resolvedBy,
+                                      std::to_wstring(t.replies.size())})
+            r += v + sep;
+        for (const auto& rep : t.replies) r += std::to_wstring(rep.object) + sep + rep.author + sep + rep.date + sep + rep.text + sep;
+        rows.push_back(r);
+    }
+    return strings(env, rows);
+}
+
+JNIEXPORT jboolean FN(commentReply)(JNIEnv* env, jclass, jlong h, jint object, jstring author, jstring text) {
+    LOCK;
+    return h && review::reply(docOf(h)->d, object, wstr(env, author), wstr(env, text)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean FN(commentResolve)(JNIEnv* env, jclass, jlong h, jint object, jboolean resolved, jstring author) {
+    LOCK;
+    return h && review::setResolved(docOf(h)->d, object, resolved == JNI_TRUE, wstr(env, author)) ? JNI_TRUE : JNI_FALSE;
+}
+
+// state: 0 clears it, 1 Accepted, 2 Rejected, 3 Cancelled, 4 Completed
+JNIEXPORT jboolean FN(commentState)(JNIEnv* env, jclass, jlong h, jint object, jint state, jstring author) {
+    LOCK;
+    return h && review::setState(docOf(h)->d, object, static_cast<review::State>(std::clamp<int>(state, 0, 4)), wstr(env, author)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean FN(commentRemoveReply)(JNIEnv*, jclass, jlong h, jint object) {
+    LOCK;
+    return h && review::removeReply(docOf(h)->d, object) ? JNI_TRUE : JNI_FALSE;
+}
+
+// The review summary (Markdown) of the comments the filter lets through.
+JNIEXPORT jstring FN(commentSummary)(JNIEnv* env, jclass, jlong h, jint status, jstring author, jstring kind, jint page, jstring words) {
+    LOCK;
+    if (!h) return jstr(env, L"");
+    return jstr(env, review::summary(docOf(h)->d, filterOf(env, status, author, kind, page, words)));
 }
 
 // The About text the desktop apps show, from "Created by" on (who made it, its history, credits, feedback): the same

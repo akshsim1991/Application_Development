@@ -44,6 +44,30 @@ typedef NS_ENUM(int, FPExport) { FPExportPNG = 0, FPExportJPEG = 1, FPExportText
 @property(nonatomic, copy) NSString* title;
 @end
 
+/** A reply in a comment's thread. */
+@interface FPCommentReply : NSObject
+@property(nonatomic) int object;
+@property(nonatomic, copy) NSString *author, *date, *text;
+@end
+
+/** A comment (note, highlight, drawing...) with its replies and status (shared/review.hpp). */
+@interface FPComment : NSObject
+@property(nonatomic) int object, page, state;   // state: 0 none, 1 Accepted, 2 Rejected, 3 Cancelled, 4 Completed
+@property(nonatomic) BOOL resolved;
+@property(nonatomic, copy) NSString *kind, *author, *date, *text, *quoted, *status, *stateBy, *resolvedBy;
+@property(nonatomic, copy) NSArray<FPCommentReply*>* replies;
+/** The thread as read: the comment, the text it marks, the replies, its status. */
+@property(nonatomic, readonly) NSString* threadText;
+@end
+
+/** Which comments to show: status 0 all, 1 open, 2 resolved, 3 accepted, 4 rejected, 5 cancelled, 6 completed, 7 no
+ *  review status; author, kind and words empty for any; page -1 for every page. */
+@interface FPCommentFilter : NSObject
+@property(nonatomic) int status, page;
+@property(nonatomic, copy) NSString *author, *kind, *words;
++ (NSArray<NSString*>*)statusNames;
+@end
+
 @interface FPEngine : NSObject
 /** Loads PDFium; nil when it is ready, else why not. */
 + (nullable NSString*)start;
@@ -99,6 +123,18 @@ typedef NS_ENUM(int, FPExport) { FPExportPNG = 0, FPExportJPEG = 1, FPExportText
 + (NSArray<NSString*>*)suggestedNames:(FPDoc)doc;
 /** A typed name made one every system accepts (no / : and the like), without ".pdf"; empty when nothing is left. */
 + (NSString*)cleanName:(NSString*)name;
+// ---- comments and review (shared/review.hpp): replies, resolved, review status, filters, all kept in the file
+/** The comments the filter lets through; every author and kind there is, and how many comments in all. */
++ (NSArray<FPComment*>*)comments:(FPDoc)doc filter:(FPCommentFilter*)filter authors:(NSArray<NSString*>* _Nullable * _Nullable)authors
+                           kinds:(NSArray<NSString*>* _Nullable * _Nullable)kinds total:(int* _Nullable)total;
+/** A reply to a comment or to a reply (its object). One undo step, as each of these. */
++ (BOOL)commentReply:(FPDoc)doc object:(int)object author:(NSString*)author text:(NSString*)text;
++ (BOOL)commentResolve:(FPDoc)doc object:(int)object resolved:(BOOL)resolved author:(NSString*)author;
++ (BOOL)commentState:(FPDoc)doc object:(int)object state:(int)state author:(NSString*)author;
+/** Deletes a reply, with the replies to it. */
++ (BOOL)commentRemoveReply:(FPDoc)doc object:(int)object;
+/** The review summary (Markdown) of the comments the filter lets through. */
++ (NSString*)commentSummary:(FPDoc)doc filter:(FPCommentFilter*)filter;
 + (nullable NSData*)bytesToSave:(FPDoc)doc;
 + (void)markSaved:(FPDoc)doc;
 

@@ -89,8 +89,12 @@ jobs:
           p = pikepdf.open(sys.argv[1])
           kinds = sorted({str(a.Subtype) for page in p.pages for a in page.get("/Annots", [])})
           text = extract_text(sys.argv[1])
+          annots = [a for page in p.pages for a in page.get("/Annots", [])]
+          replies = [str(a.Contents) for a in annots if "/IRT" in a and "/State" not in a]
+          marked = [str(a.State) for a in annots if str(a.get("/StateModel", "")) == "Marked"]
           ok = "Edited on iPhone." in text and {"/Highlight", "/Text", "/Ink"} <= set(kinds) and len(p.pages) == 3
-          print(("  ok   " if ok else "  FAIL ") + f"the saved file, read by other tools: {len(p.pages)} pages, annotations {kinds}, edit {'found' if 'Edited on iPhone.' in text else 'missing'}")
+          ok = ok and replies == ["Seen on iPhone", "Thanks"] and marked == ["Marked"]
+          print(("  ok   " if ok else "  FAIL ") + f"the saved file, read by other tools: {len(p.pages)} pages, annotations {kinds}, edit {'found' if 'Edited on iPhone.' in text else 'missing'}, replies {replies}, resolved {marked}")
           sys.exit(0 if ok else 1)
           PY
           python3 tests/android/files_check.py sim-check "Edited on iPhone."

@@ -120,6 +120,38 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
             check("a note is added", Engine.addNote(doc, 0, 400f, 300f, "From the build check", 0xFFFFC107.toInt()))
             a.changedDocument()
         }
+        // ---- as on Windows and macOS: comments with replies, resolved, filtered (kept in the file) ----
+        var comments: Comments? = null
+        step("comments") {
+            comments = a.showComments()
+            check("the Comments screen lists the note and the highlight (${comments?.shownCount})", (comments?.shownCount ?: 0) >= 2)
+        }
+        step("comments picture") { shot("04-comments") }
+        step("comment replies and resolved") {
+            val c = comments ?: return@step
+            fun note() = c.threadsShown.firstOrNull { it.text == "From the build check" }
+            val n = note()
+            check("the note is in the list", n != null)
+            if (n == null) return@step
+            check("a reply is added", c.replyTo(n, "Seen on Android", -1, "Tester"))
+            val n2 = note()
+            check("the reply shows in its thread (${n2?.replies?.map { it.author + ": " + it.text }})", n2 != null && n2.replies.size == 1 && n2.replies[0].text == "Seen on Android")
+            if (n2 != null) check("a reply to the reply", c.replyTo(n2, "Thanks", 0, "Asha"))
+            note()?.let { check("marked resolved", c.resolve(it, true, "Tester")) }
+            val n3 = note()
+            check("resolved by the tester, two replies (${n3?.status}, ${n3?.resolvedBy}, ${n3?.replies?.size})", n3 != null && n3.resolved && n3.resolvedBy == "Tester" && n3.replies.size == 2)
+            Comments.status = 2; c.refresh()
+            check("filter Resolved: only the note (${c.shownCount})", c.shownCount == 1 && c.threadsShown[0].obj == n.obj)
+            Comments.status = 1; c.refresh()
+            check("filter Open: the note is not there (${c.shownCount})", c.shownCount >= 1 && c.threadsShown.none { it.obj == n.obj })
+            Comments.status = 0; Comments.words = "android"; c.refresh()
+            check("filter words found in a reply (${c.shownCount})", c.shownCount == 1)
+            Comments.words = ""; Comments.author = "Asha"; c.refresh()
+            check("filter by a reply's author (${c.shownCount})", c.shownCount == 1)
+            Comments.author = ""; c.refresh()
+            shot("04-comments-resolved")
+            c.dismiss()
+        }
         step("draw with touches") {
             a.chooseTool(DocumentView.Tool.DRAW)
             val v = a.documentView

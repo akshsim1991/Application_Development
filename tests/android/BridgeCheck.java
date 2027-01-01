@@ -170,6 +170,28 @@ public class BridgeCheck {
         int hlIndex = Engine.annotAt(d, 0, 100, 762, kt);
         check("the highlight is found (" + kt[0] + ")", hlIndex >= 0);
 
+        System.out.println("comments: replies, resolved, filters");
+        String[] cm = Engine.comments(d, 0, "", "", -1, "");
+        check("the comments listed (" + (cm.length - 3) + " of " + cm[2] + "), their kinds (" + cm[1].replace('\u001F', ';') + ")",
+              cm.length == 6 && cm[2].equals("3") && cm[1].contains("Highlight") && cm[1].contains("Note") && cm[1].contains("Drawing"));
+        int noteObj = -1;
+        for (int i = 3; i < cm.length; i++) if (cm[i].split("\u001F")[5].equals("Checked")) noteObj = Integer.parseInt(cm[i].split("\u001F")[0]);
+        check("the note's object number", noteObj > 0);
+        check("a reply", Engine.commentReply(d, noteObj, "Asha", "Agreed"));
+        check("marked resolved", Engine.commentResolve(d, noteObj, true, "Ravi"));
+        check("a review status", Engine.commentState(d, noteObj, 1, "Ravi"));
+        String[] res = Engine.comments(d, 2, "", "", -1, "");   // resolved
+        String[] cf = res.length == 4 ? res[3].split("\u001F", -1) : new String[0];
+        check("filter resolved: the note, resolved by Ravi, accepted, one reply by Asha (" + String.join("|", cf) + ")",
+              res.length == 4 && cf[7].equals("Resolved") && cf[8].equals("1") && cf[10].equals("1") && cf[11].equals("Ravi") && cf[12].equals("1") && cf[14].equals("Asha") && cf[16].equals("Agreed"));
+        check("filter open: the highlight and the drawing", Engine.comments(d, 1, "", "", -1, "").length == 5);
+        check("filter by a reply's author", Engine.comments(d, 0, "asha", "", -1, "").length == 4);
+        check("filter by words", Engine.comments(d, 0, "", "", -1, "agreed").length == 4 && Engine.comments(d, 0, "", "", -1, "nowhere").length == 3);
+        check("filter by kind", Engine.comments(d, 0, "", "Drawing", -1, "").length == 4);
+        check("filter by page", Engine.comments(d, 0, "", "", 2, "").length == 4 && Engine.comments(d, 0, "", "", 0, "").length == 4);
+        check("the summary", Engine.commentSummary(d, 2, "", "", -1, "").contains("Showing:** Resolved (1 of 3 comments)"));
+        check("the reply deleted", Engine.commentRemoveReply(d, Integer.parseInt(cf[13])) && Engine.comments(d, 2, "", "", -1, "")[3].split("\u001F", -1)[12].equals("0"));
+
         System.out.println("pages, history, saving");
         check("a page turned", Engine.rotatePages(d, new int[] {1}, 1));
         float[] sz2 = Engine.pageSizes(d);

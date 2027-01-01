@@ -210,7 +210,7 @@ check "a tagged document: tags pass, a picture without a description fails" "gre
 echo "comment threads and review"
 run --review "$W/search.pdf" "$W/rev.txt" "$W/rev.pdf"
 check "two comments found, all changes made" "grep -q '^threads=2$' '$W/rev.txt' && grep -q '^done=1111 ' '$W/rev.txt'"
-check "the summary: replies in order, statuses" "grep -q 'Accepted:\*\* 1 .*Rejected:\*\* 1 .*Open:\*\* 0' '$W/rev.txt' && grep -A3 'Accepted (Asha)' '$W/rev.txt' | grep -q 'cat photo' && grep -q 'Asha.*: Agreed, please change it.' '$W/rev.txt' && grep -q 'Ravi.*: Done in version 2.' '$W/rev.txt' && grep -q 'Rejected (Ravi)' '$W/rev.txt'"
+check "the summary: replies in order, statuses" "grep -q 'Accepted:\*\* 1 .*Rejected:\*\* 1 .*No status:\*\* 0' '$W/rev.txt' && grep -A3 'Accepted (Asha)' '$W/rev.txt' | grep -q 'cat photo' && grep -q 'Asha.*: Agreed, please change it.' '$W/rev.txt' && grep -q 'Ravi.*: Done in version 2.' '$W/rev.txt' && grep -q 'Rejected (Ravi)' '$W/rev.txt'"
 check "stored as the PDF standard has it (pikepdf)" "python3 -c \"
 import pikepdf;p=pikepdf.open('$W/rev.pdf')
 a=[x for pg in p.pages for x in pg.get('/Annots',[])]
@@ -222,6 +222,53 @@ assert all(r.IRT.objgen==top[0].objgen and r.RT=='/R' for r in rep)
 assert sorted(str(x.State) for x in st)==['Accepted','Rejected'] and all(str(x.StateModel)=='Review' for x in st)\""
 run --review "$W/rev.pdf" "$W/rev2.txt"
 check "read back from the saved file" "grep -q 'Comments:\*\* 2 (2 replies)' '$W/rev2.txt'"
+
+echo "comments: replies to replies, resolved, filters, a reply deleted (all kept in the file)"
+run --comments "$W/search.pdf" "$W/cm1.txt" "$W/cm1.pdf" "reply:1:Asha:Agreed, please change it." "reply:1:Ravi:Done in version 2." \
+    "replyto:1:1:Meera:Only the caption." "resolve:1:Asha" "state:2:Rejected:Ravi" "reply:2:Ravi:Not needed."
+check "every change made" "[ \$(grep -c ' ok$' '$W/cm1.txt') = 6 ] && ! grep -q ' failed$' '$W/cm1.txt'"
+check "a reply to a reply joins the thread; resolved by whom" "grep -q '^comment 1 .* status=Resolved .*resolvedBy=Asha replies=Asha: Agreed, please change it.|Ravi: Done in version 2.|Meera: Only the caption.|$' '$W/cm1.txt' && grep -q '^comment 2 .* status=Rejected ' '$W/cm1.txt'"
+check "who wrote, and the kinds" "grep -q '^authors=Asha;Meera;Ravi;$' '$W/cm1.txt' && grep -q '^kinds=Note;$' '$W/cm1.txt'"
+check "resolved as the standard has it: a hidden note, state Marked (pikepdf)" "python3 -c \"
+import pikepdf;p=pikepdf.open('$W/cm1.pdf')
+a=[x for pg in p.pages for x in pg.get('/Annots',[])]
+top=[x for x in a if '/IRT' not in x]
+m=[x for x in a if str(x.get('/StateModel',''))=='Marked']
+assert len(m)==1 and str(m[0].State)=='Marked' and m[0].IRT.objgen==top[0].objgen and int(m[0].F)&2
+meera=[x for x in a if str(x.get('/T',''))=='Meera'][0]; asha=[x for x in a if str(x.get('/T',''))=='Asha' and '/State' not in x][0]
+assert meera.IRT.objgen==asha.objgen\""
+run --comments "$W/cm1.pdf" "$W/cm2.txt" - "filter:status=Resolved"
+check "filter: only the resolved comment" "grep -c '^comment ' '$W/cm2.txt' | grep -qx 1 && grep -q '^comment 1 ' '$W/cm2.txt' && grep -q 'Showing:\*\* Resolved (1 of 2 comments)' '$W/cm2.txt'"
+run --comments "$W/cm1.pdf" "$W/cm3.txt" - "filter:status=Open"
+check "filter: only the open one" "grep -c '^comment ' '$W/cm3.txt' | grep -qx 1 && grep -q '^comment 2 ' '$W/cm3.txt'"
+run --comments "$W/cm1.pdf" "$W/cm4.txt" - "filter:author=meera,text=CAT"
+check "filter: by a reply's author, and words in the comment (case ignored)" "grep -c '^comment ' '$W/cm4.txt' | grep -qx 1 && grep -q '^comment 1 ' '$W/cm4.txt'"
+run --comments "$W/cm1.pdf" "$W/cm5.txt" - "filter:page=2,status=Rejected"
+check "filter: page and review status" "grep -c '^comment ' '$W/cm5.txt' | grep -qx 1 && grep -q '^comment 2 ' '$W/cm5.txt'"
+run --comments "$W/cm1.pdf" "$W/cm6.txt" - "filter:text=nothing like this"
+check "filter: nothing matches" "! grep -q '^comment ' '$W/cm6.txt' && grep -q 'No comment matches.' '$W/cm6.txt'"
+run --comments "$W/cm1.pdf" "$W/cm7.txt" "$W/cm7.pdf" "unreply:1:1" "reopen:1:Ravi"
+check "a reply deleted takes the replies to it along; reopened" "grep -q '^comment 1 .* status=Open .*replies=Ravi: Done in version 2.|$' '$W/cm7.txt'"
+check "the deleted reply is gone from the page (pikepdf)" "python3 -c \"
+import pikepdf;p=pikepdf.open('$W/cm7.pdf')
+a=[x for pg in p.pages for x in pg.get('/Annots',[])]
+assert not [x for x in a if str(x.get('/T','')) in ('Asha','Meera') and '/State' not in x]
+assert [str(x.State) for x in a if str(x.get('/StateModel',''))=='Marked']==['Marked','Unmarked']\""
+
+# comments made in the app itself: PDFium writes them inside the page's list, with no object of their own (nothing could
+# point to them "in reply to", and the Comments window did not see them)
+run --annottest "$W/rich.pdf" "$W/cm8.pdf"
+run --comments "$W/cm8.pdf" "$W/cm8.txt" "$W/cm9.pdf" "reply:1:Asha:On the drawing" "resolve:3:Ravi"
+check "comments made in the app are listed, replied to and resolved" "grep -q '^kinds=Drawing;Stamp;$' '$W/cm8.txt' && grep -q '^comment 1 .*kind=Drawing .*replies=Asha: On the drawing|$' '$W/cm8.txt' && grep -q '^comment 3 .*kind=Stamp .* status=Resolved .*resolvedBy=Ravi' '$W/cm8.txt'"
+check "they become objects of their own, in the same order, nothing lost (pikepdf)" "python3 -c \"
+import pikepdf
+a=pikepdf.open('$W/cm8.pdf'); b=pikepdf.open('$W/cm9.pdf')
+before=[str(x.Subtype) for pg in a.pages for x in pg.get('/Annots',[])]
+after=[x for pg in b.pages for x in pg.get('/Annots',[])]
+assert [str(x.Subtype) for x in after][:len(before)]==before and len(after)==len(before)+2
+assert all(x.is_indirect for x in after)
+top=[x for x in after if '/IRT' not in x]
+assert [x for x in after if str(x.get('/Contents',''))=='On the drawing'][0].IRT.objgen==top[0].objgen\""
 
 echo "read aloud: words on the page, sentences"
 run --readaloud "$W/version1.pdf" "$W/ra.txt"

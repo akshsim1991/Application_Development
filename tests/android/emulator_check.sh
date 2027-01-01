@@ -79,6 +79,12 @@ kinds = sorted({str(a.Subtype) for page in p.pages for a in page.get("/Annots", 
 text = extract_text(sys.argv[1])
 ok = "Edited on Android." in text and {"/Highlight", "/Text", "/Ink"} <= set(kinds) and len(p.pages) == 3
 print(("  ok   " if ok else "  FAIL ") + f"the saved file, read by other tools: {len(p.pages)} pages, annotations {kinds}, edit {'found' if 'Edited on Android.' in text else 'missing'}")
+a = [x for page in p.pages for x in page.get("/Annots", [])]
+replies = sorted(str(x.Contents) for x in a if "/IRT" in x and "/State" not in x)
+marked = [str(x.State) for x in a if str(x.get("/StateModel", "")) == "Marked"]
+cok = replies == ["Seen on Android", "Thanks"] and marked == ["Marked"]
+print(("  ok   " if cok else "  FAIL ") + f"the comment's replies and its resolved mark are in the file: {replies}, {marked}")
+ok = ok and cok
 sys.exit(0 if ok else 1)
 PY
 python3 "$root/tests/android/files_check.py" "$out/selftest" "Edited on Android." || fail=1

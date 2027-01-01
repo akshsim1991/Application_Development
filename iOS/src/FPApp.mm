@@ -6,6 +6,7 @@
 #import "FPSettingsController.h"
 #import "FPUpdater.h"
 #import "FPViewer.h"
+#import "FPComments.h"
 #import "FPFiles.h"
 #import "FPScan.h"
 #include <cmath>
@@ -380,6 +381,54 @@
         [v chooseTool:FPToolRead];
     }];
     [self step:@"annotated picture" do:^{ [me shot:@"04-annotated"]; }];
+    // ---- comments: replies (to a reply too), resolved, filters, as on the desktop apps and Android ----
+    __block FPCommentsController* comments = nil;
+    __block int noteObject = -1;
+    [self step:@"comments" do:^{
+        comments = [v showComments];
+        [me check:[NSString stringWithFormat:@"the comments are listed (%lu of %d)", (unsigned long)comments.shown.count, comments.total]
+               ok:comments && comments.shown.count == 3 && comments.total == 3];
+        for (FPComment* c in comments.shown) if ([c.kind isEqualToString:@"Note"]) noteObject = c.object;
+        [me check:@"the note is among them" ok:noteObject > 0];
+        FPCommentsController.reviewer = @"Tester";
+        [me check:@"a reply" ok:[FPEngine commentReply:doc object:noteObject author:@"Tester" text:@"Seen on iPhone"]];
+        int replyObject = -1;
+        for (FPComment* c in [FPEngine comments:doc filter:[[FPCommentFilter alloc] init] authors:nil kinds:nil total:nil])
+            if (c.object == noteObject && c.replies.count == 1) replyObject = c.replies[0].object;
+        [me check:@"a reply to the reply" ok:replyObject > 0 && [FPEngine commentReply:doc object:replyObject author:@"Asha" text:@"Thanks"]];
+        [me check:@"resolved" ok:[FPEngine commentResolve:doc object:noteObject resolved:YES author:@"Tester"]];
+        [v changedDocument];
+        FPCommentsController.filter.status = 2;   // resolved
+        [comments reload];
+        [me check:[NSString stringWithFormat:@"filter resolved: the note alone (%lu)", (unsigned long)comments.shown.count]
+               ok:comments.shown.count == 1 && comments.shown[0].object == noteObject && comments.shown[0].replies.count == 2 && comments.shown[0].resolved];
+        FPCommentsController.filter.status = 1;   // open
+        [comments reload];
+        [me check:@"filter open: the highlight and the drawing" ok:comments.shown.count == 2];
+        FPCommentsController.filter.status = 0;
+        FPCommentsController.filter.words = @"iphone";
+        [comments reload];
+        [me check:@"filter by words in a reply" ok:comments.shown.count == 1];
+        FPCommentsController.filter.words = @"";
+        FPCommentsController.filter.author = @"Asha";
+        [comments reload];
+        [me check:@"filter by who replied" ok:comments.shown.count == 1];
+        FPCommentsController.filter.author = @"";
+        [comments reload];
+        NSString* md = [FPEngine commentSummary:doc filter:FPCommentsController.filter];
+        [me check:@"the review summary" ok:[md containsString:@"**Resolved:** 1"] && [md containsString:@"Seen on iPhone"]];
+    }];
+    [self step:@"comments picture" do:^{ [me shot:@"04-comments"]; }];
+    [self step:@"a comment's thread" do:^{
+        NSInteger row = -1;
+        for (NSInteger i = 0; i < (NSInteger)comments.shown.count; ++i) if (comments.shown[(NSUInteger)i].object == noteObject) row = i;
+        [comments openThreadAt:row];
+    }];
+    [self step:@"thread picture" do:^{
+        [me shot:@"04-comments-thread"];
+        [v dismissViewControllerAnimated:NO completion:nil];
+        comments = nil;
+    }];
     [self step:@"find" do:^{
         [v runSearch:@"Edited"];
         [me check:[NSString stringWithFormat:@"finding shows the matches (%lu)", (unsigned long)v.pagesView.matches.count] ok:v.pagesView.matches.count > 0];

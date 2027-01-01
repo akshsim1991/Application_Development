@@ -170,6 +170,17 @@ public class BridgeCheck {
         int hlIndex = Engine.annotAt(d, 0, 100, 762, kt);
         check("the highlight is found (" + kt[0] + ")", hlIndex >= 0);
 
+        System.out.println("reading mode and the pen");
+        float body = Engine.readingBodySize(d);
+        String[] rb = Engine.readingPage(d, 0, body);
+        boolean rpara = false;
+        for (String b : rb) { String[] f = b.split("\u001F", 8); if (f.length == 8 && f[0].equals("1") && f[7].length() > 3) rpara = true; }
+        check("the page's text as blocks (" + rb.length + ", body " + body + " pt)", body > 4 && rb.length > 0 && rpara);
+        check("a page that is not there has none", Engine.readingPage(d, 99, body).length == 0);
+        check("a pen's stroke with its pressure", Engine.addPressureInk(d, 0, new float[]{100, 100, 150, 120, 200, 110}, new float[]{0.2f, 0.9f, 0.4f}, 0xFF0000FF, 2f));
+        check("points and pressures that do not match are refused", !Engine.addPressureInk(d, 0, new float[]{100, 100, 150, 120}, new float[]{0.5f}, 0xFF0000FF, 2f));
+        Engine.undo(d);
+
         System.out.println("printing: booklet, poster, the pages as they print");
         float[] paper = Engine.localPaper("DE"), letter = Engine.localPaper("us");
         check("the paper used here (" + paper[0] + " x " + paper[1] + ", US " + letter[0] + ")", Math.abs(paper[0] - 595.3f) < 1 && letter[0] == 612 && letter[1] == 792);

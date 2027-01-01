@@ -437,7 +437,10 @@ std::wstring Document::textRange(int pg, int start, int count) {
     std::vector<unsigned short> buf(static_cast<size_t>(count) + 1);
     int got = pdfium::api().FPDFText_GetText(t, start, count, buf.data());   // includes the terminator
     if (got <= 1) return {};
-    return std::wstring(buf.begin(), buf.begin() + (got - 1));
+    std::wstring s;
+    for (auto it = buf.begin(); it != buf.begin() + (got - 1); ++it)
+        if (*it != 2) s += static_cast<wchar_t>(*it);   // (2: PDFium's mark for a hyphen that breaks a word at a line end)
+    return s;
 }
 
 std::vector<TextHit> Document::find(const std::wstring& query, bool matchCase) {

@@ -5,6 +5,7 @@
 #include "zipwrite.hpp"
 #include <algorithm>
 #include <ctime>
+#include <cwchar>
 #include <cwctype>
 #include <cmath>
 #include <cstdint>
@@ -81,6 +82,7 @@ std::vector<Line> pageLines(Document& d, int page) {
         unsigned u = api.FPDFText_GetUnicode(tp, i);
         if (u == '\r' || u == '\n') { endLine(); continue; }
         if (u == 0xFFFE || u == 0) continue;
+        if (u == 2) continue;   // PDFium's mark for a hyphen that breaks a word at a line end: the word is joined
         wchar_t ch = static_cast<wchar_t>(u);
         if (u > 0xFFFF) continue;
         double l, r, b, t;
@@ -152,13 +154,20 @@ struct Block {
     bool table = false;
     std::vector<Line> lines;                         // paragraph lines
     std::vector<std::vector<std::wstring>> rows;     // table rows
+    double x0 = 0, x1 = 0, top = 0, bottom = 0;      // a table's place on the page
 };
+
+std::vector<Block> blocksOf(const std::vector<Line>& lines, bool wantTables, double body);
 
 std::vector<Block> pageBlocks(Document& d, int page, bool wantTables) {
     std::vector<Line> lines = pageLines(d, page);
+    if (lines.empty()) return {};
+    return blocksOf(lines, wantTables, bodySize(lines));
+}
+
+std::vector<Block> blocksOf(const std::vector<Line>& lines, bool wantTables, double body) {
     std::vector<Block> blocks;
     if (lines.empty()) return blocks;
-    const double body = bodySize(lines);
     const double gapMin = std::max(body, 6.0) * 1.6;   // a gap wider than this splits cells
 
     size_t i = 0;
@@ -183,6 +192,8 @@ std::vector<Block> pageBlocks(Document& d, int page, bool wantTables) {
                 }
                 if (rows.size() >= 2) {
                     Block b; b.table = true;
+                    b.x0 = lines[i].x0; b.x1 = lines[i].x1; b.top = lines[i].top; b.bottom = lines[j - 1].bottom;
+                    for (size_t k = i; k < j; ++k) { b.x0 = std::min(b.x0, lines[k].x0); b.x1 = std::max(b.x1, lines[k].x1); }
                     for (auto& r : rows) {
                         std::vector<std::wstring> row;
                         for (auto& c : r) row.push_back(c.text);
@@ -202,7 +213,10 @@ std::vector<Block> pageBlocks(Document& d, int page, bool wantTables) {
 }
 
 // Paragraph assembly: lines belong together unless there is a heading, bullet, or a vertical gap.
-struct Para { int heading = 0; bool bullet = false; std::wstring text; bool bold = false; };
+struct Para {
+    int heading = 0; bool bullet = false; std::wstring text; bool bold = false;
+    double x0 = 0, x1 = 0, top = 0, bottom = 0;   // its place on the page
+};
 
 std::vector<Para> paragraphs(const std::vector<Line>& lines, double body) {
     std::vector<Para> out;
@@ -215,7 +229,13 @@ std::vector<Para> paragraphs(const std::vector<Line>& lines, double body) {
         if (prev && h == 0 && !bullet && !out.empty() && out.back().heading == 0 && !out.back().bullet) {
             const double lineH = std::max(prev->top - prev->bottom, 1.0);
             const double gap = prev->bottom - l.top;          // positive when there is white space between lines
-            newPara = gap > lineH * 0.7 || std::fabs(l.size - prev->size) > 0.6;
+            const double size = std::max(prev->size, l.size);
+            if (size > 0) {
+                // by the distance from one line's top to the next (a line without descenders has no bottom to go by)
+                const double step = prev->top - l.top;
+                newPara = step > size * 1.65 || step < -size * 0.5   // a wider gap; or back up the page: the next column
+                          || std::fabs(l.size - prev->size) > 0.6;
+            } else newPara = gap > lineH * 0.7 || std::fabs(l.size - prev->size) > 0.6;
         } else if (prev && h == 0 && !bullet && !out.empty() && out.back().bullet) {
             // wrapped continuation of a bullet item (indented relative to the bullet text)
             const double gap = prev->bottom - l.top;
@@ -224,8 +244,11 @@ std::vector<Para> paragraphs(const std::vector<Line>& lines, double body) {
         if (newPara) {
             Para p;
             p.heading = h; p.bullet = bullet; p.text = bullet ? rest : l.text; p.bold = l.bold;
+            p.x0 = l.x0; p.x1 = l.x1; p.top = l.top; p.bottom = l.bottom;
             out.push_back(std::move(p));
         } else {
+            Para& b = out.back();
+            b.x0 = std::min(b.x0, l.x0); b.x1 = std::max(b.x1, l.x1); b.bottom = std::min(b.bottom, l.bottom);
             if (!out.back().text.empty() && out.back().text.back() == L'-' ) out.back().text.pop_back();   // hyphenated line break
             else out.back().text += L' ';
             out.back().text += l.text;
@@ -432,6 +455,139 @@ std::string writeCsv(const std::vector<Table>& tables) {
 }
 
 } // namespace
+
+// ---------- reading mode: a page's text as blocks that reflow to any width ----------
+
+double readingBodySize(Document& d) {
+    std::vector<Line> all;
+    for (int p = 0; p < d.pageCount() && p < 12; ++p) {   // the first pages are enough to know the body text's size
+        std::vector<Line> l = pageLines(d, p);
+        all.insert(all.end(), l.begin(), l.end());
+    }
+    return bodySize(all);
+}
+
+namespace {
+
+// A page number or "Page 3 of 10" alone on a line at the top or bottom of the page (not part of the reading).
+bool pageNumberLine(const std::wstring& t) {
+    std::wstring s;
+    for (wchar_t c : t) if (c != L' ' && c != L'-' && c != 0x2013 && c != 0x2014) s += static_cast<wchar_t>(towlower(c));
+    if (s.empty() || s.size() > 16) return false;
+    if (s.rfind(L"page", 0) == 0) s = s.substr(4);
+    size_t i = 0;
+    while (i < s.size() && iswdigit(s[i])) ++i;
+    if (i == 0) {   // roman numerals (the front matter)
+        while (i < s.size() && wcschr(L"ivxlc", s[i])) ++i;
+        return i == s.size() && i <= 6;
+    }
+    if (i == s.size()) return true;
+    std::wstring rest = s.substr(i);
+    if (rest.rfind(L"of", 0) == 0) rest = rest.substr(2);
+    else if (rest[0] == L'/') rest = rest.substr(1);
+    else return false;
+    return !rest.empty() && std::all_of(rest.begin(), rest.end(), [](wchar_t c) { return iswdigit(c) != 0; });
+}
+
+struct Area { double l, b, r, t; };
+
+bool inside(const Area& a, double x, double y) { return x >= a.l && x <= a.r && y >= a.b && y <= a.t; }
+
+// Whether a form (or anything in it) holds a picture.
+bool holdsPicture(FPDF_PAGEOBJECT o, int depth = 0) {
+    const auto& api = pdfium::api();
+    const int type = api.FPDFPageObj_GetType(o);
+    if (type == FPDF_PAGEOBJ_IMAGE) return true;
+    if (type != FPDF_PAGEOBJ_FORM || depth > 4) return false;
+    for (int i = 0; i < api.FPDFFormObj_CountObjects(o); ++i)
+        if (FPDF_PAGEOBJECT k = api.FPDFFormObj_GetObject(o, static_cast<unsigned long>(i)); k && holdsPicture(k, depth + 1)) return true;
+    return false;
+}
+
+} // namespace
+
+std::vector<ReadingBlock> readingPage(Document& d, int page, double body) {
+    std::vector<ReadingBlock> out;
+    if (page < 0 || page >= d.pageCount()) return out;
+    FPDF_PAGE pg = d.page(page);
+    if (!pg) return out;
+    const auto& api = pdfium::api();
+    float cl = 0, cb = 0, cr = 0, ct = 0;
+    if (!api.FPDFPage_GetCropBox(pg, &cl, &cb, &cr, &ct)) { cl = 0; cb = 0; cr = d.pageSize(page).w; ct = api.FPDF_GetPageHeightF(pg); }
+    if (cr < cl) std::swap(cl, cr);
+    if (ct < cb) std::swap(cb, ct);
+    const double pw = std::max(1.0, static_cast<double>(cr - cl)), ph = std::max(1.0, static_cast<double>(ct - cb));
+    std::vector<Line> lines = pageLines(d, page);
+    if (body <= 0) body = bodySize(lines);
+
+    // pictures: big enough to read, the ones that touch or overlap made one
+    std::vector<Area> figs;
+    for (int i = 0; i < api.FPDFPage_CountObjects(pg); ++i) {
+        FPDF_PAGEOBJECT o = api.FPDFPage_GetObject(pg, i);
+        if (!o || !holdsPicture(o)) continue;
+        float l, b, r, t;
+        if (!api.FPDFPageObj_GetBounds(o, &l, &b, &r, &t)) continue;
+        Area a{std::max<double>(l, cl), std::max<double>(b, cb), std::min<double>(r, cr), std::min<double>(t, ct)};
+        const double w = a.r - a.l, h = a.t - a.b;
+        if (w < 24 || h < 24 || w * h < pw * ph * 0.01) continue;              // bullets, icons, rules
+        if (!lines.empty() && w * h > pw * ph * 0.7) continue;                // a page's background, or a scan under its text
+        figs.push_back(a);
+    }
+    for (bool merged = true; merged;) {
+        merged = false;
+        for (size_t i = 0; i < figs.size() && !merged; ++i)
+            for (size_t j = i + 1; j < figs.size() && !merged; ++j) {
+                const Area &a = figs[i], &b = figs[j];
+                if (a.l - 4 <= b.r && b.l - 4 <= a.r && a.b - 4 <= b.t && b.b - 4 <= a.t) {
+                    figs[i] = {std::min(a.l, b.l), std::min(a.b, b.b), std::max(a.r, b.r), std::max(a.t, b.t)};
+                    figs.erase(figs.begin() + static_cast<long>(j));
+                    merged = true;
+                }
+            }
+    }
+
+    // the text: without page numbers in the margins, nor the words drawn over a picture (they are in it)
+    std::vector<Line> kept;
+    for (const Line& l : lines) {
+        const double cy = (l.top + l.bottom) / 2, cx = (l.x0 + l.x1) / 2;
+        const bool margin = cy > ct - ph * 0.08 || cy < cb + ph * 0.08;
+        if (margin && pageNumberLine(l.text)) continue;
+        if (cy > ct - ph * 0.06 && body > 0 && l.size < body * 0.95 && l.text.size() < 80) continue;   // a running head in small type
+        if (std::any_of(figs.begin(), figs.end(), [&](const Area& a) { return inside(a, cx, cy); })) continue;
+        kept.push_back(l);
+    }
+    for (const Block& b : blocksOf(kept, true, body)) {
+        if (b.table) {
+            ReadingBlock r;
+            r.kind = ReadingBlock::Table;
+            r.rows = b.rows;
+            r.left = b.x0; r.right = b.x1; r.top = b.top; r.bottom = b.bottom;
+            out.push_back(std::move(r));
+            continue;
+        }
+        for (const Para& p : paragraphs(b.lines, body)) {
+            ReadingBlock r;
+            r.kind = p.heading ? ReadingBlock::Heading : p.bullet ? ReadingBlock::Bullet : ReadingBlock::Paragraph;
+            r.level = p.heading;
+            r.bold = p.bold;
+            r.text = p.text;
+            r.left = p.x0; r.right = p.x1; r.top = p.top; r.bottom = p.bottom;
+            out.push_back(std::move(r));
+        }
+    }
+    // each picture before the first text that starts below its top
+    std::sort(figs.begin(), figs.end(), [](const Area& a, const Area& b) { return a.t > b.t; });
+    for (const Area& a : figs) {
+        ReadingBlock r;
+        r.kind = ReadingBlock::Figure;
+        r.left = a.l; r.bottom = a.b; r.right = a.r; r.top = a.t;
+        auto at = std::find_if(out.begin(), out.end(), [&](const ReadingBlock& x) { return x.kind != ReadingBlock::Figure && x.top < a.t - 2; });
+        // (after any picture already put there, so that pictures keep their order)
+        while (at != out.end() && at != out.begin() && (at - 1)->kind == ReadingBlock::Figure && (at - 1)->top >= a.t) ++at;
+        out.insert(at, std::move(r));
+    }
+    return out;
+}
 
 const wchar_t* extension(Format f) {
     switch (f) {

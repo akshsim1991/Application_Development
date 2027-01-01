@@ -15,6 +15,12 @@ typedef NS_ENUM(NSInteger, FPTool) { FPToolRead, FPToolEditText, FPToolAddText, 
 - (void)pagesTappedOutside;                                   // beside the pages
 - (void)pagesSwept:(int)page from:(CGPoint)a to:(CGPoint)b;   // text selected (Read: a long press) or swept (Highlight)
 - (void)pagesStroke:(int)page points:(NSArray<NSValue*>*)points;   // a pen stroke, page points
+@optional
+/** An Apple Pencil's stroke: page points and the pressure at each (0..1). */
+- (void)pagesStroke:(int)page points:(NSArray<NSValue*>*)points pressure:(NSArray<NSNumber*>*)pressure;
+/** An Apple Pencil touched the page for the first time: from now on only it draws. */
+- (void)pagesPencilFound;
+@required
 - (void)pagesShowPage:(int)page of:(int)count;
 @end
 
@@ -40,6 +46,17 @@ typedef NS_ENUM(NSInteger, FPTool) { FPToolRead, FPToolEditText, FPToolAddText, 
 - (CGPoint)viewState;                     // zoom and scroll position, kept for a tab
 - (void)restoreViewState:(CGPoint)state zoom:(CGFloat)zoom;
 @property(nonatomic, readonly) CGFloat zoom;
+/** Only an Apple Pencil draws (once one has, or when Settings > Apple Pencil > Only Draw with Apple Pencil is on): a
+ *  finger or a hand resting on the screen then moves the pages instead. */
+@property(nonatomic) BOOL pencilOnly;
+/** The stroke being drawn, in a page's view points, ended as a touch would end it (the build check: the Simulator has
+ *  no Pencil). `pressure` nil for a finger. */
+- (void)endStroke:(int)page viewPoints:(NSArray<NSValue*>*)points pressure:(nullable NSArray<NSNumber*>*)pressure;
+/** The build check: which touches the drawing takes, and how many fingers move the pages. */
+@property(nonatomic, readonly) BOOL drawingTakesFingers;
+@property(nonatomic, readonly) NSUInteger fingersToScroll;
+/** A page point in the page's view points (the build check's strokes). */
+- (CGPoint)viewPointOf:(CGPoint)pagePoint page:(int)page;
 @end
 
 NS_ASSUME_NONNULL_END

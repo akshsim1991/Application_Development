@@ -27,6 +27,18 @@ typedef struct {
 @end
 
 /** A part of a page to blur out or redact: its page and box (page points). */
+/// Reading mode: one heading, paragraph, bullet item, table or picture of a page, in reading order.
+typedef NS_ENUM(int, FPBlockKind) { FPBlockHeading = 0, FPBlockParagraph = 1, FPBlockBullet = 2, FPBlockTable = 3, FPBlockFigure = 4 };
+@interface FPReadingBlock : NSObject
+@property(nonatomic) FPBlockKind kind;
+@property(nonatomic) int page;
+@property(nonatomic) int level;                                   // a heading's: 1 (largest) to 4
+@property(nonatomic) BOOL bold;
+@property(nonatomic, copy) NSString* text;
+@property(nonatomic, copy) NSArray<NSArray<NSString*>*>* rows;    // a table's cells
+@property(nonatomic) CGRect box;                                  // page points: x left, y bottom
+@end
+
 @interface FPArea : NSObject
 @property(nonatomic) int page;
 @property(nonatomic) CGRect box;
@@ -103,6 +115,8 @@ typedef NS_ENUM(int, FPExport) { FPExportPNG = 0, FPExportJPEG = 1, FPExportText
 // ---- annotations
 + (BOOL)addMarkup:(FPDoc)doc page:(int)page kind:(FPMarkup)kind rects:(NSArray<NSValue*>*)rects color:(uint32_t)color;
 + (BOOL)addInk:(FPDoc)doc page:(int)page points:(NSArray<NSValue*>*)points color:(uint32_t)color width:(double)width;
+/// An Apple Pencil's stroke: thinner where it pressed lightly (pressure 0..1 at each point).
++ (BOOL)addPressureInk:(FPDoc)doc page:(int)page points:(NSArray<NSValue*>*)points pressure:(NSArray<NSNumber*>*)pressure color:(uint32_t)color width:(double)width;
 + (BOOL)addNote:(FPDoc)doc page:(int)page point:(CGPoint)p text:(NSString*)text;
 + (int)annotAt:(FPDoc)doc page:(int)page point:(CGPoint)p kind:(NSString* _Nullable * _Nullable)kind comment:(NSString* _Nullable * _Nullable)comment;
 + (BOOL)removeAnnot:(FPDoc)doc page:(int)page index:(int)index;
@@ -136,6 +150,12 @@ typedef NS_ENUM(int, FPExport) { FPExportPNG = 0, FPExportJPEG = 1, FPExportText
 /** The review summary (Markdown) of the comments the filter lets through. */
 + (NSString*)commentSummary:(FPDoc)doc filter:(FPCommentFilter*)filter;
 + (nullable NSData*)bytesToSave:(FPDoc)doc;
+
+// ---- reading mode: the text reflowed to the screen's width (exporter::readingPage) ----
+/// The body text's size (points), from the first pages: what makes a line a heading.
++ (double)readingBodySize:(FPDoc)doc;
+/// A page's blocks in reading order; page numbers in the margins and words over pictures left out.
++ (NSArray<FPReadingBlock*>*)readingPage:(FPDoc)doc page:(int)page body:(double)body;
 
 // ---- printing (shared/impose): the sheets handed to the system's print window ----
 /// The pages as they print: comments, drawings and filled fields made part of them.

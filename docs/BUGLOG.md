@@ -2245,3 +2245,46 @@ build). Every download matches latest.json.
   appearances; Flatten (and printing's sheets) call it first.
 - **Tests:** cli_check: a page with a drawing, a stamp and a note flattened keeps them (red and blue found in the
   picture of the page, no annotation left), and a booklet of it shows the drawing.
+
+### B-167 New: reading mode, and the pen's pressure with a resting hand ignored, on phones and tablets - Feature (Android, iOS)
+- **Asked:** "a reading mode where text reflows to fit a small screen, plus better pen support (Apple Pencil and
+  Android stylus pressure, and ignoring a resting palm)".
+- **Made:** exporter::readingPage (shared) gives a page's headings (by size and weight), paragraphs (lines joined,
+  words broken at a line end joined again), bullet items, tables (row by row) and pictures (that part of the page),
+  in reading order, leaving out page numbers and small running heads in the margins and the words drawn over a
+  picture. Android: Reading mode in the menu; iPhone and iPad: Reading mode in the More menu. The text fills the
+  screen's width at a size chosen with A- and A+ (kept for next time), in night colours when the pages are, headings
+  marked as headings for screen readers, pictures drawn at the screen's width, and the list opens at the page being
+  read; Done or Back returns to the page reached.
+  The pen: Android takes a stylus's pressure (thinner where it pressed lightly, as on Windows and the Mac) and
+  follows the stylus's own touch, so a hand resting on the screen neither draws nor ends the stroke; a touch Android
+  takes back as a palm is dropped; once a stylus has drawn, a finger moves the page instead of drawing. iPhone and
+  iPad: Apple Pencil's force and every point it reports (coalesced touches); after the Pencil's first stroke (or at
+  once with Settings > Apple Pencil > Only Draw with Apple Pencil) only the Pencil draws and one finger moves the
+  pages; a touch far larger than a fingertip does not draw.
+- **Tests:** cli_check (engine_check --reading on a page with a running head, a heading, a paragraph over three lines
+  with a hyphen, a list, a picture with a label on it, a table and page numbers, and a page in two columns: the exact
+  blocks); the Android bridge check; the Android emulator check (a stylus stroke with changing pressure while a hand
+  rests on the screen makes one drawing, a finger then draws nothing, reading mode read and made larger, Back; the
+  saved stroke's widths read with pikepdf); the iPhone simulator check (pencil-only switching, a stroke with
+  pressure, reading mode, the saved stroke's widths).
+
+### B-168 Words broken by a hyphen at a line end came out with a hidden control character - Low (all)
+- **Found:** reading mode's test paragraph read "bro?ken" (an invisible character inside the word).
+- **Root cause:** PDFium joins a word broken by a hyphen at the end of a line and leaves the character U+0002 in the
+  hyphen's place. The exports (text, Markdown, Word, PowerPoint), copied text, tables and suggested file names kept
+  it; in a Word file it is not allowed at all.
+- **Fix:** the character is dropped where the engine reads page text (exporter, Document::textRange, tables,
+  filename), as read aloud already did.
+- **Tests:** cli_check (reading mode's paragraph reads "broken"); the text export has no U+0002.
+
+### B-169 Paragraphs rebuilt from a page were split after a line without descenders and joined across columns - Low (all)
+- **Found:** reading mode's two-column test page: the first line of the left column stood alone, and the left
+  column's last paragraph ran on into the right column.
+- **Root cause:** a new paragraph was started when the white space between two lines was larger than 0.7 times the
+  height of the first, and a line without letters that reach below the line (g, p, y) has a short height. A line
+  higher up the page than the one before (the next column) was joined to it.
+- **Fix:** lines are compared by the distance from one line's top to the next against the text's size (more than
+  1.65 times: a new paragraph), and a line above the one before starts a new paragraph. The Word and Markdown exports
+  use the same code.
+- **Tests:** cli_check (the two-column page); the engine's Windows comparison and the real-world suite unchanged.

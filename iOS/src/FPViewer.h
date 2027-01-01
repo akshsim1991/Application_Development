@@ -7,6 +7,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @class FPCommentsController;
+@class FPReadingController;
 
 @interface FPViewer : UIViewController
 /** Opens a document in a new tab (or shows its tab when it is open): a file from Files or another app. */
@@ -33,6 +34,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)renameShownTo:(NSString*)name done:(void (^)(NSString* _Nullable problem))done;
 /** Comments and review: the list of comments (nil when the document has none). */
 - (nullable FPCommentsController*)showComments;
+/** Reading mode: the text reflowed to the screen, at a size of the reader's choosing. */
+- (nullable FPReadingController*)showReading;
 /** Print, Print as a Booklet, Print as a Poster: the sheets made by the engine, then the system's print window. */
 typedef NS_ENUM(NSInteger, FPPrintKind) { FPPrintPlain = 0, FPPrintBooklet = 1, FPPrintPoster = 2 };
 - (void)showPrintChoices;

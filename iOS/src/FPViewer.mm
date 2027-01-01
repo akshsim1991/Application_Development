@@ -1,6 +1,7 @@
 #import "FPScan.h"
 #import "FPViewer.h"
 #import "FPComments.h"
+#import "FPReading.h"
 #import "FPFiles.h"
 #import "FPSettings.h"
 #import "FPSheets.h"
@@ -351,6 +352,15 @@
 // Menus
 
 // Comments and review (FPComments.mm): the comments with their replies, filtered; reply, resolve, a review status.
+- (FPReadingController*)showReading {
+    if (!self.document) return nil;
+    FPReadingController* r = [[FPReadingController alloc] initWithViewer:self];
+    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:r];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:nav animated:YES completion:nil];
+    return r;
+}
+
 - (FPCommentsController*)showComments {
     FPDoc d = self.document;
     if (!d) return nil;
@@ -407,6 +417,7 @@
             [UIMenu menuWithTitle:@"Export as" image:[UIImage systemImageNamed:@"square.and.arrow.up.on.square"] identifier:nil options:0 children:exports],
         ]],
         [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
+            act(@"Reading mode", @"text.justify.left", ^{ [me showReading]; }),
             act(@"Comments…", @"text.bubble", ^{ [me showComments]; }),
             act(@"Find and blur out…", @"eye.slash", ^{ [me findAndBlur]; }),
             act(@"Find sensitive information…", @"person.text.rectangle", ^{ [me findSensitive]; }),
@@ -1024,6 +1035,15 @@
 
 - (void)pagesStroke:(int)page points:(NSArray<NSValue*>*)points {
     if ([FPEngine addInk:self.document page:page points:points color:FPSettings.drawColour width:FPSettings.lineWidth]) [self changedDocument];
+}
+
+- (void)pagesStroke:(int)page points:(NSArray<NSValue*>*)points pressure:(NSArray<NSNumber*>*)pressure {
+    if ([FPEngine addPressureInk:self.document page:page points:points pressure:pressure color:FPSettings.drawColour width:FPSettings.lineWidth]) [self changedDocument];
+}
+
+- (void)pagesPencilFound {
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--selftest"]) return;
+    [self tell:@"Apple Pencil found" message:@"The Pencil draws, thinner where you press lightly. A finger, or your hand resting on the screen, now moves the pages."];
 }
 
 - (void)changedDocument {

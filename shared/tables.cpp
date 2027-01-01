@@ -287,6 +287,7 @@ PageText readText(Document& d, int page) {
     for (int i = 0; i < count; ++i) {
         Char c{};
         c.ch = static_cast<wchar_t>(api().FPDFText_GetUnicode(tp, i));
+        if (c.ch == 2) continue;   // PDFium's mark for a hyphen that breaks a word at a line end
         c.generated = api().FPDFText_IsGenerated(tp, i) == 1;
         // word spaces are PDFium's: a space it reads or infers marks the letter before it; line ends too
         if (c.ch == L' ' || c.ch == L'\r' || c.ch == L'\n' || c.generated) { if (!pt.chars.empty()) pt.chars.back().spaceAfter = true; continue; }

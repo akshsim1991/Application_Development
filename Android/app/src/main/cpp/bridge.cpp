@@ -991,6 +991,49 @@ JNIEXPORT jstring FN(aboutCredits)(JNIEnv* env, jclass) {
     return jstr(env, at == std::wstring::npos ? body : body.substr(at));
 }
 
+// ---- reading mode: a page's text as blocks that reflow to the screen's width (exporter::readingPage) ----
+JNIEXPORT jfloat FN(readingBodySize)(JNIEnv*, jclass, jlong h) {
+    LOCK;
+    return h ? static_cast<jfloat>(exporter::readingBodySize(docOf(h)->d)) : 0.f;
+}
+
+// One string a block: kind, level, bold, left, bottom, right, top, text (fields split by U+001F); a table's text is its
+// rows split by U+001E, each row's cells by U+001D.
+JNIEXPORT jobjectArray FN(readingPage)(JNIEnv* env, jclass, jlong h, jint page, jfloat body) {
+    LOCK;
+    std::vector<std::wstring> rows;
+    if (h) {
+        wchar_t num[200];
+        for (const exporter::ReadingBlock& b : exporter::readingPage(docOf(h)->d, page, body)) {
+            swprintf(num, 200, L"%d\x1F%d\x1F%d\x1F%.1f\x1F%.1f\x1F%.1f\x1F%.1f\x1F", static_cast<int>(b.kind), b.level, b.bold ? 1 : 0, b.left, b.bottom, b.right, b.top);
+            std::wstring t = num;
+            if (b.kind == exporter::ReadingBlock::Table) {
+                for (size_t r = 0; r < b.rows.size(); ++r) {
+                    if (r) t += L'\x1E';
+                    for (size_t c = 0; c < b.rows[r].size(); ++c) { if (c) t += L'\x1D'; t += b.rows[r][c]; }
+                }
+            } else t += b.text;
+            rows.push_back(std::move(t));
+        }
+    }
+    return strings(env, rows);
+}
+
+// ---- a pen with pressure (a stylus): thinner where it pressed lightly (annot::addPressureInk) ----
+JNIEXPORT jboolean FN(addPressureInk)(JNIEnv* env, jclass, jlong h, jint page, jfloatArray points, jfloatArray pressure, jint color, jfloat width) {
+    LOCK;
+    if (!h || !points || !pressure) return JNI_FALSE;
+    const jsize n = env->GetArrayLength(points), m = env->GetArrayLength(pressure);
+    if (n < 4 || m * 2 != n) return JNI_FALSE;
+    std::vector<float> f(static_cast<size_t>(n)), pr(static_cast<size_t>(m));
+    env->GetFloatArrayRegion(points, 0, n, f.data());
+    env->GetFloatArrayRegion(pressure, 0, m, pr.data());
+    std::vector<annot::PointD> pts;
+    std::vector<double> ps;
+    for (jsize k = 0; k < m; ++k) { pts.push_back({f[2 * k], f[2 * k + 1]}); ps.push_back(std::clamp(static_cast<double>(pr[k]), 0.0, 1.0)); }
+    return annot::addPressureInk(docOf(h)->d, page, pts, ps, colorref(color), width) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jstring FN(feedbackAddress)(JNIEnv* env, jclass) { return jstr(env, about::kFeedbackAddress); }
 
 } // extern "C"

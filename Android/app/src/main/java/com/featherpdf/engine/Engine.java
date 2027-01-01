@@ -170,6 +170,16 @@ public final class Engine {
     /** Who made Feather PDF, its history, credits and how to write to the developer (shared with the desktop apps). */
     public static native String aboutCredits();
     public static native String feedbackAddress();
+    // ---- reading mode: the text reflowed to the screen's width ----
+    public static final int BLOCK_HEADING = 0, BLOCK_PARAGRAPH = 1, BLOCK_BULLET = 2, BLOCK_TABLE = 3, BLOCK_FIGURE = 4;
+    /** The body text's size (points), from the first pages: what makes a line a heading. */
+    public static native float readingBodySize(long doc);
+    /** A page's blocks in reading order: kind, level, bold, left, bottom, right, top, text (split by U+001F); a table's
+     *  text is its rows split by U+001E, each row's cells by U+001D. Page numbers and words over pictures left out. */
+    public static native String[] readingPage(long doc, int page, float body);
+    /** A stylus stroke: page points (x, y pairs) and the pressure at each (0..1). */
+    public static native boolean addPressureInk(long doc, int page, float[] points, float[] pressure, int color, float width);
+
     // ---- printing (shared/impose) ----
     /** The pages as they print (comments, drawings and filled fields made part of them), for the system's print window. */
     public static native byte[] printCopy(long doc);

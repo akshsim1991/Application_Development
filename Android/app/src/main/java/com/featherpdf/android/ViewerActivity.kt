@@ -869,6 +869,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         menu.add(0, M_EXPORT, 5, "Export as PowerPoint, Word, pictures…")
         menu.add(0, M_COMMENTS, 8, "Comments…")
         menu.add(0, M_PRINT, 5, "Print, booklet, poster…")
+        menu.add(0, M_READING, 1, "Reading mode").setIcon(android.R.drawable.ic_menu_view).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         menu.add(0, M_BLUR_FIND, 9, "Find and blur out…")
         menu.add(0, M_SENSITIVE, 9, "Find sensitive information…")
         menu.add(0, M_REDACT, 9, "Redact the marked areas…")
@@ -888,7 +889,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
     private fun updateMenus() {
         val m = menuRef ?: return
         val open = doc != 0L
-        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_RENAME, M_EXPORT, M_BLUR_FIND, M_SENSITIVE, M_COMMENTS, M_PRINT))
+        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_RENAME, M_EXPORT, M_BLUR_FIND, M_SENSITIVE, M_COMMENTS, M_PRINT, M_READING))
             m.findItem(id)?.isEnabled = open
         m.findItem(M_REDACT)?.isEnabled = open && Engine.redactionMarks(doc).isNotEmpty()
         m.findItem(M_UNDO)?.isEnabled = open && Engine.canUndo(doc)
@@ -919,6 +920,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             M_SENSITIVE -> findSensitive()
             M_COMMENTS -> showComments()
             M_PRINT -> printing.show()
+            M_READING -> reading.show()
             M_REDACT -> applyRedactions()
             M_SCAN -> startScan()
             M_SETTINGS -> Settings.show(this)
@@ -1282,6 +1284,14 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             .show()
     }
 
+    override fun onPressureStroke(page: Int, points: FloatArray, pressure: FloatArray) {
+        if (Engine.addPressureInk(doc, page, points, pressure, view.penColor, view.penWidthPt)) changedDocument()
+    }
+
+    override fun onStylusFound() {
+        if (selfTest == null) Toast.makeText(this, "Pen found: it draws, and fingers move the page.", Toast.LENGTH_LONG).show()
+    }
+
     override fun onStroke(page: Int, points: FloatArray) {
         if (Engine.addInk(doc, page, arrayOf(points), view.penColor, view.penWidthPt)) changedDocument()
     }
@@ -1433,6 +1443,9 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         startActivity(Intent.createChooser(send, subject))
     }
 
+    /** Reading mode: the text reflowed to the screen (Reading.kt). */
+    val reading by lazy { Reading(this) }
+
     /** Print, Print as a booklet, Print as a poster (Printing.kt). */
     val printing by lazy { Printing(this) }
 
@@ -1539,6 +1552,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
 
     @Deprecated("Back handling of the platform")
     override fun onBackPressed() {
+        if (reading.isOpen) { reading.close(); return }
         if (fullScreen) { setFullScreen(false); return }
         if (searchRow.visibility == View.VISIBLE) { closeSearch(); return }
         if (::sidebar.isInitialized && sidebar.visibility == View.VISIBLE && !wideScreen()) { setSidebar(false); return }
@@ -1613,6 +1627,6 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         private const val REQ_OPEN = 2
         private const val REQ_SCAN = 3
         private const val M_EXPORT = 17; private const val M_BLUR_FIND = 18; private const val M_SENSITIVE = 19; private const val M_REDACT = 20
-        private const val M_SCAN = 21; private const val M_RENAME = 22; private const val M_COMMENTS = 23; private const val M_PRINT = 24
+        private const val M_SCAN = 21; private const val M_RENAME = 22; private const val M_COMMENTS = 23; private const val M_PRINT = 24; private const val M_READING = 25
     }
 }

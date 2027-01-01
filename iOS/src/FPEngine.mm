@@ -28,6 +28,9 @@
 @end
 @implementation FPBookmark
 @end
+@implementation FPReadingBlock
+@end
+
 @implementation FPArea
 + (instancetype)page:(int)page box:(CGRect)box { FPArea* a = [FPArea new]; a.page = page; a.box = box; return a; }
 @end
@@ -381,6 +384,19 @@ NSArray<NSString*>* strings(const std::vector<std::wstring>& v) {
     return annot::addInk(docOf(doc)->d, page, {pts}, colorref(color), width);
 }
 
++ (BOOL)addPressureInk:(FPDoc)doc page:(int)page points:(NSArray<NSValue*>*)points pressure:(NSArray<NSNumber*>*)pressure color:(uint32_t)color width:(double)width {
+    LOCK;
+    if (!doc || points.count < 2 || pressure.count != points.count) return NO;
+    std::vector<annot::PointD> pts;
+    std::vector<double> pr;
+    for (NSUInteger i = 0; i < points.count; ++i) {
+        const CGPoint p = points[i].CGPointValue;
+        pts.push_back({p.x, p.y});
+        pr.push_back(std::clamp(pressure[i].doubleValue, 0.0, 1.0));
+    }
+    return annot::addPressureInk(docOf(doc)->d, page, pts, pr, colorref(color), width);
+}
+
 + (BOOL)addNote:(FPDoc)doc page:(int)page point:(CGPoint)p text:(NSString*)text {
     LOCK;
     return doc && annot::addNote(docOf(doc)->d, page, {p.x, p.y}, ws(text), RGB(0xFF, 0xC1, 0x07));
@@ -518,6 +534,35 @@ NSArray<NSString*>* strings(const std::vector<std::wstring>& v) {
     std::vector<unsigned char> out;
     if (!doc || !docOf(doc)->d.bytesToSave(out) || out.empty()) return nil;
     return [NSData dataWithBytes:out.data() length:out.size()];
+}
+
++ (double)readingBodySize:(FPDoc)doc {
+    LOCK;
+    return doc ? exporter::readingBodySize(docOf(doc)->d) : 0;
+}
+
++ (NSArray<FPReadingBlock*>*)readingPage:(FPDoc)doc page:(int)page body:(double)body {
+    LOCK;
+    NSMutableArray* out = [NSMutableArray array];
+    if (!doc) return out;
+    for (const exporter::ReadingBlock& b : exporter::readingPage(docOf(doc)->d, page, body)) {
+        FPReadingBlock* r = [[FPReadingBlock alloc] init];
+        r.kind = static_cast<FPBlockKind>(b.kind);
+        r.page = page;
+        r.level = b.level;
+        r.bold = b.bold;
+        r.text = ns(b.text);
+        NSMutableArray* rows = [NSMutableArray array];
+        for (const auto& row : b.rows) {
+            NSMutableArray* cells = [NSMutableArray array];
+            for (const auto& c : row) [cells addObject:ns(c)];
+            [rows addObject:cells];
+        }
+        r.rows = rows;
+        r.box = CGRectMake(b.left, b.bottom, b.right - b.left, b.top - b.bottom);
+        [out addObject:r];
+    }
+    return out;
 }
 
 + (NSData*)printCopy:(FPDoc)doc {

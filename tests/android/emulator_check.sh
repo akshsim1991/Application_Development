@@ -90,7 +90,19 @@ a = [x for page in p.pages for x in page.get("/Annots", [])]
 replies = sorted(str(x.Contents) for x in a if "/IRT" in x and "/State" not in x)
 marked = [str(x.State) for x in a if str(x.get("/StateModel", "")) == "Marked"]
 cok = replies == ["Seen on Android", "Thanks"] and marked == ["Marked"]
-import os
+import os, re
+# the pen's stroke: one drawing whose look changes width with the pressure
+def widths(annot):
+    ap = annot.get("/AP")
+    if ap is None or "/N" not in ap: return set()
+    try: data = ap.N.read_bytes().decode("latin-1")
+    except Exception: return set()
+    return set(re.findall(r"([0-9.]+) w\b", data))
+inks = [x for page in p.pages for x in page.get("/Annots", []) if str(x.get("/Subtype")) == "/Ink"]
+pressed = [x for x in inks if len(widths(x)) >= 3]
+pok = len(pressed) >= 1
+print(("  ok   " if pok else "  FAIL ") + f"the pen's stroke is thin where it pressed lightly: {len(inks)} drawings, {[len(widths(x)) for x in inks]} widths each")
+ok = ok and pok
 d = os.path.dirname(sys.argv[1])
 bk = pikepdf.open(os.path.join(d, "booklet.pdf")); po = pikepdf.open(os.path.join(d, "poster.pdf")); pc = pikepdf.open(os.path.join(d, "print.pdf"))
 wide = all(float(x.MediaBox[2]) > float(x.MediaBox[3]) for x in bk.pages)

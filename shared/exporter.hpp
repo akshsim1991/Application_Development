@@ -23,6 +23,21 @@ struct Cell { std::wstring text; };
 struct Table { int page = 0; std::vector<std::vector<std::wstring>> rows; };
 std::vector<Table> findTables(Document& d, const std::vector<int>& pages);
 
+// ---- reading mode (phones and tablets): a page's text as blocks that reflow to any width ----
+struct ReadingBlock {
+    enum Kind { Heading = 0, Paragraph = 1, Bullet = 2, Table = 3, Figure = 4 } kind = Paragraph;
+    int level = 0;                                    // a heading's level: 1 (largest) to 4
+    bool bold = false;
+    std::wstring text;                                // a heading, a paragraph or a bullet item (lines joined)
+    std::vector<std::vector<std::wstring>> rows;      // a table's rows of cells
+    double left = 0, bottom = 0, right = 0, top = 0;  // its place on the page (points); a figure is that part of the page
+};
+// The size of the body text (points), from the first pages: what makes a line a heading.
+double readingBodySize(Document& d);
+// The page's headings, paragraphs, bullet items, tables and pictures, in reading order. Page numbers in the margins
+// are left out, as are words drawn over a picture (they show in it). `body` from readingBodySize (0: from the page).
+std::vector<ReadingBlock> readingPage(Document& d, int page, double body);
+
 const wchar_t* extension(Format f);
 
 // Writes a table (rows of cells) as an Excel file (.xlsx) or a CSV file that Excel opens.

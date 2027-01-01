@@ -95,6 +95,14 @@ jobs:
           ok = "Edited on iPhone." in text and {"/Highlight", "/Text", "/Ink"} <= set(kinds) and len(p.pages) == 3
           ok = ok and replies == ["Seen on iPhone", "Thanks"] and marked == ["Marked"]
           print(("  ok   " if ok else "  FAIL ") + f"the saved file, read by other tools: {len(p.pages)} pages, annotations {kinds}, edit {'found' if 'Edited on iPhone.' in text else 'missing'}, replies {replies}, resolved {marked}")
+          import re
+          def widths(a):
+              try: return set(re.findall(r"([0-9.]+) w\b", a.AP.N.read_bytes().decode("latin-1")))
+              except Exception: return set()
+          inks = [a for a in annots if str(a.get("/Subtype")) == "/Ink"]
+          penok = any(len(widths(a)) >= 3 for a in inks)
+          print(("  ok   " if penok else "  FAIL ") + f"the Pencil's stroke is thin where it pressed lightly: {[len(widths(a)) for a in inks]} widths")
+          ok = ok and penok
           bk = pikepdf.open("sim-check/booklet.pdf"); po = pikepdf.open("sim-check/poster.pdf"); pc = pikepdf.open("sim-check/print.pdf")
           wide = all(float(x.MediaBox[2]) > float(x.MediaBox[3]) for x in bk.pages)
           pok = len(bk.pages) == 2 and wide and len(po.pages) >= 4 and len(pc.pages) == 3 and all("/Annots" not in x for x in pc.pages)

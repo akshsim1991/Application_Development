@@ -39,6 +39,10 @@ class DocumentView(context: Context) : View(context) {
         fun onTextSwept(page: Int, x1: Float, y1: Float, x2: Float, y2: Float)
         /** A pen stroke ended: its points in page coordinates. */
         fun onStroke(page: Int, points: FloatArray)
+        /** A stylus stroke ended: its points in page coordinates and the pressure at each (0..1). */
+        fun onPressureStroke(page: Int, points: FloatArray, pressure: FloatArray) { onStroke(page, points) }
+        /** A stylus touched the page for the first time: from now on only it draws. */
+        fun onStylusFound() {}
         fun onPageChanged(page: Int, count: Int)
         /** A tap beside the pages (the grey around them). */
         fun onTapOutside() {}
@@ -93,6 +97,12 @@ class DocumentView(context: Context) : View(context) {
     private var selecting = false
     private var stroke: MutableList<Float>? = null   // the stroke being drawn: screen x, y pairs
     private var strokePage = -1
+    // a stylus: its pressure at each point of the stroke, the pointer drawing it; once one has drawn, a finger or a
+    // resting palm no longer draws (it scrolls and zooms) and cannot spoil the pen's stroke
+    private var strokePressure: MutableList<Float>? = null
+    private var strokePointer = -1
+    var stylusSeen = false
+        private set
     private var blocks = HashMap<Int, FloatArray>()  // edit mode outlines for each page
 
     private val pagePaint = Paint().apply { color = Color.WHITE }
@@ -341,15 +351,25 @@ class DocumentView(context: Context) : View(context) {
                 j += 4
             }
         }
-        // the stroke being drawn
+        // the stroke being drawn (a stylus's: thinner where it pressed lightly, as it will be kept)
         stroke?.let { st ->
-            if (st.size >= 2) {
+            val pr = strokePressure
+            inkPaint.color = penColor
+            val full = max(1f, penWidthPt * baseScale * zoom)
+            if (pr != null && pr.size * 2 == st.size && st.size >= 4) {
+                var j = 0
+                while (j + 3 < st.size) {
+                    val p = (pr[j / 2] + pr[j / 2 + 1]) / 2
+                    inkPaint.strokeWidth = max(1f, full * (0.3f + 0.9f * p.coerceIn(0f, 1f)))
+                    canvas.drawLine(st[j], st[j + 1], st[j + 2], st[j + 3], inkPaint)
+                    j += 2
+                }
+            } else if (st.size >= 2) {
                 val path = Path()
                 path.moveTo(st[0], st[1])
                 var j = 2
                 while (j + 1 < st.size) { path.lineTo(st[j], st[j + 1]); j += 2 }
-                inkPaint.color = penColor
-                inkPaint.strokeWidth = max(1f, penWidthPt * baseScale * zoom)
+                inkPaint.strokeWidth = full
                 canvas.drawPath(path, inkPaint)
             }
         }
@@ -577,12 +597,18 @@ class DocumentView(context: Context) : View(context) {
     }
 
     private fun cancelTool() {
-        if (stroke != null) { stroke = null; invalidate() }
+        if (stroke != null) { stroke = null; strokePressure = null; strokePointer = -1; invalidate() }
         if (selecting && tool == Tool.HIGHLIGHT) clearSelection()
         selecting = false
     }
 
+    private fun isPen(e: MotionEvent, i: Int) = e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
+
+    /** Android's own palm rejection: a touch it took back as a palm (Android 13 and later). */
+    private fun cancelledTouch(e: MotionEvent) = android.os.Build.VERSION.SDK_INT >= 33 && (e.flags and MotionEvent.FLAG_CANCELED) != 0
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (tool == Tool.DRAW && penStroke(e)) return true
         scaler.onTouchEvent(e)
         if (e.pointerCount > 1 || scaler.isInProgress) {
             cancelTool()
@@ -592,7 +618,9 @@ class DocumentView(context: Context) : View(context) {
         if (oneFingerTool || selecting) {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (tool == Tool.DRAW) {
+                    if (tool == Tool.DRAW && stylusSeen && !isPen(e, 0)) {
+                        // a finger or a palm once a pen has drawn: it moves the page rather than drawing
+                    } else if (tool == Tool.DRAW) {
                         val h = hit(e.x, e.y)
                         if (h != null) { strokePage = h.first; stroke = mutableListOf(e.x, e.y); invalidate() }
                     } else if (tool == Tool.HIGHLIGHT) startSelection(e.x, e.y)
@@ -605,10 +633,12 @@ class DocumentView(context: Context) : View(context) {
                     } else if (selecting) moveSelection(e.x, e.y)
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (stroke != null) finishStroke() else if (selecting) endSelection()
+                    if (stroke != null && cancelledTouch(e)) cancelTool()   // Android took it back as a palm
+                    else if (stroke != null) finishStroke() else if (selecting) endSelection()
                 }
                 MotionEvent.ACTION_CANCEL -> cancelTool()
             }
+            if (tool == Tool.DRAW && stylusSeen && stroke == null) return gestures.onTouchEvent(e) || super.onTouchEvent(e)
             if (selecting || stroke != null || oneFingerTool) {
                 // a tap with a tool still reaches the page (a note, a tap on an annotation)
                 if (!oneFingerTool) gestures.onTouchEvent(e)
@@ -619,9 +649,54 @@ class DocumentView(context: Context) : View(context) {
         return gestures.onTouchEvent(e) || super.onTouchEvent(e)
     }
 
+    /** A stylus's stroke, followed by its own pointer: other touches at the same time (the hand resting on the screen)
+     *  are left out rather than ending it. True when the event was the pen's. */
+    private fun penStroke(e: MotionEvent): Boolean {
+        val i = e.actionIndex
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (!isPen(e, i)) return stroke != null && strokePressure != null   // a palm while the pen draws: ignored
+                if (!stylusSeen) { stylusSeen = true; listener?.onStylusFound() }
+                if (stroke != null && strokePressure != null) return true
+                if (stroke != null) { stroke = null; invalidate() }   // what a finger was drawing was the hand resting: dropped
+                val h = hit(e.getX(i), e.getY(i)) ?: return true
+                strokePage = h.first
+                strokePointer = e.getPointerId(i)
+                stroke = mutableListOf(e.getX(i), e.getY(i))
+                strokePressure = mutableListOf(e.getPressure(i))
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val st = stroke ?: return false
+                val pr = strokePressure ?: return false
+                val k = e.findPointerIndex(strokePointer)
+                if (k < 0) return true
+                for (h in 0 until e.historySize) { st.add(e.getHistoricalX(k, h)); st.add(e.getHistoricalY(k, h)); pr.add(e.getHistoricalPressure(k, h)) }
+                st.add(e.getX(k)); st.add(e.getY(k)); pr.add(e.getPressure(k))
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (strokePressure == null || e.getPointerId(i) != strokePointer) return strokePressure != null
+                if (cancelledTouch(e)) cancelTool() else finishStroke()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (strokePressure == null) return false
+                cancelTool()
+                return true
+            }
+        }
+        return false
+    }
+
     private fun finishStroke() {
         val st = stroke ?: return
+        val pressure = strokePressure
         stroke = null
+        strokePressure = null
+        strokePointer = -1
         val page = strokePage
         if (page < 0 || st.size < 2) { invalidate(); return }
         val pts = ArrayList<Float>()
@@ -635,7 +710,10 @@ class DocumentView(context: Context) : View(context) {
             j += 2
         }
         invalidate()
-        if (pts.size >= 2) listener?.onStroke(page, pts.toFloatArray())
+        if (pts.size < 2) return
+        // a stylus: the pressure at each point kept (points clamped to the page keep theirs)
+        if (pressure != null && pressure.size * 2 == st.size && pts.size == st.size) listener?.onPressureStroke(page, pts.toFloatArray(), pressure.toFloatArray())
+        else listener?.onStroke(page, pts.toFloatArray())
     }
 
     /** The whole view as a picture (for the build check). */

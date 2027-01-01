@@ -278,6 +278,42 @@ int run(std::vector<std::wstring> files) {
     // margin=points, turnbacks=1, pages=1-3,5 : the booklet's sheets; report.txt beside it lists the order
     // --poster in.pdf out.pdf [key=value...]: page=N (1-based), paper=..., scale=2, across=N, margin=mm, overlap=mm,
     // marks=0|1, orientation=0|1|2 : the poster's sheets
+    // --reading in.pdf [out.txt] : the reading mode's blocks, one a line ("H2 text", "P text", "B text", "T a|b / c|d",
+    // "F left bottom right top"), each page begun with "== page N"
+    if (!files.empty() && files[0] == L"--reading") {
+        if (files.size() < 2) return 2;
+        Document doc;
+        if (doc.open(files[1]) != OpenResult::Ok) return 3;
+        const double body = exporter::readingBodySize(doc);
+        std::wstring all;
+        wchar_t num[160];
+        for (int p = 0; p < doc.pageCount(); ++p) {
+            all += L"== page " + std::to_wstring(p + 1) + L"\n";
+            for (const exporter::ReadingBlock& b : exporter::readingPage(doc, p, body)) {
+                switch (b.kind) {
+                    case exporter::ReadingBlock::Heading: all += L"H" + std::to_wstring(b.level) + L" " + b.text; break;
+                    case exporter::ReadingBlock::Bullet: all += L"B " + b.text; break;
+                    case exporter::ReadingBlock::Table:
+                        all += L"T";
+                        for (size_t r = 0; r < b.rows.size(); ++r) {
+                            all += r ? L" / " : L" ";
+                            for (size_t c = 0; c < b.rows[r].size(); ++c) all += (c ? L"|" : L"") + b.rows[r][c];
+                        }
+                        break;
+                    case exporter::ReadingBlock::Figure:
+                        swprintf(num, 160, L"F %.0f %.0f %.0f %.0f", b.left, b.bottom, b.right, b.top);
+                        all += num;
+                        break;
+                    default: all += L"P " + b.text;
+                }
+                all += L"\n";
+            }
+        }
+        const std::string u = platform::utf8(all);
+        if (files.size() > 2) return Document::writeFile(files[2], std::vector<unsigned char>(u.begin(), u.end())) == SaveResult::Ok ? 0 : 4;
+        std::fwrite(u.data(), 1, u.size(), stdout);
+        return 0;
+    }
     if (!files.empty() && files[0] == L"--flatten") {   // --flatten in.pdf out.pdf : comments and fields made part of the pages
         if (files.size() < 3) return 2;
         Document doc;

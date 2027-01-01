@@ -99,7 +99,7 @@ std::vector<Line> firstPageLines(Document& d, double& bodySize) {
     for (int i = 0; i < n; ++i) {
         const unsigned u = api.FPDFText_GetUnicode(tp, i);
         if (u == L'\r' || u == L'\n') { finish(); continue; }
-        if (u == 0 || u > 0x10FFFF) continue;
+        if (u == 0 || u == 2 || u > 0x10FFFF) continue;   // (2: PDFium's mark for a hyphen that breaks a word at a line end)
         const wchar_t c = u <= 0xFFFF ? static_cast<wchar_t>(u) : L' ';
         cur.text += std::iswspace(c) ? L' ' : c;
         if (std::iswspace(c) || !std::iswalnum(c)) continue;

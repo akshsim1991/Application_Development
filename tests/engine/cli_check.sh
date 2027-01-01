@@ -315,7 +315,7 @@ for i, layout in enumerate(extract_pages(sys.argv[1], laparams=LAParams(all_text
 q = pikepdf.open(sys.argv[2])
 assert abs(float(q.pages[0].MediaBox[2]) - 792) < 1 and [int(x.get('/Rotate', 0)) for x in q.pages] == [0, 180] * 3
 PY2"
-check "booklet: the turned page lies across its half, the cropped one keeps only its crop (pictures)" "$prog --export png '$W/bk.pdf' '$W/bk.png' 36 >/dev/null 2>&1 && python3 - '$W' <<'PY2'
+check "booklet: the turned page lies across its half, the cropped one keeps only its crop (pictures)" "run --export png '$W/bk.pdf' '$W/bk.png' 36 && python3 - '$W' <<'PY2'
 import sys
 from PIL import Image
 W = sys.argv[1]
@@ -331,7 +331,7 @@ assert bb and (bb[3] - bb[1]) < c.height * 0.3, bb
 PY2"
 run --poster "$W/ten.pdf" "$W/po.pdf" page=1 scale=2 marks=0
 check "poster: twice the size on A4 takes 8 sheets, paper turned (fewer than 9 upright)" "grep -q '^across=2 down=4 scale=2.000 landscape=1' '$W/po.pdf.txt'"
-check "poster: the sheets put back together are the page at twice its size (pictures)" "$prog --export png '$W/po.pdf' '$W/po.png' 72 >/dev/null 2>&1 && $prog --export png '$W/ten.pdf' '$W/ten.png' 144 >/dev/null 2>&1 && python3 - '$W' <<'PY2'
+check "poster: the sheets put back together are the page at twice its size (pictures)" "run --export png '$W/po.pdf' '$W/po.png' 72 && run --export png '$W/ten.pdf' '$W/ten.png' 144 && python3 - '$W' <<'PY2'
 import sys
 from PIL import Image, ImageChops, ImageStat
 W = sys.argv[1]
@@ -367,7 +367,7 @@ assert 'overlap this one up to the grey marks' in t
 PY2"
 run --annottest "$W/ten.pdf" "$W/tena.pdf"
 run --booklet "$W/tena.pdf" "$W/bka.pdf"
-check "booklet: comments and drawings on the pages are printed too" "$prog --export png '$W/bka.pdf' '$W/bka.png' 36 >/dev/null 2>&1 && python3 - '$W/bka-1.png' <<'PY2'
+check "booklet: comments and drawings on the pages are printed too" "run --export png '$W/bka.pdf' '$W/bka.png' 36 && python3 - '$W/bka-1.png' <<'PY2'
 import sys
 from PIL import Image
 im = Image.open(sys.argv[1]).convert('RGB'); w = im.width
@@ -376,7 +376,7 @@ assert red > 20, red
 PY2"
 
 run --flatten "$W/tena.pdf" "$W/tenf.pdf"
-check "flatten keeps the drawings made in the app (they had no appearance of their own)" "$prog --export png '$W/tenf.pdf' '$W/tenf.png' 36 >/dev/null 2>&1 && python3 - '$W/tenf-1.png' '$W/tenf.pdf' <<'PY2'
+check "flatten keeps the drawings made in the app (they had no appearance of their own)" "run --export png '$W/tenf.pdf' '$W/tenf.png' 36 && python3 - '$W/tenf-1.png' '$W/tenf.pdf' <<'PY2'
 import sys, pikepdf
 from PIL import Image
 im = Image.open(sys.argv[1]).convert('RGB')
@@ -386,6 +386,54 @@ with pikepdf.open(sys.argv[2]) as p:
     left = len(p.pages[0].obj.get('/Annots', []))
 assert red > 60 and blue > 150 and left == 0, (red, blue, left)
 PY2"
+
+echo "reading mode (phones and tablets): headings, paragraphs joined, lists, tables, pictures, columns, no page numbers"
+python3 - "$W/reading.pdf" "$W/reading.png" <<'PY'
+import sys
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import A4
+from PIL import Image
+Image.new("RGB", (400, 240), (40, 120, 200)).save(sys.argv[2])
+c = canvas.Canvas(sys.argv[1], pagesize=A4); W, H = A4
+def para(x, y, lines, size=11, lead=14):
+    for i, l in enumerate(lines): c.setFont("Helvetica", size); c.drawString(x, y - i * lead, l)
+    return y - len(lines) * lead
+c.setFont("Helvetica", 9); c.drawString(W - 120, H - 30, "Annual report 2026")
+c.setFont("Helvetica-Bold", 22); c.drawString(72, H - 90, "Reading on a small screen")
+y = para(72, H - 130, ["The first paragraph runs over three lines of text, so that the reading mode", "has to join them into one paragraph again, even where a word is bro-", "ken at the end of a line with a hyphen."])
+c.setFont("Helvetica-Bold", 15); c.drawString(72, y - 20, "What it keeps")
+y = para(72, y - 46, ["\u2022 Headings by their size", "\u2022 Bullet items, one by one", "\u2022 Tables, row by row"])
+c.drawImage(sys.argv[2], 72, y - 200, 300, 180)
+c.setFont("Helvetica", 10); c.setFillColorRGB(1, 1, 1); c.drawString(90, y - 60, "Label on the picture"); c.setFillColorRGB(0, 0, 0)
+y = para(72, y - 225, ["A paragraph after the picture, which should come after it in the reading."])
+for i, r in enumerate([("Region", "Sales", "Growth"), ("North", "1,200", "4 %"), ("South", "980", "7 %")]):
+    for j, t in enumerate(r): c.setFont("Helvetica", 11); c.drawString(72 + j * 150, y - 30 - i * 16, t)
+c.setFont("Helvetica", 9); c.drawCentredString(W / 2, 30, "1"); c.showPage()
+c.setFont("Helvetica-Bold", 22); c.drawString(72, H - 90, "Two columns")
+para(72, H - 130, ["The left column comes first. It", "has two paragraphs that fit in", "its width."])
+para(72, H - 200, ["Its second paragraph is here."])
+para(320, H - 130, ["The right column follows after", "the left one has ended."])
+c.setFont("Helvetica", 9); c.drawCentredString(W / 2, 30, "Page 2 of 2"); c.showPage(); c.save()
+PY
+run --reading "$W/reading.pdf" "$W/reading.txt"
+cat > "$W/reading_want.txt" <<'TXT'
+== page 1
+H1 Reading on a small screen
+P The first paragraph runs over three lines of text, so that the reading mode has to join them into one paragraph again, even where a word is broken at the end of a line with a hyphen.
+H2 What it keeps
+B Headings by their size
+B Bullet items, one by one
+B Tables, row by row
+F 72 382 372 562
+P A paragraph after the picture, which should come after it in the reading.
+T Region|Sales|Growth / North|1,200|4 % / South|980|7 %
+== page 2
+H1 Two columns
+P The left column comes first. It has two paragraphs that fit in its width.
+P Its second paragraph is here.
+P The right column follows after the left one has ended.
+TXT
+check "the blocks in reading order: the running head, page numbers and the label on the picture left out" "diff '$W/reading_want.txt' '$W/reading.txt'"
 
 echo "read aloud: words on the page, sentences"
 run --readaloud "$W/version1.pdf" "$W/ra.txt"

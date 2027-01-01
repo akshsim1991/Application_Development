@@ -7,6 +7,8 @@
 #import "FPUpdater.h"
 #import "FPViewer.h"
 #import "FPComments.h"
+#import "FPReading.h"
+#import "FPPagesView.h"
 #import "FPFiles.h"
 #import "FPScan.h"
 #include <cmath>
@@ -428,6 +430,50 @@
         [me shot:@"04-comments-thread"];
         [v dismissViewControllerAnimated:NO completion:nil];
         comments = nil;
+    }];
+    // ---- Apple Pencil: its pressure kept; once it has drawn, fingers and a resting hand move the pages ----
+    [self step:@"draw with Apple Pencil" do:^{
+        [v chooseTool:FPToolDraw];
+        FPPagesView* pv = v.pagesView;
+        const BOOL was = pv.pencilOnly;
+        pv.pencilOnly = NO;
+        [me check:@"without a Pencil: a finger draws, two fingers move the pages" ok:pv.drawingTakesFingers && pv.fingersToScroll == 2];
+        pv.pencilOnly = YES;   // as after the Pencil's first touch (the Simulator has no Pencil)
+        [me check:@"with a Pencil: only it draws; a finger or a resting hand moves the pages" ok:!pv.drawingTakesFingers && pv.fingersToScroll == 1];
+        NSMutableArray* pts = [NSMutableArray array];
+        NSMutableArray* pr = [NSMutableArray array];
+        for (int k = 0; k <= 12; ++k) {
+            [pts addObject:[NSValue valueWithCGPoint:[pv viewPointOf:CGPointMake(180 + k * 20, 560) page:0]]];
+            [pr addObject:@(k <= 6 ? 0.1 + k * 0.15 : 1.0 - (k - 6) * 0.13)];
+        }
+        [pv endStroke:0 viewPoints:pts pressure:pr];
+        NSString* kind = nil;
+        const int i = [FPEngine annotAt:doc page:0 point:CGPointMake(300, 560) kind:&kind comment:nil];
+        [me check:[NSString stringWithFormat:@"the Pencil's stroke with its pressure becomes a drawing (%@)", kind ?: @"none"] ok:i >= 0 && [kind isEqualToString:@"drawing"]];
+        pv.pencilOnly = was;
+        [v chooseTool:FPToolRead];
+    }];
+    // ---- reading mode: the text reflowed to the screen, at a size of the reader's choosing ----
+    __block FPReadingController* reading = nil;
+    [self step:@"reading mode" do:^{ reading = [v showReading]; }];
+    [self step:@"reading mode read" when:^BOOL { return reading.loaded; } do:^{
+        NSArray<FPReadingBlock*>* b = reading.blocks;
+        BOOL edited = NO;
+        for (FPReadingBlock* x in b) if ([x.text containsString:append]) edited = YES;
+        [me check:[NSString stringWithFormat:@"the pages' text reflowed (%lu blocks)", (unsigned long)b.count] ok:reading.loaded && b.count >= 3];
+        [me check:@"the edited paragraph is in it" ok:edited];
+    }];
+    [self step:@"reading picture" do:^{ [me shot:@"07-reading"]; }];
+    [self step:@"larger text" do:^{
+        const CGFloat was = reading.textSize;
+        reading.textSize = was + 6;
+        [me check:[NSString stringWithFormat:@"the text made larger (%.0f)", reading.textSize] ok:reading.textSize == was + 6];
+    }];
+    [self step:@"larger text picture" do:^{
+        [me shot:@"07-reading-larger"];
+        reading.textSize = reading.textSize - 6;
+        [v dismissViewControllerAnimated:NO completion:nil];
+        reading = nil;
     }];
     [self step:@"find" do:^{
         [v runSearch:@"Edited"];

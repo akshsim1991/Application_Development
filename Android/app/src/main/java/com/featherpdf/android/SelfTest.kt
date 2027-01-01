@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.MotionEvent
 import com.featherpdf.engine.Engine
 import java.io.File
@@ -165,6 +166,40 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
             check("a stroke drawn with a finger becomes a drawing on the page", countInk(doc, v.currentPage) > before)
             a.chooseTool(DocumentView.Tool.READ)
         }
+        step("draw with a pen, the hand resting on the screen") {
+            a.chooseTool(DocumentView.Tool.DRAW)
+            val v = a.documentView
+            val (cx, cy) = v.pageCenterOnScreen(v.currentPage)
+            val before = countInk(doc, v.currentPage)
+            val t0 = SystemClock.uptimeMillis()
+            val pen = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS }
+            val hand = MotionEvent.PointerProperties().apply { id = 1; toolType = MotionEvent.TOOL_TYPE_FINGER }
+            fun at(x: Float, y: Float, p: Float) = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = p; size = 0.05f }
+            fun send(action: Int, t: Long, vararg pts: Pair<MotionEvent.PointerProperties, MotionEvent.PointerCoords>) {
+                val e = MotionEvent.obtain(t0, t, action, pts.size, pts.map { it.first }.toTypedArray(), pts.map { it.second }.toTypedArray(),
+                                           0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN, 0)
+                v.dispatchTouchEvent(e); e.recycle()
+            }
+            val y = cy + 90
+            send(MotionEvent.ACTION_DOWN, t0, pen to at(cx - 120, y, 0.1f))
+            for (k in 1..6) send(MotionEvent.ACTION_MOVE, t0 + k * 16L, pen to at(cx - 120 + k * 20f, y, 0.1f + k * 0.15f))
+            val palm = at(cx + 40, cy + 260, 0.6f)   // the hand comes to rest below the pen
+            send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), t0 + 110, pen to at(cx, y, 1f), hand to palm)
+            for (k in 7..12) send(MotionEvent.ACTION_MOVE, t0 + k * 16L, pen to at(cx - 120 + k * 20f, y, 1f - (k - 6) * 0.13f), hand to palm)
+            send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), t0 + 220, pen to at(cx + 120, y, 0.2f), hand to palm)
+            send(MotionEvent.ACTION_UP, t0 + 240, pen to at(cx + 120, y, 0.2f))
+            val after = countInk(doc, v.currentPage)
+            check("a pen's stroke with its pressure becomes one drawing; the hand resting on the screen draws nothing ($before -> $after)", after == before + 1)
+            check("the pen is known", v.stylusSeen)
+            // once a pen has drawn, a finger moves the page instead
+            fun ev(action: Int, x: Float, yy: Float, t: Long) = MotionEvent.obtain(t0, t, action, x, yy, 0).also { v.dispatchTouchEvent(it); it.recycle() }
+            val t1 = t0 + 400
+            ev(MotionEvent.ACTION_DOWN, cx - 60, cy - 40, t1)
+            for (k in 1..6) ev(MotionEvent.ACTION_MOVE, cx - 60 + k * 20f, cy - 40, t1 + k * 16L)
+            ev(MotionEvent.ACTION_UP, cx + 60, cy - 40, t1 + 120)
+            check("a finger no longer draws once a pen has", countInk(doc, v.currentPage) == after)
+            a.chooseTool(DocumentView.Tool.READ)
+        }
         step("annotated picture") { shot("04-annotated") }
         step("find") {
             a.runSearch(append.split(' ').first())
@@ -212,6 +247,24 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
             shot("12-full-screen")
             a.setFullScreen(false)
             check("and shown again", !a.fullScreenNow && a.headerView.visibility == android.view.View.VISIBLE)
+        }
+        // ---- reading mode: the text reflowed to the screen, at a size of the reader's choosing ----
+        step("reading mode") { a.reading.show() }
+        stepWhen("reading mode read", { a.reading.loaded }) {
+            val r = a.reading
+            check("the pages' text reflowed (${r.blockCount} blocks)", r.loaded && r.blockCount >= 3)
+            check("the edited paragraph is in it", r.itemsNow.any { it.text.contains(append) })
+        }
+        step("reading picture") { shot("07-reading") }
+        step("larger text") {
+            val was = a.reading.textSize
+            a.reading.setSize(was + 6)
+            check("the text made larger (${a.reading.textSize})", a.reading.textSize == was + 6)
+        }
+        step("larger text picture") { shot("07-reading-larger"); a.reading.setSize(a.reading.textSize - 6) }
+        step("back to the pages") {
+            if (a.reading.isOpen) a.onBackPressed()
+            check("Back closes reading mode, the document still open", !a.reading.isOpen && !a.isFinishing)
         }
         step("save") {
             val bytes = Engine.bytesToSave(doc)

@@ -44,7 +44,7 @@ class EInvoice(private val a: ViewerActivity) {
     }
 
     private fun showInvoice(v: Array<String>) {
-        val text = TextView(a).apply {
+        val body = TextView(a).apply {
             text = v[6]
             setTextIsSelectable(true)
             typeface = Typeface.MONOSPACE
@@ -54,7 +54,7 @@ class EInvoice(private val a: ViewerActivity) {
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(a).apply { text = v[5]; setPadding(dp(20), dp(12), dp(20), 0); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f) })
-            addView(ScrollView(a).apply { addView(text) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(ScrollView(a).apply { addView(body) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         dialog = AlertDialog.Builder(a).setTitle("E-invoice").setView(box)
             .setPositiveButton("Report") { _, _ -> openReport() }

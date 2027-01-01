@@ -476,6 +476,25 @@
         [FPEngine markSaved:doc];
         [me check:@"then it is not modified" ok:![FPEngine isModified:doc]];
     }];
+    // ---- printing: the sheets handed to the system's print window (saved here for the check to read), then the window ----
+    [self step:@"print sheets" do:^{
+        NSString* o = self->_out;
+        NSData* b = [v printSheets:FPPrintBooklet binding:0 page:0 size:0];
+        [me check:@"a booklet's sheets are made" ok:b.length > 500];
+        [b writeToFile:[o stringByAppendingPathComponent:@"booklet.pdf"] atomically:YES];
+        NSData* p = [v printSheets:FPPrintPoster binding:0 page:0 size:0];
+        [me check:@"a poster's sheets are made" ok:p.length > 500];
+        [p writeToFile:[o stringByAppendingPathComponent:@"poster.pdf"] atomically:YES];
+        NSData* c = [v printSheets:FPPrintPlain binding:0 page:0 size:0];
+        [me check:@"the pages as they print" ok:c.length > 500];
+        [c writeToFile:[o stringByAppendingPathComponent:@"print.pdf"] atomically:YES];
+    }];
+    [self step:@"print window" do:^{ [v print:FPPrintBooklet binding:0 page:0 size:0]; }];
+    [self step:@"print window picture" do:^{
+        [me check:[NSString stringWithFormat:@"the print window is opened for the booklet (%@)", v.lastPrintJob] ok:[v.lastPrintJob hasSuffix:@"(booklet)"]];
+        [me shot:@"09-print"];
+        [UIPrintInteractionController.sharedPrintController dismissAnimated:NO];
+    }];
     // ---- as on Windows, macOS and Android: export, Blur out, sensitive information and redaction, Scan to PDF ----
     __block NSArray<NSURL*>* exported = @[];
     [self step:@"export as PowerPoint" do:^{ [v exportAs:FPExportPowerPoint ext:@"pptx" then:^(NSArray<NSURL*>* f) { exported = f; }]; }];

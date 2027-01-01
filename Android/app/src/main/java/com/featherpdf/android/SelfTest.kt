@@ -219,6 +219,25 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
             bytes?.let { File(out, "saved.pdf").writeBytes(it); Engine.markSaved(doc) }
             check("then it is not modified", !Engine.isModified(doc))
         }
+        // ---- printing: the sheets handed to Android's print window (saved here for the check to read) ----
+        step("print as a booklet") {
+            val b = Printing.sheets(doc, Printing.BOOKLET)
+            check("a booklet's sheets are made", b != null && b.size > 500)
+            b?.let { File(out, "booklet.pdf").writeBytes(it) }
+        }
+        step("print as a poster") {
+            val p = Printing.sheets(doc, Printing.POSTER, page = 0, size = 0)
+            check("a poster's sheets are made", p != null && p.size > 500)
+            p?.let { File(out, "poster.pdf").writeBytes(it) }
+            val pp = Printing.paper()
+            val v = Engine.posterPlan(doc, 0, 2, 0f, pp[0], pp[1])
+            check("two sheets wide (${v.joinToString()})", v[0] == 2 && v[1] >= 2)
+        }
+        step("print copy") {
+            val c = Printing.sheets(doc, Printing.PLAIN)
+            check("the pages as they print", c != null && c.size > 500)
+            c?.let { File(out, "print.pdf").writeBytes(it) }
+        }
         // ---- as on Windows and macOS: export, Blur out, sensitive information and redaction, Scan to PDF ----
         var exported = emptyList<File>()
         step("export as PowerPoint") { a.export(Engine.EXPORT_POWERPOINT, "pptx") { exported = it } }
@@ -318,8 +337,16 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
             a.closeTab(1)
             to.delete(); toRename.delete()
         }
+        // last: Android's print window on the booklet's sheets (the check looks at it, then goes back)
+        step("print window") { a.printing.print(Printing.BOOKLET) }
+        stepWhen("print job", { a.printing.lastJob != null }) {
+            check("the print window was opened for the booklet (${a.printing.lastJob})", a.printing.lastJob?.endsWith("(booklet)") == true)
+            printing = true
+        }
         main.postDelayed({ next(0) }, 600)
     }
+
+    private var printing = false
 
     /** How many drawings a page has: the annotations found on a grid of points that are ink. */
     private fun countInk(doc: Long, page: Int): Int {
@@ -344,6 +371,6 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
     private fun finish() {
         lines.add(if (fails == 0) "ALL PASSED" else "SOME FAILED")
         File(out, "report.txt").writeText(lines.joinToString("\n") + "\nDONE\n")
-        a.finish()
+        if (!printing) a.finish()   // (the print window stays for the check to see; it goes back itself)
     }
 }

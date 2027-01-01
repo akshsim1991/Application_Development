@@ -174,7 +174,7 @@
 + (void)setReviewer:(NSString*)name { if (name.length) [NSUserDefaults.standardUserDefaults setObject:name forKey:@"reviewerName"]; }
 
 - (instancetype)initWithViewer:(FPViewer*)viewer {
-    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _viewer = viewer; _shown = @[]; }
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _viewer = viewer; _shown = @[]; [self reload]; }
     return self;
 }
 
@@ -217,6 +217,7 @@
     if (f.author.length && ![_authors containsObject:f.author]) { f.author = @""; reset = YES; }
     if (f.kind.length && ![_kinds containsObject:f.kind]) { f.kind = @""; reset = YES; }
     if (reset) _shown = [FPEngine comments:_viewer.document filter:f authors:nil kinds:nil total:nil];
+    if (!self.isViewLoaded) return;   // (read when made, so the list is known before it is on screen)
     [self.tableView reloadData];
     [self updateFilterMenu];
 }

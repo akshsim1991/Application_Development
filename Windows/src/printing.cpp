@@ -8,6 +8,8 @@
 using std::min; using std::max;
 #include <gdiplus.h>
 #include "pdfium_api.hpp"
+#include "impose.hpp"
+#include <memory>
 #include "themeui.hpp"
 // message boxes in the window's theme
 #define MessageBoxW themeui::messageBox
@@ -231,7 +233,10 @@ bool savePng(const std::vector<unsigned char>& px, int w, int h, const std::wstr
 namespace {
 
 enum { ID_PRINTER = 201, ID_PROPS, ID_ALL, ID_CURRENT, ID_RANGE, ID_RANGETEXT, ID_COPIES, ID_NUP, ID_SIZE, ID_ORIENT, ID_COLOUR,
-       ID_SIDES, ID_STATUS, ID_PRINT, ID_CANCEL, ID_SHEETS, ID_LONG, ID_SHORT };
+       ID_SIDES, ID_STATUS, ID_PRINT, ID_CANCEL, ID_SHEETS, ID_LONG, ID_SHORT, ID_EXTRA };
+// "Pages per sheet" also offers a booklet and a poster: the sheets are then made by the engine (shared/impose) as a
+// document of their own, previewed and printed one to a sheet.
+enum { NUP_BOOKLET = 5, NUP_POSTER = 6 };
 enum { TIMER_REFRESH = 1 };
 constexpr int kPanel = 320;     // width of the settings panel
 constexpr int kGap = 28;        // between sheets in the preview
@@ -253,7 +258,15 @@ struct State {
     std::map<int, Rendered> cache;             // rendered sheets at the current size
     std::vector<int> cacheOrder;
     HFONT font = nullptr, bold = nullptr;
+    // a booklet or a poster: its sheets, and what they were made from (made again only when that changes)
+    std::unique_ptr<Document> imposed;
+    std::wstring imposedKey;
+    int extraMode = -1;                        // what the extra row shows: 0 none, 1 binding, 2 poster size
+    bool forceOrient = false, forceLandscape = false;
 };
+
+// The document whose pages are printed: the booklet's or poster's sheets when one is chosen.
+Document& source(State* st) { return st->imposed ? *st->imposed : *st->doc; }
 
 std::vector<BYTE> defaultDevmode(const std::wstring& printer) {
     std::vector<BYTE> dm;
@@ -291,7 +304,8 @@ std::vector<BYTE> jobDevmode(State* st, bool& landscape) {
     // orientation: chosen, or from the first page (two pages per sheet sit side by side on the other orientation)
     const int o = choice(w, ID_ORIENT);
     landscape = o == 2;
-    if (o == 0 && !st->layout.pages.empty()) {
+    if (st->forceOrient) landscape = st->forceLandscape;
+    else if (o == 0 && !st->layout.pages.empty()) {
         const PageSize& ps = st->doc->pageSize(st->layout.pages.front());
         landscape = ps.w > ps.h;
         if (st->layout.perSheet == 2) landscape = !landscape;
@@ -310,6 +324,33 @@ std::vector<BYTE> jobDevmode(State* st, bool& landscape) {
 }
 
 void layoutSheets(State* st);
+void layoutControls(State* st);
+
+// The row under "Pages per sheet": the booklet's binding or the poster's size (hidden otherwise).
+void showExtra(State* st, int mode) {
+    if (mode == st->extraMode) return;
+    st->extraMode = mode;
+    HWND w = st->wnd, c = GetDlgItem(w, ID_EXTRA);
+    SendMessageW(c, CB_RESETCONTENT, 0, 0);
+    if (mode == 1) {
+        SetDlgItemTextW(w, ID_EXTRA + 1000, L"Binding:");
+        for (const wchar_t* t : {L"On the left", L"On the right (right-to-left text)"}) SendMessageW(c, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t));
+    } else if (mode == 2) {
+        SetDlgItemTextW(w, ID_EXTRA + 1000, L"Poster size:");
+        for (const wchar_t* t : {L"2 sheets wide", L"3 sheets wide", L"4 sheets wide", L"5 sheets wide", L"Twice the size (200 %)", L"Three times (300 %)", L"Four times (400 %)"})
+            SendMessageW(c, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t));
+    }
+    SendMessageW(c, CB_SETCURSEL, 0, 0);
+    ShowWindow(c, mode ? SW_SHOW : SW_HIDE);
+    ShowWindow(GetDlgItem(w, ID_EXTRA + 1000), mode ? SW_SHOW : SW_HIDE);
+    layoutControls(st);
+}
+
+void posterSize(HWND w, impose::PosterOptions& po) {
+    const int k = std::max(0, choice(w, ID_EXTRA));
+    if (k <= 3) { po.across = k + 2; po.scale = 0; }
+    else { po.across = 0; po.scale = k - 2; }   // 2, 3, 4 times
+}
 
 // Reads the settings, works out the sheets and the paper, and shows them.
 void refresh(State* st) {
@@ -326,30 +367,114 @@ void refresh(State* st) {
         if (st->layout.pages.empty()) problem = L"Type the pages to print, such as 1-3, 5, 8-.";
     } else for (int i = 0; i < d.pageCount(); ++i) st->layout.pages.push_back(i);
     static const int perSheet[] = {1, 2, 4, 6, 9};
-    st->layout.perSheet = perSheet[std::clamp(choice(w, ID_NUP), 0, 4)];
+    const int nup = choice(w, ID_NUP);
+    const bool booklet = nup == NUP_BOOKLET, poster = nup == NUP_POSTER;
+    st->layout.perSheet = perSheet[std::clamp(nup, 0, 4)];
     st->layout.actualSize = choice(w, ID_SIZE) == 1;
     st->layout.autoRotate = choice(w, ID_ORIENT) == 0;
     st->layout.grey = choice(w, ID_COLOUR) == 1;
-    EnableWindow(GetDlgItem(w, ID_SIZE), st->layout.perSheet == 1);
+    showExtra(st, booklet ? 1 : poster ? 2 : 0);
+    EnableWindow(GetDlgItem(w, ID_SIZE), st->layout.perSheet == 1 && !booklet && !poster);
+    EnableWindow(GetDlgItem(w, ID_ORIENT), !booklet);
+    st->forceOrient = false;
+    if (!booklet && !poster) { st->imposed.reset(); st->imposedKey.clear(); }
+    // a poster is made of one page: the current one when all pages are chosen
+    if (poster && !st->layout.pages.empty()) {
+        const int pg = SendDlgItemMessageW(w, ID_ALL, BM_GETCHECK, 0, 0) == BST_CHECKED ? st->current : st->layout.pages.front();
+        st->layout.pages = {pg};
+    }
     const std::wstring copiesText = textOf(w, ID_COPIES);
     wchar_t* end = nullptr;
     const long copies = wcstol(copiesText.c_str(), &end, 10);
     if (problem.empty() && (end == copiesText.c_str() || *end || copies < 1 || copies > 999)) problem = L"Copies must be a number from 1 to 999.";
     // the paper of the chosen printer, turned as the job will be
     bool landscape = false;
-    std::vector<BYTE> dm = jobDevmode(st, landscape);
-    st->paper = Paper{};
-    if (st->printer >= 0) {
-        if (HDC ic = CreateICW(L"WINSPOOL", st->printers[static_cast<size_t>(st->printer)].c_str(), nullptr, dm.empty() ? nullptr : reinterpret_cast<DEVMODEW*>(dm.data()))) {
-            st->paper = paperOf(ic);
-            DeleteDC(ic);
+    auto readPaper = [&]() {
+        std::vector<BYTE> dm = jobDevmode(st, landscape);
+        st->paper = Paper{};
+        if (st->printer >= 0) {
+            if (HDC ic = CreateICW(L"WINSPOOL", st->printers[static_cast<size_t>(st->printer)].c_str(), nullptr, dm.empty() ? nullptr : reinterpret_cast<DEVMODEW*>(dm.data()))) {
+                st->paper = paperOf(ic);
+                DeleteDC(ic);
+            }
         }
-    }
-    const bool noPrinter = st->paper.physW <= 0 || st->paper.physH <= 0;
-    if (noPrinter) {   // A4 at 300 dpi with 5 mm margins
+    };
+    if (booklet) { st->forceOrient = true; st->forceLandscape = true; }   // two pages side by side
+    readPaper();
+    bool noPrinter = st->paper.physW <= 0 || st->paper.physH <= 0;
+    auto a4 = [&]() {   // A4 at 300 dpi with 5 mm margins
         st->paper.physW = 2480; st->paper.physH = 3508; st->paper.offX = st->paper.offY = 59;
         st->paper.areaW = 2480 - 118; st->paper.areaH = 3508 - 118; st->paper.ppp = 300 / 72.0;
         if (landscape) { std::swap(st->paper.physW, st->paper.physH); std::swap(st->paper.areaW, st->paper.areaH); }
+    };
+    if (noPrinter) a4();
+    std::wstring what;   // the booklet's or poster's line in the status
+    if ((booklet || poster) && problem.empty() && !st->layout.pages.empty()) {
+        const double pw = st->paper.physW / st->paper.ppp, ph = st->paper.physH / st->paper.ppp;   // points
+        if (poster) {   // the poster's size decides which way the paper is turned
+            impose::PosterOptions po;
+            posterSize(w, po);
+            po.page = st->layout.pages.front();
+            po.paperW = pw; po.paperH = ph;
+            po.orientation = choice(w, ID_ORIENT);
+            const PageSize& ps = d.pageSize(po.page);
+            const impose::PosterPlan plan = impose::posterPlan(ps.w, ps.h, po);
+            st->forceOrient = true; st->forceLandscape = plan.landscape;
+            if (plan.landscape != landscape) { readPaper(); noPrinter = st->paper.physW <= 0 || st->paper.physH <= 0; if (noPrinter) a4(); }
+            wchar_t t[200];
+            swprintf(t, 200, L"Poster of page %d: %d \x00D7 %d sheets, %.0f \x00D7 %.0f cm", po.page + 1, plan.across, plan.down, plan.posterW / 72 * 2.54, plan.posterH / 72 * 2.54);
+            what = t;
+        }
+        const double qw = st->paper.physW / st->paper.ppp, qh = st->paper.physH / st->paper.ppp;
+        const int sides = sidesOf(w), extra = choice(w, ID_EXTRA);
+        std::wstring key = booklet ? L"b" : L"p";
+        for (int p : st->layout.pages) key += L"," + std::to_wstring(p);
+        key += L"|" + std::to_wstring(static_cast<int>(qw)) + L"x" + std::to_wstring(static_cast<int>(qh)) + L"|" + std::to_wstring(extra) + L"|" + std::to_wstring(sides) +
+               L"|" + std::to_wstring(choice(w, ID_ORIENT)) + L"|" + std::to_wstring(d.revision());
+        if (key != st->imposedKey) {
+            std::vector<unsigned char> bytes;
+            std::wstring error;
+            bool ok;
+            HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+            if (booklet) {
+                impose::BookletOptions bo;
+                bo.pages = st->layout.pages;
+                bo.paperW = qw; bo.paperH = qh;
+                bo.binding = extra == 1 ? impose::Binding::Right : impose::Binding::Left;
+                bo.turnBacks = sides == 1;   // flipped on the long edge: the backs would come out upside down
+                ok = impose::booklet(d, bo, bytes, error);
+            } else {
+                impose::PosterOptions po;
+                posterSize(w, po);
+                po.page = st->layout.pages.front();
+                po.paperW = qw; po.paperH = qh;
+                po.orientation = st->forceLandscape ? 2 : 1;
+                ok = impose::poster(d, po, bytes, error);
+            }
+            SetCursor(old);
+            st->imposed.reset();
+            st->imposedKey.clear();
+            if (ok) {
+                auto doc = std::make_unique<Document>();
+                if (doc->load(std::move(bytes), {}) == OpenResult::Ok) { st->imposed = std::move(doc); st->imposedKey = key; }
+                else error = L"The sheets could not be made.";
+            }
+            if (!st->imposed) problem = error.empty() ? L"The sheets could not be made." : error;
+        }
+        if (st->imposed) {
+            if (booklet) {
+                const int n0 = static_cast<int>(st->layout.pages.size());
+                wchar_t t[240];
+                swprintf(t, 240, L"Booklet of %d pages%ls: fold the printed stack in the middle.", n0, n0 % 4 ? L" (blank pages added at the end)" : L"");
+                what = t;
+                if (!sides) what += L"\nTick Print on both sides of paper (flip on short edge).";
+            }
+            st->layout.pages.clear();
+            for (int i = 0; i < st->imposed->pageCount(); ++i) st->layout.pages.push_back(i);
+            st->layout.perSheet = 1;
+            st->layout.actualSize = false;   // the sheets are the paper's size: fitted to the part the printer can print on
+            st->layout.autoRotate = false;
+        }
     }
     const int n = problem.empty() ? sheetCount(st->layout) : 0;
     st->valid = problem.empty() && n > 0 && st->printer >= 0 && !noPrinter;
@@ -360,6 +485,7 @@ void refresh(State* st) {
         swprintf(t, 200, L"%d %ls on %.1f \x00D7 %.1f cm paper, %d %ls", n, n == 1 ? L"sheet" : L"sheets", inW * 2.54, inH * 2.54,
                  static_cast<int>(st->layout.pages.size()), st->layout.pages.size() == 1 ? L"page" : L"pages");
         st->status = t;
+        if (!what.empty()) st->status = what + L"\n" + st->status;
         if (st->printer < 0) st->status += L"\nNo printer is installed: add one in Windows Settings > Printers & scanners.";
         else if (noPrinter) st->status += L"\nThe printer could not be reached. Check that it is on and connected.";
     }
@@ -468,7 +594,7 @@ LRESULT CALLBACK sheetsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 if (it == st->cache.end()) {   // rendered when first seen; a few are kept
                     State::Rendered r;
                     const double scale = static_cast<double>(st->sheetW) / st->paper.physW;
-                    if (!renderSheet(*st->doc, st->layout, k, st->paper, scale, r.px, r.w, r.h)) continue;
+                    if (!renderSheet(source(st), st->layout, k, st->paper, scale, r.px, r.w, r.h)) continue;
                     it = st->cache.emplace(k, std::move(r)).first;
                     st->cacheOrder.push_back(k);
                     while (st->cacheOrder.size() > 24) { st->cache.erase(st->cacheOrder.front()); st->cacheOrder.erase(st->cacheOrder.begin()); }
@@ -523,14 +649,15 @@ void layoutControls(State* st) {
     place(ID_RANGE, cx, 72, 22); MoveWindow(GetDlgItem(w, ID_RANGETEXT), cx + 74, y - 1, cw - 74, 24, TRUE); y += 40;
     label(ID_COPIES + 1000); place(ID_COPIES, cx, 64, 24); y += 36;
     label(ID_NUP + 1000); place(ID_NUP, cx, cw, 300); y += 32;
+    if (st->extraMode > 0) { label(ID_EXTRA + 1000); place(ID_EXTRA, cx, cw, 300); y += 32; }
     label(ID_SIZE + 1000); place(ID_SIZE, cx, cw, 300); y += 32;
     label(ID_ORIENT + 1000); place(ID_ORIENT, cx, cw, 300); y += 32;
     label(ID_COLOUR + 1000); place(ID_COLOUR, cx, cw, 300); y += 32;
     place(ID_SIDES, 16, kPanel - 32, 22); y += 26;   // Print on both sides of paper
     place(ID_LONG, cx, cw, 22); y += 24;
     place(ID_SHORT, cx, cw, 22); y += 36;
-    MoveWindow(GetDlgItem(w, ID_STATUS), 16, y, kPanel - 32, 64, TRUE);
     const int by = rc.bottom - 16 - 32;
+    MoveWindow(GetDlgItem(w, ID_STATUS), 16, y, kPanel - 32, std::max(64, static_cast<int>(by - 8 - y)), TRUE);   // (a booklet's explains more)
     MoveWindow(GetDlgItem(w, ID_PRINT), kPanel - 16 - 96 - 8 - 96, by, 96, 32, TRUE);
     MoveWindow(GetDlgItem(w, ID_CANCEL), kPanel - 16 - 96, by, 96, 32, TRUE);
     MoveWindow(st->sheets, kPanel, 0, std::max(10L, rc.right - kPanel), rc.bottom, TRUE);
@@ -585,7 +712,7 @@ LRESULT CALLBACK printProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 case ID_PRINTER:
                     if (code == CBN_SELCHANGE) { st->printer = choice(w, ID_PRINTER); refresh(st); }
                     return 0;
-                case ID_NUP: case ID_SIZE: case ID_ORIENT: case ID_COLOUR:
+                case ID_NUP: case ID_SIZE: case ID_ORIENT: case ID_COLOUR: case ID_EXTRA:
                     if (code == CBN_SELCHANGE) refresh(st);
                     return 0;
                 case ID_SIDES: case ID_LONG: case ID_SHORT:   // both sides: the flip choices count only when it is ticked
@@ -698,7 +825,10 @@ bool run(HWND parent, HINSTANCE inst, Document& d, int currentPage) {
     SendDlgItemMessageW(w, ID_ALL, BM_SETCHECK, BST_CHECKED, 0);
     mk(0, L"STATIC", L"Copies:", SS_LEFT, ID_COPIES + 1000);
     mk(WS_EX_CLIENTEDGE, L"EDIT", L"1", ES_NUMBER | WS_TABSTOP, ID_COPIES);
-    combo(ID_NUP, L"Pages per sheet:", {L"1", L"2", L"4", L"6", L"9"}, 0);
+    combo(ID_NUP, L"Pages per sheet:", {L"1", L"2", L"4", L"6", L"9", L"Booklet (folded in the middle)", L"Poster (one page on several sheets)"}, 0);
+    combo(ID_EXTRA, L"", {}, 0);
+    ShowWindow(GetDlgItem(w, ID_EXTRA), SW_HIDE);
+    ShowWindow(GetDlgItem(w, ID_EXTRA + 1000), SW_HIDE);
     combo(ID_SIZE, L"Size:", {L"Fit to the paper", L"Actual size"}, 0);
     combo(ID_ORIENT, L"Orientation:", {L"Automatic (as the pages)", L"Portrait", L"Landscape"}, 0);
     combo(ID_COLOUR, L"Colour:", {L"Colour", L"Black and white (shades of grey)"}, lastColour);
@@ -806,7 +936,7 @@ bool run(HWND parent, HINSTANCE inst, Document& d, int currentPage) {
             pump(++done, total);
             if (cancelled) break;
             if (StartPage(dc) <= 0) { good = false; break; }
-            printSheet(dc, d, st.layout, k, paper);
+            printSheet(dc, source(&st), st.layout, k, paper);
             if (EndPage(dc) <= 0) good = false;
         }
         if (good && !cancelled && sides && sheets % 2 && c + 1 < copies) {   // two-sided: the next copy starts on a fresh sheet

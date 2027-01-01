@@ -17,6 +17,8 @@
 #include "textpdf.hpp"
 #include "visualdiff.hpp"
 #include "readaloud.hpp"
+#include "impose.hpp"
+#include <memory>
 #include <cwctype>
 
 using form::Field;
@@ -29,6 +31,7 @@ using form::ns;
 // print window (Feather PDF), set on the print job as macOS's own two-sided setting.
 @interface FPDuplexPanel : NSViewController <NSPrintPanelAccessorizing>
 @property(nonatomic, strong) NSButton *both, *longEdge, *shortEdge;
+@property(nonatomic) NSInteger preset;   // a booklet: both sides, flip on the short edge (-1: as last time)
 @end
 
 @implementation FPDuplexPanel
@@ -41,7 +44,7 @@ using form::ns;
     self.longEdge.frame = NSMakeRect(44, 36, 300, 20);
     self.shortEdge.frame = NSMakeRect(44, 12, 300, 20);
     for (NSButton* b in @[ self.both, self.longEdge, self.shortEdge ]) [v addSubview:b];
-    const NSInteger last = [NSUserDefaults.standardUserDefaults integerForKey:@"printSides"];   // 0 one side, 1 long, 2 short
+    const NSInteger last = self.preset >= 0 ? self.preset : [NSUserDefaults.standardUserDefaults integerForKey:@"printSides"];   // 0 one side, 1 long, 2 short
     self.both.state = last ? NSControlStateValueOn : NSControlStateValueOff;
     (last == 2 ? self.shortEdge : self.longEdge).state = NSControlStateValueOn;
     self.view = v;
@@ -56,7 +59,7 @@ using form::ns;
 - (void)apply {
     const NSInteger sides = [self sides];
     self.longEdge.enabled = self.shortEdge.enabled = sides != 0;
-    [NSUserDefaults.standardUserDefaults setInteger:sides forKey:@"printSides"];
+    if (self.preset < 0) [NSUserDefaults.standardUserDefaults setInteger:sides forKey:@"printSides"];
     NSPrintInfo* info = self.representedObject;
     if (![info isKindOfClass:[NSPrintInfo class]]) return;
     [self willChangeValueForKey:@"localizedSummaryItems"];
@@ -121,6 +124,7 @@ using form::ns;
 @end
 
 static AVSpeechSynthesizer* g_speech = nil;
+static std::unique_ptr<Document> g_imposed;   // a booklet's or poster's sheets, kept while they print
 
 @implementation FPWindowController (Reading)
 
@@ -131,26 +135,127 @@ static AVSpeechSynthesizer* g_speech = nil;
     if (!d) return;
     [self.pageView endFormInput];
     d->setFieldHighlight(false);   // fields print without their tint
+    const PageSize& s = d->pageSize(std::max(0, [self.pageView currentPage]));
+    [self print:d title:ns(d->title()) landscape:s.w > s.h sides:-1];
+}
+
+// macOS's print window for `doc`'s pages, one to a sheet (the document, or a booklet's or poster's sheets).
+- (void)print:(Document*)doc title:(NSString*)title landscape:(BOOL)landscape sides:(NSInteger)sides {
     FPPrintView* v = [[FPPrintView alloc] initWithFrame:NSMakeRect(0, 0, 612, 792)];
-    v.doc = d;
+    v.doc = doc;
     NSPrintInfo* info = [NSPrintInfo.sharedPrintInfo copy];
     info.horizontalPagination = NSPrintingPaginationModeAutomatic;
     info.verticalPagination = NSPrintingPaginationModeAutomatic;
-    const PageSize& s = d->pageSize(std::max(0, [self.pageView currentPage]));
-    info.orientation = s.w > s.h ? NSPaperOrientationLandscape : NSPaperOrientationPortrait;
+    info.orientation = landscape ? NSPaperOrientationLandscape : NSPaperOrientationPortrait;
     NSPrintOperation* op = [NSPrintOperation printOperationWithView:v printInfo:info];
-    op.jobTitle = ns(d->title());
+    op.jobTitle = title;
     op.showsPrintPanel = YES;
     op.showsProgressPanel = YES;
     op.printPanel.options |= NSPrintPanelShowsPreview | NSPrintPanelShowsPageSetupAccessory | NSPrintPanelShowsCopies | NSPrintPanelShowsPageRange;
     FPDuplexPanel* duplex = [[FPDuplexPanel alloc] init];
     duplex.title = @"Both Sides";
+    duplex.preset = sides;
     [op.printPanel addAccessoryController:duplex];
     [op runOperationModalForWindow:self.window delegate:self didRunSelector:@selector(printDone:success:contextInfo:) contextInfo:nullptr];
 }
 
 - (void)printDone:(NSPrintOperation*)op success:(BOOL)ok contextInfo:(void*)ctx {
     if (Document* d = self.pdf) d->setFieldHighlight(true);
+    g_imposed.reset();
+}
+
+// ---- booklet and poster printing (shared/impose): the sheets made first, then printed one to a sheet ----
+
+static NSPopUpButton* optionPopup(NSArray<NSString*>* items, NSInteger sel) {
+    NSPopUpButton* p = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 300, 26) pullsDown:NO];
+    [p addItemsWithTitles:items];
+    [p selectItemAtIndex:sel];
+    return p;
+}
+
+// The paper chosen in Page Setup, in points.
+static void paperSize(double& w, double& h) {
+    const NSSize p = NSPrintInfo.sharedPrintInfo.paperSize;
+    w = p.width; h = p.height;
+}
+
+// The build check: the sheets saved in its folder instead of the print window.
+static BOOL savedForCheck(const std::vector<unsigned char>& bytes, NSString* name) {
+    const char* dir = getenv("FEATHER_UI_CHECK");
+    if (!dir) return NO;
+    NSString* path = [[NSString stringWithUTF8String:dir] stringByAppendingPathComponent:name];
+    [[NSData dataWithBytes:bytes.data() length:bytes.size()] writeToFile:path atomically:YES];
+    return YES;
+}
+
+- (IBAction)printBooklet:(id)sender {
+    Document* d = self.pdf;
+    if (!d) return;
+    [self.pageView endFormInput];
+    NSPopUpButton* binding = optionPopup(@[ @"Binding on the left", @"Binding on the right (right-to-left text)" ], 0);
+    if (!getenv("FEATHER_UI_CHECK")) {
+        NSAlert* a = [[NSAlert alloc] init];
+        a.messageText = @"Print as a Booklet";
+        a.informativeText = [NSString stringWithFormat:@"All %d pages, two on each side of a sheet turned sideways. Print on both sides (flip on the short edge), "
+                                                        @"then fold the stack in the middle.%@", d->pageCount(), d->pageCount() % 4 ? @" Blank pages are added at the end." : @""];
+        a.accessoryView = binding;
+        [a addButtonWithTitle:@"Continue"];
+        [a addButtonWithTitle:@"Cancel"];
+        if ([a runModal] != NSAlertFirstButtonReturn) return;
+    }
+    impose::BookletOptions o;
+    paperSize(o.paperW, o.paperH);
+    o.binding = binding.indexOfSelectedItem == 1 ? impose::Binding::Right : impose::Binding::Left;
+    d->setFieldHighlight(false);
+    std::vector<unsigned char> bytes;
+    std::wstring error;
+    const bool ok = impose::booklet(*d, o, bytes, error);
+    d->setFieldHighlight(true);
+    if (!ok) { [self tellUser:error]; return; }
+    FPTrace(@"booklet: %d pages on %d sheets", d->pageCount(), static_cast<int>(impose::bookletOrder(d->pageCount(), 0, o.binding).size()));
+    if (savedForCheck(bytes, @"booklet.pdf")) return;
+    auto sheets = std::make_unique<Document>();
+    if (sheets->load(std::move(bytes), {}) != OpenResult::Ok) { [self tellUser:L"The booklet could not be made."]; return; }
+    g_imposed = std::move(sheets);
+    [self print:g_imposed.get() title:[ns(d->title()) stringByAppendingString:@" (booklet)"] landscape:YES sides:2];
+}
+
+- (IBAction)printPoster:(id)sender {
+    Document* d = self.pdf;
+    if (!d) return;
+    [self.pageView endFormInput];
+    const int page = std::max(0, [self.pageView currentPage]);
+    NSPopUpButton* size = optionPopup(@[ @"2 sheets wide", @"3 sheets wide", @"4 sheets wide", @"5 sheets wide", @"Twice the size (200 %)", @"Three times (300 %)", @"Four times (400 %)" ], 0);
+    if (const char* k = getenv("FEATHER_UI_POSTER")) [size selectItemAtIndex:atoi(k)];
+    if (!getenv("FEATHER_UI_CHECK")) {
+        NSAlert* a = [[NSAlert alloc] init];
+        a.messageText = @"Print as a Poster";
+        a.informativeText = [NSString stringWithFormat:@"Page %d made larger over several sheets, each with a margin to trim, a strip that overlaps the next sheet, "
+                                                        @"and cut marks.", page + 1];
+        a.accessoryView = size;
+        [a addButtonWithTitle:@"Continue"];
+        [a addButtonWithTitle:@"Cancel"];
+        if ([a runModal] != NSAlertFirstButtonReturn) return;
+    }
+    impose::PosterOptions o;
+    paperSize(o.paperW, o.paperH);
+    o.page = page;
+    const NSInteger k = size.indexOfSelectedItem;
+    if (k <= 3) { o.across = static_cast<int>(k) + 2; o.scale = 0; } else { o.across = 0; o.scale = static_cast<double>(k - 2); }
+    const PageSize& ps = d->pageSize(page);
+    const impose::PosterPlan plan = impose::posterPlan(ps.w, ps.h, o);
+    d->setFieldHighlight(false);
+    std::vector<unsigned char> bytes;
+    std::wstring error;
+    const bool ok = impose::poster(*d, o, bytes, error);
+    d->setFieldHighlight(true);
+    if (!ok) { [self tellUser:error]; return; }
+    FPTrace(@"poster: page %d on %d x %d sheets, landscape %d", page + 1, plan.across, plan.down, plan.landscape ? 1 : 0);
+    if (savedForCheck(bytes, @"poster.pdf")) return;
+    auto sheets = std::make_unique<Document>();
+    if (sheets->load(std::move(bytes), {}) != OpenResult::Ok) { [self tellUser:L"The poster could not be made."]; return; }
+    g_imposed = std::move(sheets);
+    [self print:g_imposed.get() title:[ns(d->title()) stringByAppendingString:@" (poster)"] landscape:plan.landscape sides:0];
 }
 
 // ---- presentation: full screen, one page at a time, fit to the screen; a click or the arrow keys turn the page ----

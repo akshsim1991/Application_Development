@@ -136,6 +136,18 @@ typedef NS_ENUM(int, FPExport) { FPExportPNG = 0, FPExportJPEG = 1, FPExportText
 /** The review summary (Markdown) of the comments the filter lets through. */
 + (NSString*)commentSummary:(FPDoc)doc filter:(FPCommentFilter*)filter;
 + (nullable NSData*)bytesToSave:(FPDoc)doc;
+
+// ---- printing (shared/impose): the sheets handed to the system's print window ----
+/// The pages as they print: comments, drawings and filled fields made part of them.
++ (nullable NSData*)printCopy:(FPDoc)doc;
+/// A booklet's sheets: binding 0 left, 1 right; paper in points; turnBacks for printers that flip on the long edge.
++ (nullable NSData*)booklet:(FPDoc)doc binding:(int)binding paper:(CGSize)paper turnBacks:(BOOL)turnBacks;
+/// A poster of a page: across > 0 sheets wide, else `scale` times the page's size.
++ (nullable NSData*)poster:(FPDoc)doc page:(int)page across:(int)across scale:(double)scale paper:(CGSize)paper;
+/// How the poster comes out: {across, down, landscape 0/1, width mm, height mm}.
++ (NSArray<NSNumber*>*)posterPlan:(FPDoc)doc page:(int)page across:(int)across scale:(double)scale paper:(CGSize)paper;
+/// The paper most used in a country (ISO code), in points.
++ (CGSize)localPaper:(NSString*)country;
 + (void)markSaved:(FPDoc)doc;
 
 // ---- blur out, export, sensitive information, redaction, scanning (the desktop apps' tools, shared/blur.cpp,

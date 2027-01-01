@@ -403,6 +403,7 @@
             act(@"Save", @"square.and.arrow.down", ^{ [me save:nil]; }),
             act(@"Save a copy…", @"doc.on.doc", ^{ [me saveCopy]; }),
             act(@"Share…", @"square.and.arrow.up", ^{ [me share]; }),
+            act(@"Print, booklet, poster…", @"printer", ^{ [me showPrintChoices]; }),
             [UIMenu menuWithTitle:@"Export as" image:[UIImage systemImageNamed:@"square.and.arrow.up.on.square"] identifier:nil options:0 children:exports],
         ]],
         [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
@@ -1431,6 +1432,87 @@
     UIDocumentPickerViewController* p = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[f] asCopy:YES];
     p.delegate = self;
     [self presentViewController:p animated:YES completion:nil];
+}
+
+// ---- printing: Print, Print as a Booklet, Print as a Poster (shared/impose), as on Windows and macOS ----
+
+static NSArray<NSString*>* posterSizes() {
+    return @[ @"2 sheets wide", @"3 sheets wide", @"4 sheets wide", @"5 sheets wide", @"Twice the size (200 %)", @"Three times (300 %)", @"Four times (400 %)" ];
+}
+static void posterArgs(int size, int& across, double& scale) {
+    if (size <= 3) { across = size + 2; scale = 0; } else { across = 0; scale = size - 2; }
+}
+static CGSize localPaper() { return [FPEngine localPaper:NSLocale.currentLocale.countryCode ?: @""]; }
+
+- (void)showPrintChoices {
+    FPDoc d = self.document;
+    if (!d) return;
+    __weak FPViewer* me = self;
+    const int page = std::max(0, _pages.currentPage), n = [FPEngine pageCount:d];
+    UIAlertController* a = [UIAlertController alertControllerWithTitle:@"Print" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    [a addAction:[UIAlertAction actionWithTitle:@"Print\u2026" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [me print:FPPrintPlain binding:0 page:0 size:0]; }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Print as a Booklet\u2026" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        NSString* m = [NSString stringWithFormat:@"All %d pages, two on each side of a sheet turned sideways. Print on both sides, flipping on the short edge, "
+                                                 @"then fold the stack in the middle.%@", n, n % 4 ? @" Blank pages are added at the end." : @""];
+        UIAlertController* b = [UIAlertController alertControllerWithTitle:@"Print as a Booklet" message:m preferredStyle:UIAlertControllerStyleAlert];
+        [b addAction:[UIAlertAction actionWithTitle:@"Binding on the Left" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [me print:FPPrintBooklet binding:0 page:0 size:0]; }]];
+        [b addAction:[UIAlertAction actionWithTitle:@"Binding on the Right" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [me print:FPPrintBooklet binding:1 page:0 size:0]; }]];
+        [b addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [me presentViewController:b animated:YES completion:nil];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Print as a Poster\u2026" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        UIAlertController* b = [UIAlertController alertControllerWithTitle:@"Print as a Poster"
+                                                                   message:[NSString stringWithFormat:@"Page %d made larger over several sheets, each with a margin to trim, "
+                                                                                                      @"a strip that overlaps the next sheet, and cut marks.", page + 1]
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+        NSArray<NSString*>* sizes = posterSizes();
+        for (int i = 0; i < static_cast<int>(sizes.count); ++i) {
+            int across; double scale;
+            posterArgs(i, across, scale);
+            NSArray<NSNumber*>* v = [FPEngine posterPlan:d page:page across:across scale:scale paper:localPaper()];
+            NSString* t = [NSString stringWithFormat:@"%@: %d \u00D7 %d sheets, %d \u00D7 %d cm", sizes[i], v[0].intValue, v[1].intValue, v[3].intValue / 10, v[4].intValue / 10];
+            [b addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction*) { [me print:FPPrintPoster binding:0 page:page size:i]; }]];
+        }
+        [b addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        b.popoverPresentationController.barButtonItem = me.navigationItem.rightBarButtonItems.firstObject;
+        [me presentViewController:b animated:YES completion:nil];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItems.firstObject;
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (NSData*)printSheets:(FPPrintKind)kind binding:(int)binding page:(int)page size:(int)size {
+    FPDoc d = self.document;
+    if (!d) return nil;
+    const CGSize paper = localPaper();
+    if (kind == FPPrintBooklet) return [FPEngine booklet:d binding:binding paper:paper turnBacks:NO];
+    if (kind == FPPrintPoster) {
+        int across; double scale;
+        posterArgs(size, across, scale);
+        return [FPEngine poster:d page:page across:across scale:scale paper:paper];
+    }
+    return [FPEngine printCopy:d];
+}
+
+- (void)print:(FPPrintKind)kind binding:(int)binding page:(int)page size:(int)size {
+    FPDoc d = self.document;
+    if (!d) return;
+    NSData* sheets = [self printSheets:kind binding:binding page:page size:size];
+    if (!sheets) { [self tell:@"The sheets could not be made." message:nil]; return; }
+    NSString* name = [(_current >= 0 ? _tabs[_current].name : @"Feather PDF") stringByDeletingPathExtension];
+    UIPrintInfo* info = [UIPrintInfo printInfo];
+    info.outputType = UIPrintInfoOutputGeneral;
+    info.jobName = [name stringByAppendingString:kind == FPPrintBooklet ? @" (booklet)" : kind == FPPrintPoster ? @" (poster)" : @""];
+    if (kind == FPPrintBooklet) { info.duplex = UIPrintInfoDuplexShortEdge; info.orientation = UIPrintInfoOrientationLandscape; }
+    _lastPrintJob = info.jobName;
+    UIPrintInteractionController* pc = UIPrintInteractionController.sharedPrintController;
+    pc.printInfo = info;
+    pc.printingItem = sheets;
+    UIBarButtonItem* from = self.navigationItem.rightBarButtonItems.firstObject;
+    if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad) [pc presentAnimated:YES completionHandler:nil];
+    else if (from) [pc presentFromBarButtonItem:from animated:YES completionHandler:nil];
+    else [pc presentFromRect:CGRectMake(self.view.bounds.size.width - 60, 0, 1, 1) inView:self.view animated:YES completionHandler:nil];
 }
 
 - (void)share {

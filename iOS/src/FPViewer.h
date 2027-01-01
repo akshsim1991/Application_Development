@@ -33,6 +33,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)renameShownTo:(NSString*)name done:(void (^)(NSString* _Nullable problem))done;
 /** Comments and review: the list of comments (nil when the document has none). */
 - (nullable FPCommentsController*)showComments;
+/** Print, Print as a Booklet, Print as a Poster: the sheets made by the engine, then the system's print window. */
+typedef NS_ENUM(NSInteger, FPPrintKind) { FPPrintPlain = 0, FPPrintBooklet = 1, FPPrintPoster = 2 };
+- (void)showPrintChoices;
+/** The sheets to print (binding 0 left, 1 right; a poster's size: 0-3 are 2-5 sheets wide, 4-6 twice to four times). */
+- (nullable NSData*)printSheets:(FPPrintKind)kind binding:(int)binding page:(int)page size:(int)size;
+- (void)print:(FPPrintKind)kind binding:(int)binding page:(int)page size:(int)size;
+@property(nonatomic, readonly, nullable) NSString* lastPrintJob;   // the build check
 - (void)setSidebar:(BOOL)open;
 - (void)setFullScreen:(BOOL)on;
 - (void)chooseTool:(FPTool)t;

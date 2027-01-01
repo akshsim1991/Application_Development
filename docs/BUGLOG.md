@@ -2213,3 +2213,35 @@ build). Every download matches latest.json.
 - **Tests:** cli_check: comments made by the app are listed, replied to and resolved, every annotation kept in its
   order, each now an object of its own, the reply pointing to the right one (pikepdf). The Android bridge check lists
   the highlight, the note and the drawing.
+
+### B-165 New: booklet and poster printing - Feature (all)
+- **Asked:** "Booklet and poster printing".
+- **Made:** shared/impose.cpp makes the sheets as a PDF of their own, which is then previewed and printed one to a
+  sheet. A booklet puts two pages side by side on each side of a sheet turned sideways, in the order that gives the
+  pages in sequence once the printed stack is folded in the middle: binding on the left or on the right (right-to-left
+  text), blank pages added to make up a sheet, long booklets in bundles, the back sides turned for printers that flip
+  on the long edge. Each page is fitted to its half keeping its shape; turned and cropped pages come out as they are
+  shown. A poster makes one page larger over several sheets (2 to 5 sheets wide, or 2, 3 or 4 times the size), with
+  a margin to trim, a strip that overlaps the next sheet, cut marks, grey marks showing the overlap, and on each
+  sheet its row and column. Comments, drawings and filled fields print as they are shown.
+  Windows: Booklet and Poster under Pages per sheet in the Print window, with the binding or the poster's size, the
+  preview showing the sheets and the status saying how to print and fold them. macOS: File > Print as a Booklet...
+  and Print as a Poster..., then macOS's print window (two-sided, flip on the short edge, set for a booklet).
+  Android: Print, booklet, poster... in the menu, then Android's print window (printers, or Save as PDF). iPhone and
+  iPad: the same in the More menu, then the system's print window.
+- **Tests:** cli_check (engine_check --booklet and --poster: the order for 1 to 10 pages, right binding, bundles,
+  Letter paper, turned backs, the text in each half read by pdfminer, a turned and a cropped page, the poster's plan,
+  the poster's sheets put back together matching the page, the labels, app-made drawings printed); the Android bridge
+  check; the Windows UI check (the status for a booklet, a poster two and three sheets wide, and back to normal); the
+  Mac build check (the booklet and poster made from the menu); the Android emulator and iPhone simulator checks (the
+  sheets read with pikepdf, and the system's print window opened).
+
+### B-166 Flatten lost drawings and other marks made in the app - Medium (all)
+- **Found:** a booklet made from a page with a drawing added in the app showed the page without the drawing.
+- **Root cause:** PDFium makes annotations without an appearance (the drawing that shows them); it makes one only
+  when the page is drawn. Flattening uses the appearance, so a mark made and flattened before the page was drawn
+  again disappeared.
+- **Fix:** Document::makeAppearances() draws each page once with its annotations, which makes PDFium write the missing
+  appearances; Flatten (and printing's sheets) call it first.
+- **Tests:** cli_check: a page with a drawing, a stamp and a note flattened keeps them (red and blue found in the
+  picture of the page, no annotation left), and a booklet of it shows the drawing.

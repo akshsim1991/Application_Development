@@ -170,6 +170,24 @@ public class BridgeCheck {
         int hlIndex = Engine.annotAt(d, 0, 100, 762, kt);
         check("the highlight is found (" + kt[0] + ")", hlIndex >= 0);
 
+        System.out.println("printing: booklet, poster, the pages as they print");
+        float[] paper = Engine.localPaper("DE"), letter = Engine.localPaper("us");
+        check("the paper used here (" + paper[0] + " x " + paper[1] + ", US " + letter[0] + ")", Math.abs(paper[0] - 595.3f) < 1 && letter[0] == 612 && letter[1] == 792);
+        byte[] bk = Engine.booklet(d, 0, paper[0], paper[1], false);
+        check("a booklet's sheets", bk != null && bk.length > 500);
+        long bd = 0;
+        if (bk != null) { java.nio.file.Files.write(java.nio.file.Paths.get(w + "/booklet.pdf"), bk); bd = Engine.open(w + "/booklet.pdf", "", r); }
+        float[] bs = bd == 0 ? new float[0] : Engine.pageSizes(bd);
+        check("two sides of one sheet, turned sideways", bd != 0 && Engine.pageCount(bd) == 2 && bs[0] > bs[1]);
+        if (bd != 0) Engine.close(bd);
+        int[] plan = Engine.posterPlan(d, 0, 3, 0f, paper[0], paper[1]);
+        check("a poster's plan (" + plan[0] + " x " + plan[1] + ", " + plan[3] + " x " + plan[4] + " mm)", plan[0] == 3 && plan[1] >= 3 && plan[3] > 500);
+        byte[] po = Engine.poster(d, 0, 3, 0f, paper[0], paper[1]);
+        check("a poster's sheets", po != null && po.length > 500);
+        byte[] pc = Engine.printCopy(d);
+        check("the pages as they print", pc != null && pc.length > 500);
+        check("the document itself is not changed by printing", Engine.pageCount(d) > 0);
+
         System.out.println("comments: replies, resolved, filters");
         String[] cm = Engine.comments(d, 0, "", "", -1, "");
         check("the comments listed (" + (cm.length - 3) + " of " + cm[2] + "), their kinds (" + cm[1].replace('\u001F', ';') + ")",

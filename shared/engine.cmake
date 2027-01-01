@@ -28,6 +28,7 @@ set(ENGINE_SOURCES
   ${SHARED}/attach.cpp
   ${SHARED}/webview.cpp
   ${SHARED}/access.cpp
+  ${SHARED}/impose.cpp
   ${SHARED}/review.cpp
   ${SHARED}/readaloud.cpp
   ${SHARED}/formcalc.cpp

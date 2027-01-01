@@ -863,12 +863,22 @@ bool reattachLinks(std::vector<unsigned char>& pdf, const std::map<int, std::vec
 
 } // namespace
 
+void Document::makeAppearances() {
+    const auto& api = pdfium::api();
+    FPDF_BITMAP bmp = api.FPDFBitmap_Create(1, 1, 0);
+    if (!bmp) return;
+    for (int i = 0; i < pageCount(); ++i)
+        if (FPDF_PAGE p = page(i)) api.FPDF_RenderPageBitmap(bmp, p, 0, 0, 1, 1, 0, FPDF_ANNOT);
+    api.FPDFBitmap_Destroy(bmp);
+}
+
 int Document::flattenAll() {
     // PDFium drops every annotation of a flattened page, links too; they are not part of its look, so they come back
     std::vector<unsigned char> before;
     std::map<int, std::vector<std::string>> links;
     if (serialize(before)) links = linksOf(before, pageCount());
     beginChange(L"Flatten");
+    makeAppearances();
     int changed = 0;
     for (int i = 0; i < pageCount(); ++i) {
         FPDF_PAGE p = page(i);

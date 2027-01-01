@@ -286,6 +286,13 @@ review::Filter g_filter;   // kept while the app runs, as the sheet was left
     trace(@"filter cleared");
 }
 
+- (NSPopUpButton*)filterPopup {
+    NSPopUpButton* p = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    p.target = self;
+    p.action = @selector(filterChanged:);
+    return p;
+}
+
 - (void)showOn:(FPWindowController*)owner {
     self.owner = owner;
     _selected = -1;
@@ -295,16 +302,10 @@ review::Filter g_filter;   // kept while the app runs, as the sheet was left
     panel.minSize = NSMakeSize(720, 520);
     self.panel = panel;
     NSView* root = panel.contentView;
-    auto popup = [&](SEL action) {
-        NSPopUpButton* p = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-        p.target = self;
-        p.action = action;
-        return p;
-    };
-    self.status = popup(@selector(filterChanged:));
-    self.author = popup(@selector(filterChanged:));
-    self.kind = popup(@selector(filterChanged:));
-    self.page = popup(@selector(filterChanged:));
+    self.status = [self filterPopup];
+    self.author = [self filterPopup];
+    self.kind = [self filterPopup];
+    self.page = [self filterPopup];
     self.find = [[NSSearchField alloc] initWithFrame:NSZeroRect];
     self.find.placeholderString = @"Words in a comment or a reply";
     self.find.target = self;

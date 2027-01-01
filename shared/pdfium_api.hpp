@@ -229,7 +229,11 @@
     X(FPDFPageObj_SetIsActive)   \
     X(FPDFPage_InsertObject)     \
     X(FPDFPage_InsertObjectAtIndex) \
-    X(FPDFPage_GenerateContent)
+    X(FPDFPage_GenerateContent) \
+    X(FPDF_NewXObjectFromPage)   \
+    X(FPDF_CloseXObject)         \
+    X(FPDF_NewFormObjectFromXObject) \
+    X(FPDFPage_TransFormWithClip)
 
 // Drawing straight onto a Windows device context (printing): only PDFium for Windows has it.
 #ifdef _WIN32

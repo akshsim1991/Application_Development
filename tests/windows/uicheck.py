@@ -245,6 +245,32 @@ if len(btns) == 2 and box0:
         return True
     u.EnumWindows(each, 0)
     check(f"the print button opens the print window ({[t for _, t in found]})", len(found) > 0)
+    # booklet and poster: chosen under Pages per sheet; the status says what prints, the preview shows the sheets
+    u.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]; u.FindWindowW.restype = wintypes.HWND
+    u.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]; u.GetDlgItem.restype = wintypes.HWND
+    u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]; u.SendMessageW.restype = ctypes.c_ssize_t
+    pw = u.FindWindowW("FeatherPrint", None)
+    def status():
+        hs = u.GetDlgItem(pw, 213)
+        n = u.SendMessageW(hs, 0x000E, 0, 0); b = ctypes.create_unicode_buffer(n + 1); u.SendMessageW(hs, 0x000D, n + 1, ctypes.addressof(b))
+        return b.value.replace("\r", " ").replace("\n", " | ")
+    def choose(cid, i):
+        c = u.GetDlgItem(pw, cid)
+        u.SendMessageW(c, 0x014E, i, 0)                                    # CB_SETCURSEL
+        u.SendMessageW(pw, 0x0111, (1 << 16) | cid, c); time.sleep(3)      # WM_COMMAND, CBN_SELCHANGE
+    if pw:
+        choose(208, 5)                                                     # Pages per sheet: Booklet
+        st = status(); shot("31-print-booklet", log=True)
+        check(f"print: a booklet of the pages, on sheets folded in the middle ({st[:140]!r})", "Booklet of" in st and "fold" in st and "sheet" in st)
+        choose(208, 6)                                                     # Poster
+        st = status(); shot("32-print-poster", log=True)
+        check(f"print: a poster of the current page, two sheets wide ({st[:140]!r})", "Poster of page 1: 2 \u00d7" in st)
+        choose(219, 1)                                                     # Poster size: 3 sheets wide
+        st = status()
+        check(f"print: three sheets wide ({st[:140]!r})", "Poster of page 1: 3 \u00d7" in st)
+        choose(208, 0)
+        st = status()
+        check(f"print: back to one page per sheet ({st[:100]!r})", "Booklet" not in st and "Poster" not in st)
     for hh, _ in found: u.PostMessageW(hh, 0x0010, 0, 0)
     time.sleep(2)
 close_app(app)
@@ -417,6 +443,8 @@ def open_app(path):
 
 u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]; u.SendMessageW.restype = ctypes.c_ssize_t
 u.SetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
+def set_text(hh, t):   # WM_SETTEXT (SetWindowTextW cannot change a control in another process)
+    b = ctypes.create_unicode_buffer(t); u.SendMessageW(hh, 0x000C, 0, ctypes.addressof(b))
 def text_in(hh):
     n = u.SendMessageW(hh, 0x000E, 0, 0)                       # WM_GETTEXTLENGTH
     b = ctypes.create_unicode_buffer(n + 1); u.SendMessageW(hh, 0x000D, n + 1, ctypes.addressof(b))   # WM_GETTEXT
@@ -449,11 +477,11 @@ if dlg:
     check(f"comments: filtered by author, one left ({count()})", count() == 1)
     pick(author, 601, 0)
     find = u.GetDlgItem(dlg, 604)
-    u.SetWindowTextW(find, "picture"); time.sleep(1)
+    set_text(find, "picture"); time.sleep(1)
     check(f"comments: filtered by words, one left ({count()})", count() == 1)
-    u.SetWindowTextW(find, ""); time.sleep(1)
+    set_text(find, ""); time.sleep(1)
     check(f"comments: the filter cleared, all three again ({count()})", count() == 3)
-    u.SetWindowTextW(u.GetDlgItem(dlg, 609), "Fixed in the next version"); time.sleep(0.5)
+    set_text(u.GetDlgItem(dlg, 609), "Fixed in the next version"); time.sleep(0.5)
     u.SendMessageW(u.GetDlgItem(dlg, 610), 0x00F5, 0, 0); time.sleep(2)    # BM_CLICK: Reply
     thread = text_in(u.GetDlgItem(dlg, 607))
     check(f"comments: the reply shows in the thread ({thread[:160]!r})", "Fixed in the next version" in thread)

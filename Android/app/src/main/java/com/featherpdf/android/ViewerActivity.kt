@@ -868,6 +868,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         menu.add(0, M_BOOKMARKS, 7, "Bookmarks")
         menu.add(0, M_EXPORT, 5, "Export as PowerPoint, Word, pictures…")
         menu.add(0, M_COMMENTS, 8, "Comments…")
+        menu.add(0, M_PRINT, 5, "Print, booklet, poster…")
         menu.add(0, M_BLUR_FIND, 9, "Find and blur out…")
         menu.add(0, M_SENSITIVE, 9, "Find sensitive information…")
         menu.add(0, M_REDACT, 9, "Redact the marked areas…")
@@ -887,7 +888,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
     private fun updateMenus() {
         val m = menuRef ?: return
         val open = doc != 0L
-        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_RENAME, M_EXPORT, M_BLUR_FIND, M_SENSITIVE, M_COMMENTS))
+        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_RENAME, M_EXPORT, M_BLUR_FIND, M_SENSITIVE, M_COMMENTS, M_PRINT))
             m.findItem(id)?.isEnabled = open
         m.findItem(M_REDACT)?.isEnabled = open && Engine.redactionMarks(doc).isNotEmpty()
         m.findItem(M_UNDO)?.isEnabled = open && Engine.canUndo(doc)
@@ -917,6 +918,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             M_BLUR_FIND -> findAndBlur()
             M_SENSITIVE -> findSensitive()
             M_COMMENTS -> showComments()
+            M_PRINT -> printing.show()
             M_REDACT -> applyRedactions()
             M_SCAN -> startScan()
             M_SETTINGS -> Settings.show(this)
@@ -1431,6 +1433,9 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         startActivity(Intent.createChooser(send, subject))
     }
 
+    /** Print, Print as a booklet, Print as a poster (Printing.kt). */
+    val printing by lazy { Printing(this) }
+
     /** The Comments screen (comments.show). */
     fun showComments(): Comments? = Comments(this).takeIf { it.show() }
 
@@ -1608,6 +1613,6 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         private const val REQ_OPEN = 2
         private const val REQ_SCAN = 3
         private const val M_EXPORT = 17; private const val M_BLUR_FIND = 18; private const val M_SENSITIVE = 19; private const val M_REDACT = 20
-        private const val M_SCAN = 21; private const val M_RENAME = 22; private const val M_COMMENTS = 23
+        private const val M_SCAN = 21; private const val M_RENAME = 22; private const val M_COMMENTS = 23; private const val M_PRINT = 24
     }
 }

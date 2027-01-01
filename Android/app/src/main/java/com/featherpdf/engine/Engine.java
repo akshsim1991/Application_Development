@@ -170,6 +170,17 @@ public final class Engine {
     /** Who made Feather PDF, its history, credits and how to write to the developer (shared with the desktop apps). */
     public static native String aboutCredits();
     public static native String feedbackAddress();
+    // ---- printing (shared/impose) ----
+    /** The pages as they print (comments, drawings and filled fields made part of them), for the system's print window. */
+    public static native byte[] printCopy(long doc);
+    /** A booklet's sheets: binding 0 left, 1 right; paper in points; turnBacks for printers that flip on the long edge. */
+    public static native byte[] booklet(long doc, int binding, float paperW, float paperH, boolean turnBacks);
+    /** A poster of a page: across > 0 sheets wide, else scale times the page's size. */
+    public static native byte[] poster(long doc, int page, int across, float scale, float paperW, float paperH);
+    /** {across, down, landscape 0/1, poster width mm, poster height mm}. */
+    public static native int[] posterPlan(long doc, int page, int across, float scale, float paperW, float paperH);
+    /** The paper most used in a country (ISO code): {width, height} in points. */
+    public static native float[] localPaper(String country);
     public static native byte[] bytesToSave(long doc);
     public static native void markSaved(long doc);
 }

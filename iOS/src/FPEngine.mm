@@ -13,6 +13,7 @@
 #include "equation.hpp"
 #include "exporter.hpp"
 #include "filename.hpp"
+#include "impose.hpp"
 #include "pageobjects.hpp"
 #include "pagecolours.hpp"
 #include "pdfium_api.hpp"
@@ -517,6 +518,56 @@ NSArray<NSString*>* strings(const std::vector<std::wstring>& v) {
     std::vector<unsigned char> out;
     if (!doc || !docOf(doc)->d.bytesToSave(out) || out.empty()) return nil;
     return [NSData dataWithBytes:out.data() length:out.size()];
+}
+
++ (NSData*)printCopy:(FPDoc)doc {
+    LOCK;
+    std::vector<unsigned char> out;
+    std::wstring error;
+    if (!doc || !impose::printCopy(docOf(doc)->d, out, error)) return nil;
+    return [NSData dataWithBytes:out.data() length:out.size()];
+}
+
++ (NSData*)booklet:(FPDoc)doc binding:(int)binding paper:(CGSize)paper turnBacks:(BOOL)turnBacks {
+    LOCK;
+    if (!doc) return nil;
+    impose::BookletOptions o;
+    o.binding = binding == 1 ? impose::Binding::Right : impose::Binding::Left;
+    o.paperW = paper.width; o.paperH = paper.height;
+    o.turnBacks = turnBacks;
+    std::vector<unsigned char> out;
+    std::wstring error;
+    if (!impose::booklet(docOf(doc)->d, o, out, error)) return nil;
+    return [NSData dataWithBytes:out.data() length:out.size()];
+}
+
+static impose::PosterOptions posterOptions(int page, int across, double scale, CGSize paper) {
+    impose::PosterOptions o;
+    o.page = page; o.across = across; o.scale = scale; o.paperW = paper.width; o.paperH = paper.height;
+    return o;
+}
+
++ (NSData*)poster:(FPDoc)doc page:(int)page across:(int)across scale:(double)scale paper:(CGSize)paper {
+    LOCK;
+    if (!doc) return nil;
+    std::vector<unsigned char> out;
+    std::wstring error;
+    if (!impose::poster(docOf(doc)->d, posterOptions(page, across, scale, paper), out, error)) return nil;
+    return [NSData dataWithBytes:out.data() length:out.size()];
+}
+
++ (NSArray<NSNumber*>*)posterPlan:(FPDoc)doc page:(int)page across:(int)across scale:(double)scale paper:(CGSize)paper {
+    LOCK;
+    if (!doc || page < 0 || page >= docOf(doc)->d.pageCount()) return @[ @0, @0, @0, @0, @0 ];
+    const PageSize& ps = docOf(doc)->d.pageSize(page);
+    const impose::PosterPlan p = impose::posterPlan(ps.w, ps.h, posterOptions(page, across, scale, paper));
+    return @[ @(p.across), @(p.down), @(p.landscape ? 1 : 0), @(lround(p.posterW / impose::kMm)), @(lround(p.posterH / impose::kMm)) ];
+}
+
++ (CGSize)localPaper:(NSString*)country {
+    double w, h;
+    impose::localPaper(country.UTF8String ?: "", w, h);
+    return CGSizeMake(w, h);
 }
 
 + (void)markSaved:(FPDoc)doc { LOCK; if (doc) docOf(doc)->d.savedAs(docOf(doc)->d.path()); }

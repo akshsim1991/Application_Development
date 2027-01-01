@@ -335,6 +335,8 @@ static NSMenu* submenu(NSMenu* bar, NSString* title) {
     add(m, @"Close", @selector(performClose:), @"w");
     add(m, @"Open Directory Having This File", @selector(showFileInFolder:), @"r", NSEventModifierFlagCommand | NSEventModifierFlagOption);
     add(m, @"Print\u2026", @selector(printDocument:), @"p");
+    add(m, @"Print as a Booklet\u2026", @selector(printBooklet:), nil);
+    add(m, @"Print as a Poster\u2026", @selector(printPoster:), nil);
     add(m, @"Save", @selector(saveDocument:), @"s");
     add(m, @"Save As\u2026", @selector(saveDocumentAs:), @"s", NSEventModifierFlagCommand | NSEventModifierFlagShift);
     add(m, @"Revert to Saved", @selector(revertDocumentToSaved:), nil);

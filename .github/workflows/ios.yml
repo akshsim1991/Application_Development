@@ -95,7 +95,11 @@ jobs:
           ok = "Edited on iPhone." in text and {"/Highlight", "/Text", "/Ink"} <= set(kinds) and len(p.pages) == 3
           ok = ok and replies == ["Seen on iPhone", "Thanks"] and marked == ["Marked"]
           print(("  ok   " if ok else "  FAIL ") + f"the saved file, read by other tools: {len(p.pages)} pages, annotations {kinds}, edit {'found' if 'Edited on iPhone.' in text else 'missing'}, replies {replies}, resolved {marked}")
-          sys.exit(0 if ok else 1)
+          bk = pikepdf.open("sim-check/booklet.pdf"); po = pikepdf.open("sim-check/poster.pdf"); pc = pikepdf.open("sim-check/print.pdf")
+          wide = all(float(x.MediaBox[2]) > float(x.MediaBox[3]) for x in bk.pages)
+          pok = len(bk.pages) == 2 and wide and len(po.pages) >= 4 and len(pc.pages) == 3 and all("/Annots" not in x for x in pc.pages)
+          print(("  ok   " if pok else "  FAIL ") + f"printing: booklet {len(bk.pages)} sheets (sideways {wide}), poster {len(po.pages)} sheets, print copy {len(pc.pages)} pages with the comments drawn in")
+          sys.exit(0 if ok and pok else 1)
           PY
           python3 tests/android/files_check.py sim-check "Edited on iPhone."
 

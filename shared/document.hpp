@@ -148,6 +148,10 @@ public:
     bool movePages(std::vector<int> pages, int destination);
     bool reversePages();   // last page first; one undo step
     // Makes every annotation and form field part of the page content (FLAT_PRINT). Returns the pages changed; one undo step.
+    // Comments and drawings made in the app (and some from other programs) have no appearance of their own: PDFium
+    // draws them from their settings each time. Drawing each page once makes PDFium write those appearances into the
+    // file, so that flattening (and booklets and posters) keep them.
+    void makeAppearances();
     int flattenAll();   // destination is the index before the move
     bool cropPages(const std::vector<int>& pages, double leftPt, double bottomPt, double rightPt, double topPt);
     // Copies pages of `src` into this document, so that the first copy lands at index `at`.

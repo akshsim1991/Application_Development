@@ -25,6 +25,7 @@
 #include "platform.hpp"
 #include "redact.hpp"
 #include "review.hpp"
+#include "impose.hpp"
 #include "search.hpp"
 #include "sensitive.hpp"
 #include "topdf.hpp"
@@ -681,6 +682,72 @@ JNIEXPORT jbyteArray FN(bytesToSave)(JNIEnv* env, jclass, jlong h) {
     std::vector<unsigned char> out;
     if (!h || !docOf(h)->d.bytesToSave(out) || out.empty()) return nullptr;
     return jbytes(env, out);
+}
+
+// ---- printing (shared/impose): the pages as they print, a booklet's sheets, a poster's sheets ----
+JNIEXPORT jbyteArray FN(printCopy)(JNIEnv* env, jclass, jlong h) {
+    LOCK;
+    std::vector<unsigned char> out;
+    std::wstring error;
+    if (!h || !impose::printCopy(docOf(h)->d, out, error)) return nullptr;
+    return jbytes(env, out);
+}
+
+// binding: 0 left, 1 right. turnBacks: for printers that flip on the long edge.
+JNIEXPORT jbyteArray FN(booklet)(JNIEnv* env, jclass, jlong h, jint binding, jfloat paperW, jfloat paperH, jboolean turnBacks) {
+    LOCK;
+    if (!h) return nullptr;
+    impose::BookletOptions o;
+    o.binding = binding == 1 ? impose::Binding::Right : impose::Binding::Left;
+    o.paperW = paperW; o.paperH = paperH;
+    o.turnBacks = turnBacks == JNI_TRUE;
+    std::vector<unsigned char> out;
+    std::wstring error;
+    if (!impose::booklet(docOf(h)->d, o, out, error)) return nullptr;
+    return jbytes(env, out);
+}
+
+namespace {
+impose::PosterOptions posterOf(jint page, jint across, jfloat scale, jfloat paperW, jfloat paperH) {
+    impose::PosterOptions o;
+    o.page = page; o.across = across; o.scale = scale; o.paperW = paperW; o.paperH = paperH;
+    return o;
+}
+} // namespace
+
+// across > 0: that many sheets wide; else `scale` times the page's size.
+JNIEXPORT jbyteArray FN(poster)(JNIEnv* env, jclass, jlong h, jint page, jint across, jfloat scale, jfloat paperW, jfloat paperH) {
+    LOCK;
+    if (!h) return nullptr;
+    std::vector<unsigned char> out;
+    std::wstring error;
+    if (!impose::poster(docOf(h)->d, posterOf(page, across, scale, paperW, paperH), out, error)) return nullptr;
+    return jbytes(env, out);
+}
+
+// {across, down, landscape (0/1), poster width and height in millimetres}
+JNIEXPORT jintArray FN(posterPlan)(JNIEnv* env, jclass, jlong h, jint page, jint across, jfloat scale, jfloat paperW, jfloat paperH) {
+    LOCK;
+    jint v[5] = {0, 0, 0, 0, 0};
+    if (h && page >= 0 && page < docOf(h)->d.pageCount()) {
+        const PageSize& ps = docOf(h)->d.pageSize(page);
+        const impose::PosterPlan p = impose::posterPlan(ps.w, ps.h, posterOf(page, across, scale, paperW, paperH));
+        v[0] = p.across; v[1] = p.down; v[2] = p.landscape ? 1 : 0;
+        v[3] = static_cast<jint>(p.posterW / impose::kMm + 0.5); v[4] = static_cast<jint>(p.posterH / impose::kMm + 0.5);
+    }
+    jintArray a = env->NewIntArray(5);
+    env->SetIntArrayRegion(a, 0, 5, v);
+    return a;
+}
+
+// The paper most used in the country (ISO code): {width, height} in points.
+JNIEXPORT jfloatArray FN(localPaper)(JNIEnv* env, jclass, jstring country) {
+    double w, h;
+    impose::localPaper(platform::utf8(wstr(env, country)), w, h);
+    jfloat v[2] = {static_cast<jfloat>(w), static_cast<jfloat>(h)};
+    jfloatArray a = env->NewFloatArray(2);
+    env->SetFloatArrayRegion(a, 0, 2, v);
+    return a;
 }
 
 // The bytes from bytesToSave() were written to the document's place: it is no longer modified.

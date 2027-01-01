@@ -49,6 +49,7 @@
 #include "topdf.hpp"
 #include "visualdiff.hpp"
 #include "pagecolours.hpp"
+#include "impose.hpp"
 
 namespace cli {
 namespace {
@@ -272,6 +273,71 @@ int run(std::vector<std::wstring> files) {
         rep += review::summary(doc);
         const std::string u = platform::utf8(rep);
         return Document::writeFile(files[2], std::vector<unsigned char>(u.begin(), u.end())) == SaveResult::Ok ? 0 : 4;
+    }
+    // --booklet in.pdf out.pdf [key=value...]: paper=WxH (points) or A4/Letter..., binding=left|right, bundle=N,
+    // margin=points, turnbacks=1, pages=1-3,5 : the booklet's sheets; report.txt beside it lists the order
+    // --poster in.pdf out.pdf [key=value...]: page=N (1-based), paper=..., scale=2, across=N, margin=mm, overlap=mm,
+    // marks=0|1, orientation=0|1|2 : the poster's sheets
+    if (!files.empty() && files[0] == L"--flatten") {   // --flatten in.pdf out.pdf : comments and fields made part of the pages
+        if (files.size() < 3) return 2;
+        Document doc;
+        if (doc.open(files[1]) != OpenResult::Ok) return 3;
+        if (doc.flattenAll() <= 0) return 5;
+        return doc.saveAs(files[2]) == SaveResult::Ok ? 0 : 4;
+    }
+    if (!files.empty() && (files[0] == L"--booklet" || files[0] == L"--poster")) {
+        if (files.size() < 3) return 2;
+        Document doc;
+        if (doc.open(files[1]) != OpenResult::Ok) return 3;
+        impose::BookletOptions b;
+        impose::PosterOptions p;
+        for (size_t i = 3; i < files.size(); ++i) {
+            const size_t eq = files[i].find(L'=');
+            if (eq == std::wstring::npos) return 2;
+            const std::wstring k = files[i].substr(0, eq), v = files[i].substr(eq + 1);
+            const double n = wcstod(v.c_str(), nullptr);
+            if (k == L"paper") {
+                double w = 0, h = 0;
+                for (const auto& pp : impose::papers()) if (v == pp.name) { w = pp.w; h = pp.h; }
+                if (w == 0) swscanf(v.c_str(), L"%lfx%lf", &w, &h);
+                b.paperW = p.paperW = w; b.paperH = p.paperH = h;
+            } else if (k == L"binding") b.binding = v == L"right" ? impose::Binding::Right : impose::Binding::Left;
+            else if (k == L"bundle") b.sheetsPerBundle = wint(v.c_str());
+            else if (k == L"margin") { b.margin = n; p.margin = n * impose::kMm; }
+            else if (k == L"turnbacks") b.turnBacks = n != 0;
+            else if (k == L"pages") b.pages = doc.parseRange(v);
+            else if (k == L"page") p.page = wint(v.c_str()) - 1;
+            else if (k == L"scale") p.scale = n;
+            else if (k == L"across") p.across = wint(v.c_str());
+            else if (k == L"overlap") p.overlap = n * impose::kMm;
+            else if (k == L"marks") p.marks = n != 0;
+            else if (k == L"orientation") p.orientation = wint(v.c_str());
+            else return 2;
+        }
+        std::vector<unsigned char> out;
+        std::wstring error;
+        std::string report;
+        if (files[0] == L"--booklet") {
+            if (!impose::booklet(doc, b, out, error)) { fprintf(stderr, "%s\n", platform::utf8(error).c_str()); return 5; }
+            const int n = b.pages.empty() ? doc.pageCount() : static_cast<int>(b.pages.size());
+            for (const auto& sh : impose::bookletOrder(n, b.sheetsPerBundle, b.binding)) {
+                for (int k : sh) report += (k < 0 ? std::string("-") : std::to_string((b.pages.empty() ? k : b.pages[static_cast<size_t>(k)]) + 1)) + " ";
+                report += "\n";
+            }
+        } else {
+            if (!impose::poster(doc, p, out, error)) { fprintf(stderr, "%s\n", platform::utf8(error).c_str()); return 5; }
+            double l, bb, r, t;
+            doc.cropBoxOf(p.page, l, bb, r, t);
+            FPDF_PAGE pg = doc.page(p.page);
+            const bool turned = pg && pdfium::api().FPDFPage_GetRotation(pg) % 2;
+            const auto plan = impose::posterPlan(turned ? t - bb : r - l, turned ? r - l : t - bb, p);
+            char line[200];
+            snprintf(line, sizeof line, "across=%d down=%d scale=%.3f landscape=%d poster=%.1fx%.1f\n", plan.across, plan.down, plan.scale, plan.landscape ? 1 : 0, plan.posterW, plan.posterH);
+            report = line;
+        }
+        if (Document::writeFile(files[2], out) != SaveResult::Ok) return 4;
+        Document::writeFile(files[2] + L".txt", std::vector<unsigned char>(report.begin(), report.end()));
+        return 0;
     }
     if (!files.empty() && files[0] == L"--comments") {
         // --comments in.pdf out.txt [out.pdf] [step ...] : each step changes the comments, then the list is written

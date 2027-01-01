@@ -270,6 +270,123 @@ assert all(x.is_indirect for x in after)
 top=[x for x in after if '/IRT' not in x]
 assert [x for x in after if str(x.get('/Contents',''))=='On the drawing'][0].IRT.objgen==top[0].objgen\""
 
+echo "booklet and poster printing: page order, turned and cropped pages, the poster put back together, comments printed"
+python3 - "$W/ten.pdf" <<'PY2'
+import sys, pikepdf
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import A4
+c = canvas.Canvas(sys.argv[1], pagesize=A4)
+for i in range(1, 11):
+    c.setFont("Helvetica-Bold", 60); c.drawString(200, 420, "P%02d" % i)
+    c.setFont("Helvetica", 12); c.drawString(40, 800, "top-left %d" % i); c.drawString(440, 30, "bottom-right %d" % i)
+    c.rect(20, 20, 555, 802)
+    c.showPage()
+c.save()
+p = pikepdf.open(sys.argv[1], allow_overwriting_input=True)
+p.pages[2].Rotate = 90
+p.pages[4].CropBox = [100, 100, 495, 742]
+p.save(sys.argv[1])
+PY2
+run --booklet "$W/ten.pdf" "$W/bk.pdf"
+check "booklet: the order for 10 pages (two blank pages added)" "[ \"\$(tr '\n' '|' < '$W/bk.pdf.txt')\" = '- 1 2 - |10 3 4 9 |8 5 6 7 |' ]"
+run --booklet "$W/ten.pdf" "$W/bk2.pdf" binding=right bundle=2 paper=Letter turnbacks=1
+check "booklet: right to left, bundles of two sheets" "[ \"\$(tr '\n' '|' < '$W/bk2.pdf.txt')\" = '1 8 7 2 |3 6 5 4 |9 - - 10 |' ]"
+check "booklet: each page on its half, as shown (pikepdf, pdfminer)" "python3 - '$W/bk.pdf' '$W/bk2.pdf' <<'PY2'
+import sys, pikepdf
+from pdfminer.high_level import extract_pages
+from pdfminer.layout import LTTextContainer, LAParams
+p = pikepdf.open(sys.argv[1])
+assert len(p.pages) == 6
+for pg in p.pages:
+    w, h = float(pg.MediaBox[2]), float(pg.MediaBox[3])
+    assert abs(w - 841.89) < 1 and abs(h - 595.28) < 1, (w, h)
+want = [('', 'P01'), ('P02', ''), ('P10', 'P03'), ('P04', 'P09'), ('P08', 'P05'), ('P06', 'P07')]
+names = ['P%02d' % k for k in range(1, 11)]
+def texts(el):
+    if isinstance(el, LTTextContainer): yield el
+    elif hasattr(el, '__iter__'):
+        for c in el: yield from texts(c)
+for i, layout in enumerate(extract_pages(sys.argv[1], laparams=LAParams(all_texts=True))):   # (text inside the placed pages too)
+    halves = ['', '']
+    for el in texts(layout):
+        t = el.get_text().strip().replace('\n', '')
+        if t in names: halves[0 if (el.x0 + el.x1) / 2 < 421 else 1] += t
+    assert tuple(halves) == want[i], (i, halves)
+q = pikepdf.open(sys.argv[2])
+assert abs(float(q.pages[0].MediaBox[2]) - 792) < 1 and [int(x.get('/Rotate', 0)) for x in q.pages] == [0, 180] * 3
+PY2"
+check "booklet: the turned page lies across its half, the cropped one keeps only its crop (pictures)" "$prog --export png '$W/bk.pdf' '$W/bk.png' 36 >/dev/null 2>&1 && python3 - '$W' <<'PY2'
+import sys
+from PIL import Image
+W = sys.argv[1]
+def box(im, x0, x1):
+    g = im.convert('L').crop((x0, 0, x1, im.height)).point(lambda v: 255 if v < 128 else 0)
+    return g.getbbox()
+a = Image.open(W + '/bk-3.png'); w = a.width
+bb = box(a, w // 2, w)   # page 3, turned: wider than tall
+assert bb and (bb[2] - bb[0]) > (bb[3] - bb[1]) * 1.2, bb
+c = Image.open(W + '/bk-5.png')
+bb = box(c, w // 2, w)   # page 5, cropped: its frame is outside the crop, so only the big P05 shows
+assert bb and (bb[3] - bb[1]) < c.height * 0.3, bb
+PY2"
+run --poster "$W/ten.pdf" "$W/po.pdf" page=1 scale=2 marks=0
+check "poster: twice the size on A4 takes 8 sheets, paper turned (fewer than 9 upright)" "grep -q '^across=2 down=4 scale=2.000 landscape=1' '$W/po.pdf.txt'"
+check "poster: the sheets put back together are the page at twice its size (pictures)" "$prog --export png '$W/po.pdf' '$W/po.png' 72 >/dev/null 2>&1 && $prog --export png '$W/ten.pdf' '$W/ten.png' 144 >/dev/null 2>&1 && python3 - '$W' <<'PY2'
+import sys
+from PIL import Image, ImageChops, ImageStat
+W = sys.argv[1]
+pw, ph, m, ov = 841.89, 595.28, 28.3465, 28.3465
+cw, ch = pw - 2 * m, ph - 2 * m
+sx, sy = cw - ov, ch - ov
+across, down = 2, 4
+gw, gh = across * sx + ov, down * sy + ov
+full = Image.new('L', (int(gw) + 1, int(gh) + 1), 255)
+for r in range(down):
+    for c in range(across):
+        t = Image.open('%s/po-%d.png' % (W, r * across + c + 1)).convert('L')
+        full.paste(t.crop((round(m), round(m), round(m + cw), round(m + ch))), (round(c * sx), round(r * sy)))
+src = Image.open(W + '/ten-1.png').convert('L')
+gx, gy = (gw - src.width) / 2, (gh - src.height) / 2
+part = full.crop((round(gx), round(gy), round(gx) + src.width, round(gy) + src.height))
+diff = ImageStat.Stat(ImageChops.difference(part, src)).mean[0]
+ink = sum(1 for v in part.getdata() if v < 128)
+assert ink > 5000 and diff < 3, (ink, diff)
+# the sheets outside the page stay white, and every margin is blank
+for k in range(1, 9):
+    t = Image.open('%s/po-%d.png' % (W, k)).convert('L')
+    for b in [(0, 0, t.width, int(m) - 1), (0, t.height - int(m) + 1, t.width, t.height), (0, 0, int(m) - 1, t.height), (t.width - int(m) + 1, 0, t.width, t.height)]:
+        assert t.crop(b).getextrema()[0] == 255, (k, b)
+PY2"
+run --poster "$W/ten.pdf" "$W/po2.pdf" page=3 across=3 paper=A4
+check "poster: three sheets wide, with cut marks and each sheet's row and column" "grep -q '^across=3 down=2 ' '$W/po2.pdf.txt' && python3 - '$W/po2.pdf' <<'PY2'
+import sys
+from pdfminer.high_level import extract_text
+t = extract_text(sys.argv[1])
+assert 'Poster sheet 1 of 6: row 1, column 1' in t and 'Poster sheet 6 of 6: row 2, column 3' in t, t[:300]
+assert 'overlap this one up to the grey marks' in t
+PY2"
+run --annottest "$W/ten.pdf" "$W/tena.pdf"
+run --booklet "$W/tena.pdf" "$W/bka.pdf"
+check "booklet: comments and drawings on the pages are printed too" "$prog --export png '$W/bka.pdf' '$W/bka.png' 36 >/dev/null 2>&1 && python3 - '$W/bka-1.png' <<'PY2'
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert('RGB'); w = im.width
+red = sum(1 for (r, g, b) in im.crop((w // 2, 0, w, im.height)).getdata() if r > 150 and g < 90 and b < 90)
+assert red > 20, red
+PY2"
+
+run --flatten "$W/tena.pdf" "$W/tenf.pdf"
+check "flatten keeps the drawings made in the app (they had no appearance of their own)" "$prog --export png '$W/tenf.pdf' '$W/tenf.png' 36 >/dev/null 2>&1 && python3 - '$W/tenf-1.png' '$W/tenf.pdf' <<'PY2'
+import sys, pikepdf
+from PIL import Image
+im = Image.open(sys.argv[1]).convert('RGB')
+red = sum(1 for (r, g, b) in im.getdata() if r > 150 and g < 90 and b < 90)
+blue = sum(1 for (r, g, b) in im.getdata() if b > 150 and r < 90 and g < 120)
+with pikepdf.open(sys.argv[2]) as p:
+    left = len(p.pages[0].obj.get('/Annots', []))
+assert red > 60 and blue > 150 and left == 0, (red, blue, left)
+PY2"
+
 echo "read aloud: words on the page, sentences"
 run --readaloud "$W/version1.pdf" "$W/ra.txt"
 check "each word found on its page"  "grep -q '^Payment=1:Payment$' '$W/ra.txt' && grep -q '^Second=2:Second$' '$W/ra.txt' && grep -q '^Final=3:Final$' '$W/ra.txt'"

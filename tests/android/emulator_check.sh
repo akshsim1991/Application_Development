@@ -62,6 +62,11 @@ for i in $(seq 1 150); do
   sleep 2
 done
 adb pull "$dir/selftest" "$out/" >/dev/null 2>&1
+# Android's print window, opened on the booklet's sheets by the last step
+sleep 6
+adb exec-out screencap -p > "$out/09-print.png"
+adb shell uiautomator dump /sdcard/print-ui.xml >/dev/null 2>&1; adb pull /sdcard/print-ui.xml "$out/print-ui.xml" >/dev/null 2>&1
+adb shell input keyevent 4; sleep 1; adb shell input keyevent 4
 adb logcat -d > "$out/logcat.txt" 2>/dev/null
 if [ $done = 0 ]; then
   echo "FAIL the build check did not finish"
@@ -71,6 +76,8 @@ fi
 cat "$out/selftest/report.txt"
 fail=0
 grep -q "^ALL PASSED" "$out/selftest/report.txt" || fail=1
+if grep -q "com.android.printspooler" "$out/print-ui.xml" 2>/dev/null; then echo "  ok   Android's print window is shown for the booklet"
+else echo "  FAIL Android's print window is not shown"; head -c 600 "$out/print-ui.xml" 2>/dev/null; echo; fail=1; fi
 python3 - "$out/selftest/saved.pdf" <<'PY' || fail=1
 import sys, pikepdf
 from pdfminer.high_level import extract_text
@@ -83,6 +90,13 @@ a = [x for page in p.pages for x in page.get("/Annots", [])]
 replies = sorted(str(x.Contents) for x in a if "/IRT" in x and "/State" not in x)
 marked = [str(x.State) for x in a if str(x.get("/StateModel", "")) == "Marked"]
 cok = replies == ["Seen on Android", "Thanks"] and marked == ["Marked"]
+import os
+d = os.path.dirname(sys.argv[1])
+bk = pikepdf.open(os.path.join(d, "booklet.pdf")); po = pikepdf.open(os.path.join(d, "poster.pdf")); pc = pikepdf.open(os.path.join(d, "print.pdf"))
+wide = all(float(x.MediaBox[2]) > float(x.MediaBox[3]) for x in bk.pages)
+bok = len(bk.pages) == 2 and wide and len(po.pages) >= 4 and len(pc.pages) == 3 and all("/Annots" not in x for x in pc.pages)
+print(("  ok   " if bok else "  FAIL ") + f"printing: booklet {len(bk.pages)} sheets (sideways {wide}), poster {len(po.pages)} sheets, print copy {len(pc.pages)} pages with the comments drawn in")
+ok = ok and bok
 print(("  ok   " if cok else "  FAIL ") + f"the comment's replies and its resolved mark are in the file: {replies}, {marked}")
 ok = ok and cok
 sys.exit(0 if ok else 1)

@@ -1,5 +1,5 @@
 """Creates the sample PDFs used by smoke.sh. Needs: pip install reportlab pillow"""
-import sys, os, random
+import sys, os, random, subprocess
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, ListFlowable, ListItem
@@ -587,5 +587,11 @@ try:
         widths(top, [3.4, 9.0, 4.6]); widths(t, [4.2, 5.0, 4.0, 3.8]); widths(qt, [1.4, 11.0, 1.4, 1.3, 1.9])
         dd.save(f"{out}/qp.docx")
         subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", out, f"{out}/qp.docx"], capture_output=True, timeout=180)
+except Exception:
+    pass
+
+# an ordinary PDF invoice, for making and checking e-invoices
+try:
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_invoice.py"), f"{out}/invoice.pdf"], capture_output=True, timeout=120)
 except Exception:
     pass

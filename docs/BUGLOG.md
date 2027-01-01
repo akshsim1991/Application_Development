@@ -2288,3 +2288,50 @@ build). Every download matches latest.json.
   1.65 times: a new paragraph), and a line above the one before starts a new paragraph. The Word and Markdown exports
   use the same code.
 - **Tests:** cli_check (the two-column page); the engine's Windows comparison and the real-world suite unchanged.
+
+### B-170 The Mac's Comments and review window closed the app - High (macOS)
+- **Found:** the Mac build check of the comment replies: the app stopped as the window opened ("attempt to insert nil
+  object" in FPCommentsSheet showOn:).
+- **Root cause:** the pop-up for a comment's review state called the action setReviewState:, which is also the name
+  of the setter Objective-C makes for the reviewState property. The action replaced the setter, so the property was
+  never set, stayed nil, and the window's list of controls could not be made.
+- **Fix:** the action is chooseReviewState:. The Mac and iPhone sources were searched for other actions named like a
+  property's setter: there were none.
+- **Tests:** the Mac build check (comments window: reply, resolve, filter).
+
+### B-171 Saving lost a PDF's metadata when it was stored compressed - High (all)
+- **Found:** reading a Factur-X invoice made by another program (the factur-x library): after the app had saved it,
+  the PDF no longer said it was PDF/A-3, and the invoice's file name and profile were gone from its metadata.
+- **Root cause:** PDFium writes the document's XMP metadata uncompressed, so that other tools can read it, but when
+  the metadata was stored compressed it drops the "compressed" mark and keeps the compressed bytes. This happened to
+  every PDF with compressed metadata (pypdf, the factur-x library and others write it so), on every save: the title,
+  author, PDF/A and PDF/UA claims and e-invoice properties became unreadable. The same happens with PDFium 8149.
+- **Fix:** after each save the metadata is checked: if it is compressed bytes without the mark, it is decompressed and
+  written back as plain XMP in an update at the end of the file. The engine's reader of the file's object table now
+  also reads the tables of earlier updates (before, only the last one).
+- **Tests:** cli_check (a PDF with compressed XMP saved twice keeps PDF/A-3B and its title; a Factur-X PDF saved again
+  is still one); the engine's Windows comparison and the real-world suite unchanged.
+
+### B-172 New: e-invoices (ZUGFeRD / Factur-X / XRechnung): shown, checked, and made of an ordinary invoice - Feature (all)
+- **Asked:** "E-invoices (ZUGFeRD / Factur-X): show the invoice data inside such a PDF in a readable view, check it,
+  and make one from an ordinary PDF invoice".
+- **Made:** einvoice (shared) finds the invoice inside a PDF (factur-x.xml, zugferd-invoice.xml, xrechnung.xml or any
+  attached CII or UBL invoice) and reads it: CII (Factur-X 1.0, ZUGFeRD 2.x, XRechnung), ZUGFeRD 1.0 and UBL invoices
+  and credit notes, with a safe XML reader of its own (no outside entities, size and depth limits). The check: the
+  EN 16931 business rules for what must be there, the code lists used, the sums (lines, allowances, charges, VAT by
+  rate and category, totals, amount due), the VAT categories' rules, the IBAN's check digits and the BIC's form, and
+  the PDF/A-3 container (PDF/A-3 claimed, the file's name, its relationship, /AF, its MIME type, the XMP properties).
+  Making one: the invoice is read from the pages (English, German and French labels; dates and amounts written any
+  way; VAT IDs, IBAN, BIC, tax and register numbers, e-mail; both parties' addresses; the lines from the table under
+  its header row, each word in the column it stands under; the totals), shown as a form to correct, checked, and made
+  into a PDF/A-3 copy with factur-x.xml (EN 16931) attached as its Alternative and the Factur-X XMP properties.
+  Windows: Tools > E-invoice; Mac: File > E-invoice; Android: the menu; iPhone and iPad: More > E-invoice. The view
+  shows the invoice in words and the check; the XML can be saved as a file and the report opened in a tab.
+  The Windows and Mac forms have a new kind of field: text of many lines to edit.
+- **Tests:** cli_check (an ordinary German invoice read: number, dates, parties, VAT IDs, IBAN, three lines with hours
+  as hours; made into Factur-X: attachment, relationship, /AF, MIME type, XMP and the sums read with pikepdf, the XML
+  checked against the Factur-X EN 16931 schema when the factur-x library is there; read back with nothing wrong; a
+  wrong total found as BR-CO-15; saved again and still a Factur-X invoice; an XRechnung in UBL read). Checked outside
+  the build: veraPDF says PDF/A-3B, the official Factur-X 1.09 EN 16931 schematron finds nothing, and the factur-x
+  library reads the invoice back; English, French, German invoices and one made by the factur-x library read right.
+  The Mac build check makes an e-invoice of the sample invoice from the menu and reads it back.

@@ -25,7 +25,8 @@ void layout(HWND h, State* st) {
     SelectObject(dc, old);
     ReleaseDC(h, dc);
     const int unit = std::max<int>(tm.tmHeight, 15);
-    const int pad = unit, labelW = unit * 11, fieldW = unit * 17, rowH = unit * 2, w = pad * 3 + labelW + fieldW;
+    const bool wide = std::any_of(st->fields->begin(), st->fields->end(), [](const FormField& f) { return f.kind == FormField::Lines; });
+    const int pad = unit, labelW = unit * 11, fieldW = unit * (wide ? 30 : 17), rowH = unit * 2, w = pad * 3 + labelW + fieldW;
     int y = pad;
     for (size_t i = 0; i < st->fields->size(); ++i) {
         FormField& f = (*st->fields)[i];
@@ -47,6 +48,20 @@ void layout(HWND h, State* st) {
                                       pad, y, w - 2 * pad, nh, h, nullptr, st->inst, nullptr);
             } else
             ctl = CreateWindowExW(0, L"STATIC", f.text.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, pad, y, w - 2 * pad, nh, h, nullptr, st->inst, nullptr);
+            y += nh + unit / 2;
+        } else if (f.kind == FormField::Lines) {
+            if (!f.label.empty()) {
+                HWND lab = CreateWindowExW(0, L"STATIC", f.label.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, pad, y, w - 2 * pad, unit + 4, h, nullptr, st->inst, nullptr);
+                SendMessageW(lab, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+                y += unit + 6;
+            }
+            std::wstring crlf;
+            for (wchar_t c : f.text) { if (c == L'\n') crlf += L'\r'; crlf += c; }
+            const int nh = unit * 22;
+            ctl = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", crlf.c_str(),
+                                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | ES_AUTOHSCROLL,
+                                  pad, y, w - 2 * pad, nh, h, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FIRST + i)), st->inst, nullptr);
+            SendMessageW(ctl, EM_SETLIMITTEXT, 1 << 20, 0);
             y += nh + unit / 2;
         } else if (f.kind == FormField::Check) {
             ctl = CreateWindowExW(0, L"BUTTON", f.label.c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, pad, y, w - 2 * pad, unit + 6, h,
@@ -125,11 +140,12 @@ INT_PTR CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 for (size_t i = 0; i < st->controls.size(); ++i) {
                     FormField& f = (*st->fields)[i];
                     HWND c = st->controls[i];
-                    if (f.kind == FormField::Text || f.kind == FormField::Password) {
+                    if (f.kind == FormField::Text || f.kind == FormField::Password || f.kind == FormField::Lines) {
                         int len = GetWindowTextLengthW(c);
                         std::wstring s(static_cast<size_t>(len) + 1, L'\0');
                         GetWindowTextW(c, s.data(), len + 1);
                         s.resize(static_cast<size_t>(len));
+                        if (f.kind == FormField::Lines) s.erase(std::remove(s.begin(), s.end(), L'\r'), s.end());
                         f.text = s;
                     } else if (f.kind == FormField::Choice) {
                         f.choice = static_cast<int>(SendMessageW(c, CB_GETCURSEL, 0, 0));

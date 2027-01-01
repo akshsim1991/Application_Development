@@ -23,41 +23,67 @@ struct File {
 
     static bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
+    // The cross-reference table, with the sections of earlier saves that /Prev leads to (a newer entry wins, a free one hides
+    // the older object); trailer, xrefPos and size are the newest section's.
     bool parseXref() {
         size_t sx = s.rfind("startxref");
         if (sx == std::string::npos) return false;
         xrefPos = static_cast<size_t>(strtoull(s.c_str() + sx + 9, nullptr, 10));
-        if (xrefPos == 0 || xrefPos + 4 > s.size() || s.compare(xrefPos, 4, "xref") != 0) return false;
-        size_t p = xrefPos + 4;
+        std::map<int, bool> seen;
+        size_t at = xrefPos;
+        for (int section = 0; section < 64; ++section) {
+            std::string tr;
+            if (!parseSection(at, seen, tr)) return section > 0 && size > 0;
+            if (section == 0) {
+                trailer = tr;
+                size_t sz = trailer.find("/Size");
+                if (sz == std::string::npos) return false;
+                size = atoi(trailer.c_str() + sz + 5);
+                if (size <= 0) return false;
+            }
+            const size_t pv = tr.find("/Prev");
+            if (pv == std::string::npos) break;
+            const size_t prev = static_cast<size_t>(strtoull(tr.c_str() + pv + 5, nullptr, 10));
+            if (prev == 0 || prev >= at) break;   // (an earlier section lies earlier in the file)
+            at = prev;
+        }
+        return true;
+    }
+
+    bool parseSection(size_t at, std::map<int, bool>& seen, std::string& tr) {
+        if (at == 0 || at + 4 > s.size() || s.compare(at, 4, "xref") != 0) return false;
+        size_t p = at + 4;
         auto skipWs = [&] { while (p < s.size() && (s[p] == ' ' || s[p] == '\r' || s[p] == '\n' || s[p] == '\t')) ++p; };
         for (;;) {
             skipWs();
             if (s.compare(p, 7, "trailer") == 0) { p += 7; break; }
             char* e = nullptr;
             long first = strtol(s.c_str() + p, &e, 10);
+            if (e == s.c_str() + p) return false;
             long count = strtol(e, &e, 10);
+            if (first < 0 || count < 0 || count > 10000000) return false;
             p = static_cast<size_t>(e - s.c_str());
             skipWs();
             for (long i = 0; i < count; ++i) {
                 if (p + 18 > s.size()) return false;
                 size_t off = static_cast<size_t>(strtoull(s.c_str() + p, nullptr, 10));
                 char kind = s[p + 17];
-                if (kind == 'n') offsets[static_cast<int>(first + i)] = off;
+                const int n = static_cast<int>(first + i);
+                if (!seen.count(n)) {
+                    seen[n] = true;
+                    if (kind == 'n') offsets[n] = off;
+                }
                 p += 20;
-                if (p > 0 && s[p - 1] != '\n' && s[p - 1] != '\r') {}
             }
         }
         skipWs();
         size_t end = s.find("startxref", p);
         if (end == std::string::npos) return false;
-        trailer = s.substr(p, end - p);
-        size_t gt = trailer.rfind(">>");
+        tr = s.substr(p, end - p);
+        size_t gt = tr.rfind(">>");
         if (gt == std::string::npos) return false;
-        trailer.resize(gt + 2);
-        size_t sz = trailer.find("/Size");
-        if (sz == std::string::npos) return false;
-        size = atoi(trailer.c_str() + sz + 5);
-        return size > 0;
+        tr.resize(gt + 2);
+        return true;
     }
 
     // text between "obj" and "endobj" of an object

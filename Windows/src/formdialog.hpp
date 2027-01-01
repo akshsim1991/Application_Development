@@ -5,7 +5,7 @@
 #include <vector>
 
 struct FormField {
-    enum Kind { Text, Password, Choice, Check, Note } kind = Text;
+    enum Kind { Text, Password, Choice, Check, Note, Lines } kind = Text;   // Lines: text of many lines, edited in a box as wide as the form
     std::wstring label;
     std::vector<std::wstring> choices;   // for Choice; for Text, names offered in a drop-down (the text can still be typed)
     std::wstring text;                   // Text/Password value; Note shows it as plain text

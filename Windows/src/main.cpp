@@ -53,6 +53,7 @@
 #include "attach.hpp"
 #include "webview.hpp"
 #include "access.hpp"
+#include "einvoice.hpp"
 #include "filename.hpp"
 #include "review.hpp"
 #include "readaloud.hpp"
@@ -229,7 +230,7 @@ void applyDefaultZoom() {
     else if (app.defaultZoom == 1) app.viewer.fitPage();
     else app.viewer.setZoom(kDefaultZooms[std::clamp(app.defaultZoom, 2, 7)]);
 }
-std::wstring pickPdf(bool multi, std::vector<std::wstring>& out, const wchar_t* title); void accessibilityCheck(Document& d); void reviewDialog(Document& d); void formCalcDialog(Document& d); void formCommitted(Document* d); void formStarting(Document* d); void afterPagesChanged(); void repairPdf(); void saveForWeb(Document& d); void attachmentsDialog(); void layersDialog(); void navBack(); void navForward(); void reloadFromDisk(); void geometryAction(int cmd); void compareDocs(); void sideBySideAction(int cmd); void endSideBySide();
+std::wstring pickPdf(bool multi, std::vector<std::wstring>& out, const wchar_t* title); void accessibilityCheck(Document& d); void einvoiceDialog(Document& d); void reviewDialog(Document& d); void formCalcDialog(Document& d); void formCommitted(Document* d); void formStarting(Document* d); void afterPagesChanged(); void repairPdf(); void saveForWeb(Document& d); void attachmentsDialog(); void layersDialog(); void navBack(); void navForward(); void reloadFromDisk(); void geometryAction(int cmd); void compareDocs(); void sideBySideAction(int cmd); void endSideBySide();
 void commandPalette(); void combineOpenPdfs(); void newPdfFromPictures(); void scanToPdf(); void splitPdf(); void cropByBox(); void lookUpSelection(bool web); void readFromThisPage();
 bool featureDraw(Document& d, const Viewer::Event& e);
 bool featureClick(Document& d, const Viewer::Event& e);
@@ -606,7 +607,7 @@ enum MenuId { M_HIGHLIGHT = 300, M_UNDERLINE, M_STRIKE, M_SQUIGGLY, M_COMMENT, M
               T_WATERMARK = 500, T_NUMBERS, T_EXPORT, T_READ, T_RATE = 510, T_COLOURS = 520, T_PRINT = 530, T_PROPS, T_RED_AREA = 540, T_RED_SEL, T_RED_FIND, T_RED_CLEAR, T_RED_APPLY, M_RED_REMOVE, T_COMPRESS, T_EDIT_TEXT, T_ADD_TEXT, T_TEXT_STYLE, T_PROTECT, T_UNPROTECT, T_OCR, T_SIGN, T_OWNCERT, T_SHOWSIGS, T_NOTES, T_FULLSCREEN, T_PRESENT, T_STAMP = 700, T_STAMP_CUSTOM = 720, T_PICTURE, T_DEFAULT_VIEWER, T_RECENT = 600, T_RECENT_CLEAR = 620, M_COPY_PAGE,
               P_DELETE = 400, P_BLANK, P_ROT_R, P_ROT_L, P_ROT_ALL, P_MOVE, P_EXTRACT, P_INSERT, P_MERGE, P_CROP, P_SPLIT, P_CROPBOX, P_NEWPDF, P_NUP, P_REVERSE, P_BLANKS, P_DUPES, P_HEADER, P_BGCOLOR, P_HFDELETE, P_INTERLEAVE, M_HL_COLOUR = 320, M_DRAW_COLOUR = 340, M_WIDTH = 360 };
 // extra menu ids
-enum ExtraId { M_SELALL = 990, M_ADDCOMMENT_HERE, M_EDITTEXT_HERE, N_SELECTOBJ = 1012, N_EDITPARA = 1010, M_EDITPARA_HERE, N_RED_CHECK = 999, N_BATCH = 998, N_RED_SENSITIVE = 997, N_SANITIZE = 1020, N_PDFA, N_FONTS, N_ACCESS, N_REVIEW, F_RADIO = 1030, F_LIST, F_DATE, F_RESET, F_FLATTEN, F_CALC, A_POLYGON = 1040, A_CLOUD, A_CALLOUT, A_DATESTAMP = 1050, M_TABLE_HERE = 1080, M_TABLEDEL_HERE, N_EQUATION_INS = 1095, PX_ROT_R = 1060, PX_ROT_L, PX_FLIP_H, PX_FLIP_V, PX_CROP, PX_ADJUST, PX_GREY, PX_REPLACE, PX_SAVE, PX_FRONT, PX_BACK, PX_PASTE, B_SEL = 1100, B_AREA, B_PIC, B_FIND, F_EXPORT = 1000, F_FILL, F_TEXT, F_CHECK, F_COMBO, F_AUTO, N_FINDREPLACE = 800, N_TABLE_INS, N_TABLE_EDIT, N_TABLE_DEL, N_BOOKMARK, N_BW, N_LINK, N_SIG_TYPE, N_SIG_DRAW, N_SIG_PIC, N_SIG_SAVED,
+enum ExtraId { M_SELALL = 990, M_ADDCOMMENT_HERE, M_EDITTEXT_HERE, N_SELECTOBJ = 1012, N_EDITPARA = 1010, M_EDITPARA_HERE, N_RED_CHECK = 999, N_BATCH = 998, N_RED_SENSITIVE = 997, N_SANITIZE = 1020, N_PDFA, N_FONTS, N_ACCESS, N_REVIEW, N_EINVOICE, F_RADIO = 1030, F_LIST, F_DATE, F_RESET, F_FLATTEN, F_CALC, A_POLYGON = 1040, A_CLOUD, A_CALLOUT, A_DATESTAMP = 1050, M_TABLE_HERE = 1080, M_TABLEDEL_HERE, N_EQUATION_INS = 1095, PX_ROT_R = 1060, PX_ROT_L, PX_FLIP_H, PX_FLIP_V, PX_CROP, PX_ADJUST, PX_GREY, PX_REPLACE, PX_SAVE, PX_FRONT, PX_BACK, PX_PASTE, B_SEL = 1100, B_AREA, B_PIC, B_FIND, F_EXPORT = 1000, F_FILL, F_TEXT, F_CHECK, F_COMBO, F_AUTO, N_FINDREPLACE = 800, N_TABLE_INS, N_TABLE_EDIT, N_TABLE_DEL, N_BOOKMARK, N_BW, N_LINK, N_SIG_TYPE, N_SIG_DRAW, N_SIG_PIC, N_SIG_SAVED,
                N_TEXTSIZE = 820, N_LAYOUT = 840, N_ROTL = 850, N_ROTR, N_BACK, N_FWD, N_RELOAD, N_COPYAREA, N_PALETTE, N_COMPARE, N_SBS_OPEN, N_SBS_TAB, N_SBS_OFF, N_SBS_LINK, N_SBS_HORZ, N_SBS_VERT, N_SBS_SWAP,
                G_RULER = 870, G_PROT, G_RULERS, G_KEEP, G_CLEAR, G_UNITS = 880, G_SCALE = 890, Z_BASE = 900, N_OPENFILEBOX = 950, N_SEARCH_WEB, N_LOOKUP = 960, N_READ_FROM = 970, N_SELECT_NOTES };
 constexpr double kZoomPresets[] = {0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0};
@@ -1391,6 +1392,77 @@ void accessibilityCheck(Document& d) {
         }
     }
     if (!msg.empty()) MessageBoxW(app.wnd, (L"Fixed:\n" + msg + L"\nSave the document to keep the changes; Undo (Ctrl+Z) takes them back.").c_str(), L"Accessibility", MB_OK | MB_ICONINFORMATION);
+}
+
+// ---- e-invoices (ZUGFeRD / Factur-X): the invoice inside shown in words and checked, or one made of an ordinary invoice ----
+
+std::wstring invoiceFormCheck(const std::vector<FormField>& f) {
+    const std::wstring p = einvoice::formProblems(f[1].text);
+    return p.empty() ? L"" : L"The e-invoice cannot be made yet. Put these right first:\n\n" + p;
+}
+
+bool pickSaveFile(const wchar_t* title, const wchar_t* filter, const wchar_t* ext, const std::wstring& suggested, std::wstring& path) {
+    wchar_t buf[MAX_PATH * 2];
+    wcsncpy_s(buf, suggested.c_str(), _TRUNCATE);
+    OPENFILENAMEW ofn{sizeof(ofn)};
+    ofn.hwndOwner = app.wnd;
+    ofn.lpstrTitle = title;
+    ofn.lpstrFilter = filter;
+    ofn.lpstrFile = buf; ofn.nMaxFile = MAX_PATH * 2; ofn.lpstrDefExt = ext;
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if (!GetSaveFileNameW(&ofn)) return false;
+    path = buf;
+    return true;
+}
+
+void einvoiceDialog(Document& d) {
+    HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const einvoice::Shown v = einvoice::show(d);
+    SetCursor(old);
+    std::wstring base = d.title();
+    if (base.find_last_of(L'.') != std::wstring::npos) base.resize(base.find_last_of(L'.'));
+    if (v.present) {
+        std::vector<FormField> f(4);
+        f[0] = {FormField::Note, L"", {}, v.headline};
+        f[1] = {FormField::Note, L"", {}, v.text};
+        f[2] = {FormField::Check, L"Save the invoice's XML as a file of its own"};
+        f[3] = {FormField::Check, L"Open the invoice and the check as a report in a new tab"};
+        if (!showForm(app.wnd, app.inst, L"E-invoice", f, L"OK")) return;
+        std::wstring path;
+        if (f[2].checked && pickSaveFile(L"Save the e-invoice XML as", L"XML files (*.xml)\0*.xml\0", L"xml", v.fileName.empty() ? base + L".xml" : v.fileName, path) &&
+            Document::writeFile(path, std::vector<unsigned char>(v.xml.begin(), v.xml.end())) != SaveResult::Ok)
+            MessageBoxW(app.wnd, L"The XML could not be saved there.", kAppName, MB_OK | MB_ICONWARNING);
+        if (f[3].checked) {
+            std::vector<unsigned char> pdf;
+            auto rep = std::make_unique<Document>();
+            if (einvoice::reportPdf(d, pdf) && rep->load(std::move(pdf), {}) == OpenResult::Ok) {
+                rep->setName(L"E-invoice report - " + d.title());
+                addDocumentTab(std::move(rep));
+            }
+        }
+        return;
+    }
+    old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const std::wstring form = einvoice::draft(d);
+    SetCursor(old);
+    std::vector<FormField> f(2);
+    f[0] = {FormField::Note, L"", {}, L"This PDF has no e-invoice inside. Feather PDF can make a Factur-X / ZUGFeRD one of it (EN 16931): a PDF/A-3 copy "
+                                          L"with the invoice's data attached as XML, which accounting software reads.\n\nBelow is what was read from the pages, "
+                                          L"one item a line as \"Name: value\"; each invoice line as \"Line: description | quantity | unit | price | VAT % | category\". "
+                                          L"Put right what is wrong and fill in what is missing; Make checks the invoice first."};
+    f[1] = {FormField::Lines, L"", {}, form};
+    if (!showForm(app.wnd, app.inst, L"Make an e-invoice (Factur-X / ZUGFeRD)", f, L"Make...", invoiceFormCheck)) return;
+    std::vector<unsigned char> out;
+    std::wstring err;
+    old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const bool made = einvoice::makeFromForm(d, f[1].text, out, err);
+    SetCursor(old);
+    if (!made) { MessageBoxW(app.wnd, (L"The e-invoice could not be made.\n\n" + err).c_str(), kAppName, MB_OK | MB_ICONWARNING); return; }
+    std::wstring path;
+    if (!pickSaveFile(L"Save the e-invoice as", L"PDF files (*.pdf)\0*.pdf\0", L"pdf", base + L" (e-invoice).pdf", path)) return;
+    if (Document::writeFile(path, out) != SaveResult::Ok) { MessageBoxW(app.wnd, L"The e-invoice could not be saved there.", kAppName, MB_OK | MB_ICONWARNING); return; }
+    openFile(path);
+    notice(L"E-invoice saved: a PDF/A-3 with its Factur-X XML inside.");
 }
 
 // ---- repair, and Fast Web View ----
@@ -3756,6 +3828,7 @@ void toolsDispatch(int cmd) {
         case N_PDFA: pdfaDialog(); break;
         case N_FONTS: showFonts(*d); break;
         case N_ACCESS: accessibilityCheck(*d); break;
+        case N_EINVOICE: einvoiceDialog(*d); break;
         case N_REVIEW: reviewDialog(*d); break;
         case F_EXPORT: formExport(); break;
         case F_FILL: formFillFromCsv(); break;
@@ -3803,6 +3876,7 @@ void showToolsMenu(const RECT& anchor) {
     add(T_OCR, L"Recognise text (OCR)...");
     add(N_FONTS, L"Fonts used in this PDF...");
     add(N_ACCESS, L"Accessibility: check and fix...");
+    add(N_EINVOICE, L"E-invoice (ZUGFeRD / Factur-X): show, check or make...");
     add(T_WATERMARK, L"Watermark...");
     add(T_NUMBERS, L"Page numbers...");
     add(P_HEADER, L"Add headers and footers...");
@@ -6690,6 +6764,7 @@ void commandPalette() {
         add(L"Repair a damaged PDF", [] { repairPdf(); });
         add(L"Form: calculated fields (totals) and checks on what is typed", [] { if (Document* d = activeDoc()) formCalcDialog(*d); });
         add(L"Accessibility: check for screen readers and fix (title, language, tab order...)", [] { if (Document* d = activeDoc()) accessibilityCheck(*d); });
+        add(L"E-invoice: show the ZUGFeRD / Factur-X invoice inside, check it, or make one of this invoice", [] { if (Document* d = activeDoc()) einvoiceDialog(*d); });
         add(L"Save a copy for the web (Fast Web View, linearized)", [] { if (Document* d = activeDoc()) saveForWeb(*d); });
         add(L"Layers: show or hide", [] { layersDialog(); });
         add(L"Find", [] { runCommand(C_FIND); });

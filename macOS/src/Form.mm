@@ -118,6 +118,27 @@ void show(NSWindow* window, const std::wstring& title, Fields given, const std::
                 control = b;
                 break;
             }
+            case Field::Lines: {   // text of many lines to edit (an e-invoice's fields): a text view that scrolls
+                NSScrollView* sv = [NSTextView scrollableTextView];
+                sv.borderType = NSBezelBorder;
+                NSTextView* tv = (NSTextView*)sv.documentView;
+                tv.editable = YES;
+                tv.richText = NO;
+                tv.allowsUndo = YES;
+                tv.automaticQuoteSubstitutionEnabled = NO;
+                tv.automaticDashSubstitutionEnabled = NO;
+                tv.automaticTextReplacementEnabled = NO;
+                tv.automaticSpellingCorrectionEnabled = NO;
+                tv.font = [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
+                tv.textColor = NSColor.textColor;
+                tv.string = ns(f.text);
+                tv.textContainerInset = NSMakeSize(6, 6);
+                sv.translatesAutoresizingMaskIntoConstraints = NO;
+                [sv.widthAnchor constraintEqualToConstant:660].active = YES;
+                [sv.heightAnchor constraintEqualToConstant:400].active = YES;
+                control = sv;
+                break;
+            }
             case Field::Note: {
                 // A note has its own width: a form of notes only (Properties, Fonts used) has nothing else to give it one.
                 const size_t lines = static_cast<size_t>(std::count(f.text.begin(), f.text.end(), L'\n')) + 1;
@@ -148,7 +169,8 @@ void show(NSWindow* window, const std::wstring& title, Fields given, const std::
             }
         }
         [controls addObject:control];
-        if (f.kind == Field::Note) {
+        if (f.kind == Field::Lines && !f.label.empty()) [body addArrangedSubview:[NSTextField labelWithString:ns(f.label)]];
+        if (f.kind == Field::Note || f.kind == Field::Lines) {
             [body addArrangedSubview:control];
             grid = nil;   // fields after the note start a new grid
             continue;
@@ -219,6 +241,7 @@ void show(NSWindow* window, const std::wstring& title, Fields given, const std::
             Field& f = (*target)[i];
             NSView* c = controls[i];
             if (f.kind == Field::Text || f.kind == Field::Password) f.text = ws(((NSTextField*)c).stringValue);
+            else if (f.kind == Field::Lines) f.text = ws(((NSTextView*)((NSScrollView*)c).documentView).string);
             else if (f.kind == Field::Choice) f.choice = static_cast<int>(((NSPopUpButton*)c).indexOfSelectedItem);
             else if (f.kind == Field::Check) f.checked = ((NSButton*)c).state == NSControlStateValueOn;
         }
@@ -229,8 +252,11 @@ void show(NSWindow* window, const std::wstring& title, Fields given, const std::
         const std::wstring p = validate(*held);
         return p.empty() ? nil : ns(p);
     };
-    for (NSView* c in controls)
+    for (NSView* c in controls) {
         if ([c isKindOfClass:[NSTextField class]] && ((NSTextField*)c).isEditable) { panel.initialFirstResponder = c; break; }
+        if ([c isKindOfClass:[NSScrollView class]] && [((NSScrollView*)c).documentView isKindOfClass:[NSTextView class]] &&
+            ((NSTextView*)((NSScrollView*)c).documentView).isEditable) { panel.initialFirstResponder = ((NSScrollView*)c).documentView; break; }
+    }
     [window beginSheet:panel completionHandler:^(NSModalResponse r) {
         (void)sheet;   // kept alive until the sheet closes
         if (r != NSModalResponseOK) return;

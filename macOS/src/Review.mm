@@ -199,7 +199,7 @@ review::Filter g_filter;   // kept while the app runs, as the sheet was left
     if (t) [self changed:review::setResolved(*self.doc, t->object, !t->resolved, [self who])];
 }
 
-- (void)setReviewState:(id)sender {
+- (void)chooseReviewState:(id)sender {
     const review::Thread* t = [self current];
     const NSInteger i = self.reviewState.indexOfSelectedItem;   // 0 is the title
     static const review::State st[] = {review::State::Accepted, review::State::Rejected, review::State::Completed, review::State::Cancelled, review::State::None};
@@ -359,7 +359,7 @@ review::Filter g_filter;   // kept while the app runs, as the sheet was left
     self.reviewState = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
     [self.reviewState addItemsWithTitles:@[ @"Review Status", @"Accepted", @"Rejected", @"Completed", @"Cancelled", @"Clear the Review Status" ]];
     self.reviewState.target = self;
-    self.reviewState.action = @selector(setReviewState:);
+    self.reviewState.action = @selector(chooseReviewState:);
     self.deleteReply = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
     self.deleteReply.target = self;
     self.deleteReply.action = @selector(removeReply:);

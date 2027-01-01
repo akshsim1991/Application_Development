@@ -27,6 +27,7 @@
 #include "pageobjects.hpp"
 #include "equation.hpp"
 #include "pdfa.hpp"
+#include "einvoice.hpp"
 #include "picture.hpp"
 #include "platform.hpp"
 #include "protect.hpp"
@@ -280,6 +281,80 @@ int run(std::vector<std::wstring> files) {
     // marks=0|1, orientation=0|1|2 : the poster's sheets
     // --reading in.pdf [out.txt] : the reading mode's blocks, one a line ("H2 text", "P text", "B text", "T a|b / c|d",
     // "F left bottom right top"), each page begun with "== page N"
+    // e-invoices: --invoice in.pdf [out.txt] (the invoice in words, then the check; exit 5 when it has errors)
+    //             --invoice-xml in.pdf|in.xml out.xml (the attached XML; from an .xml file: it is read and checked alone)
+    //             --invoice-guess in.pdf form.txt (the fields read from an ordinary invoice, as the form)
+    //             --invoice-make in.pdf form.txt out.pdf (a Factur-X PDF/A-3 from the PDF and the form; writes out.pdf.xml too)
+    if (!files.empty() && (files[0] == L"--invoice" || files[0] == L"--invoice-xml" || files[0] == L"--invoice-guess" || files[0] == L"--invoice-make" ||
+                             files[0] == L"--invoice-show")) {
+        if (files.size() < 2) return 2;
+        auto put = [](const std::wstring& path, const std::wstring& text) {
+            const std::string u = platform::utf8(text);
+            return Document::writeFile(path, std::vector<unsigned char>(u.begin(), u.end())) == SaveResult::Ok;
+        };
+        const std::wstring in = files[1];
+        const bool xmlIn = in.size() > 4 && (in.substr(in.size() - 4) == L".xml" || in.substr(in.size() - 4) == L".XML");
+        if (files[0] == L"--invoice" && xmlIn) {
+            std::vector<unsigned char> bytes;
+            if (!platform::readFile(in, bytes)) return 3;
+            einvoice::Invoice inv;
+            std::wstring err;
+            if (!einvoice::parse(std::string(bytes.begin(), bytes.end()), inv, err)) { put(files.size() > 2 ? files[2] : L"/dev/stdout", err + L"\n"); return 5; }
+            const auto f = einvoice::check(inv, nullptr);
+            std::wstring t = einvoice::describe(inv) + L"\n== check\n";
+            for (const auto& x : f) t += std::wstring(x.level == einvoice::Level::Ok ? L"OK " : x.level == einvoice::Level::Warning ? L"WARNING " : L"ERROR ") + platform::wide(x.rule) + L" " + x.message + L"\n";
+            if (files.size() > 2) put(files[2], t); else std::fputs(platform::utf8(t).c_str(), stdout);
+            return einvoice::errors(f) ? 5 : 0;
+        }
+        Document doc;
+        if (doc.open(in) != OpenResult::Ok) return 3;
+        if (files[0] == L"--invoice") {
+            einvoice::Found found;
+            if (!einvoice::find(doc, found)) { if (files.size() > 2) put(files[2], L"no e-invoice\n"); else std::puts("no e-invoice"); return 6; }
+            einvoice::Invoice inv;
+            std::wstring err;
+            std::wstring t = L"== file " + found.fileName + L" relationship=" + platform::wide(found.relationship) + L" mime=" + platform::wide(found.mime) +
+                             L" af=" + std::to_wstring(found.inAF) + L" pdfa=" + std::to_wstring(found.pdfaPart) + platform::wide(found.pdfaConformance) +
+                             L" xmp=" + found.xmpFileName + L"|" + found.xmpLevel + L"\n";
+            std::vector<einvoice::Finding> f;
+            if (einvoice::parse(found.xml, inv, err)) {
+                f = einvoice::check(inv, &found);
+                t += einvoice::describe(inv);
+            } else f.push_back({einvoice::Level::Error, "XML", err});
+            t += L"\n== check\n";
+            for (const auto& x : f) t += std::wstring(x.level == einvoice::Level::Ok ? L"OK " : x.level == einvoice::Level::Warning ? L"WARNING " : L"ERROR ") + platform::wide(x.rule) + L" " + x.message + L"\n";
+            if (files.size() > 2) put(files[2], t); else std::fputs(platform::utf8(t).c_str(), stdout);
+            if (files.size() > 3) {   // the readable report as a PDF
+                std::vector<unsigned char> pdf;
+                if (textpdf::build(einvoice::report(inv, f, doc.title()), true, pdf).ok) Document::writeFile(files[3], pdf);
+            }
+            return einvoice::errors(f) ? 5 : 0;
+        }
+        if (files.size() < 3) return 2;
+        if (files[0] == L"--invoice-xml") {
+            einvoice::Found found;
+            if (!einvoice::find(doc, found)) return 6;
+            return Document::writeFile(files[2], std::vector<unsigned char>(found.xml.begin(), found.xml.end())) == SaveResult::Ok ? 0 : 4;
+        }
+        if (files[0] == L"--invoice-guess") return put(files[2], einvoice::draft(doc)) ? 0 : 4;
+        if (files[0] == L"--invoice-show") {   // --invoice-show in.pdf out.txt : what the apps' E-invoice window shows
+            const einvoice::Shown v = einvoice::show(doc);
+            return put(files[2], L"present=" + std::to_wstring(v.present) + L" readable=" + std::to_wstring(v.readable) + L" errors=" + std::to_wstring(v.errors) +
+                                     L" warnings=" + std::to_wstring(v.warnings) + L" file=" + v.fileName + L"\n" + v.headline + L"\n\n" + v.text) ? 0 : 4;
+        }
+        if (files.size() < 4) return 2;
+        einvoice::Invoice inv;
+        std::wstring err;
+        if (!einvoice::fromForm(platform::readTextFile(files[2]), inv, err)) { std::fputs((platform::utf8(err) + "\n").c_str(), stderr); return 5; }
+        const auto f = einvoice::check(inv, nullptr);
+        for (const auto& x : f) if (x.level == einvoice::Level::Error) std::fputs((x.rule + " " + platform::utf8(x.message) + "\n").c_str(), stderr);
+        if (einvoice::errors(f)) return 5;
+        std::vector<unsigned char> out;
+        if (!einvoice::make(doc, inv, out, err)) { std::fputs((platform::utf8(err) + "\n").c_str(), stderr); return 4; }
+        const std::string xml = einvoice::toXml(inv);
+        Document::writeFile(files[3] + L".xml", std::vector<unsigned char>(xml.begin(), xml.end()));
+        return Document::writeFile(files[3], out) == SaveResult::Ok ? 0 : 4;
+    }
     if (!files.empty() && files[0] == L"--reading") {
         if (files.size() < 2) return 2;
         Document doc;
@@ -313,6 +388,12 @@ int run(std::vector<std::wstring> files) {
         if (files.size() > 2) return Document::writeFile(files[2], std::vector<unsigned char>(u.begin(), u.end())) == SaveResult::Ok ? 0 : 4;
         std::fwrite(u.data(), 1, u.size(), stdout);
         return 0;
+    }
+    if (!files.empty() && files[0] == L"--resave") {   // --resave in.pdf out.pdf : opened and saved as the app saves, nothing changed
+        if (files.size() < 3) return 2;
+        Document doc;
+        if (doc.open(files[1]) != OpenResult::Ok) return 3;
+        return doc.saveAs(files[2]) == SaveResult::Ok ? 0 : 4;
     }
     if (!files.empty() && files[0] == L"--flatten") {   // --flatten in.pdf out.pdf : comments and fields made part of the pages
         if (files.size() < 3) return 2;

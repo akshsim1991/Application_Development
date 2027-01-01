@@ -29,6 +29,8 @@ set(ENGINE_SOURCES
   ${SHARED}/webview.cpp
   ${SHARED}/access.cpp
   ${SHARED}/impose.cpp
+  ${SHARED}/einvoice.cpp
+  ${SHARED}/xmlread.cpp
   ${SHARED}/review.cpp
   ${SHARED}/readaloud.cpp
   ${SHARED}/formcalc.cpp

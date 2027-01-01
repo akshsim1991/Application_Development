@@ -435,6 +435,84 @@ P The right column follows after the left one has ended.
 TXT
 check "the blocks in reading order: the running head, page numbers and the label on the picture left out" "diff '$W/reading_want.txt' '$W/reading.txt'"
 
+echo "saving keeps compressed XMP metadata (PDFium drops its /Filter and keeps the compressed bytes)"
+python3 - "$W/xmpz.pdf" <<'PY'
+import sys, zlib
+xmp = (b'<?xpacket begin="\xef\xbb\xbf" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+       b'<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"><pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>'
+       b'<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">Kept</rdf:li></rdf:Alt></dc:title></rdf:Description>'
+       b'</rdf:RDF></x:xmpmeta><?xpacket end="w"?>')
+z = zlib.compress(xmp)
+objs = [b'<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>',
+        b'<< /Type /Metadata /Subtype /XML /Filter /FlateDecode /Length %d >>\nstream\n' % len(z) + z + b'\nendstream']
+out = b'%PDF-1.7\n'; offs = []
+for i, o in enumerate(objs): offs.append(len(out)); out += b'%d 0 obj\n' % (i + 1) + o + b'\nendobj\n'
+x = len(out); out += b'xref\n0 %d\n0000000000 65535 f \n' % (len(objs) + 1) + b''.join(b'%010d 00000 n \n' % o for o in offs)
+out += b'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % (len(objs) + 1, x)
+open(sys.argv[1], 'wb').write(out)
+PY
+run --resave "$W/xmpz.pdf" "$W/xmpz2.pdf"; run --resave "$W/xmpz2.pdf" "$W/xmpz3.pdf"
+check "saved twice, the metadata still says PDF/A-3B and keeps its title (pikepdf)" "python3 -c \"
+import pikepdf
+for f in ['$W/xmpz2.pdf', '$W/xmpz3.pdf']:
+    p = pikepdf.open(f); m = p.open_metadata()
+    assert m.get('pdfaid:part') == '3' and m.get('dc:title') == 'Kept', (f, p.Root.Metadata.read_raw_bytes()[:20])
+\""
+
+echo "e-invoices (ZUGFeRD / Factur-X): read an ordinary invoice, make a Factur-X PDF/A-3 of it, read and check it"
+embedded=$(python3 "$root/tests/make_invoice.py" "$W/inv.pdf")
+run --invoice-guess "$W/inv.pdf" "$W/inv-form.txt"
+check "the invoice read from the page: number, dates, both parties, VAT IDs, bank" "grep -qx 'Invoice number: 2024-017' '$W/inv-form.txt' && grep -qx 'Invoice date: 2024-03-05' '$W/inv-form.txt' && grep -qx 'Due date: 2024-04-04' '$W/inv-form.txt' && grep -qx 'Seller name: Nordlicht Design GmbH' '$W/inv-form.txt' && grep -qx 'Seller VAT ID: DE298765432' '$W/inv-form.txt' && grep -qx 'Buyer name: Brauerei Sonnenberg KG' '$W/inv-form.txt' && grep -qx 'Buyer city: München' '$W/inv-form.txt' && grep -qx 'Buyer VAT ID: DE811234567' '$W/inv-form.txt' && grep -qx 'IBAN: DE89370400440532013000' '$W/inv-form.txt'"
+check "its three lines, hours as hours, and the sums" "[ \$(grep -c '^Line: ' '$W/inv-form.txt') -eq 3 ] && grep -qx 'Line: Etiketten-Gestaltung | 12 | HUR | 95.00 | 19 | S' '$W/inv-form.txt' && grep -q 'without VAT 2370.00, VAT 450.30, total 2820.30' '$W/inv-form.txt'"
+if [ -n "$jpeg" ] || [ -n "$embedded" ]; then
+  "$prog" --invoice-make "$W/inv.pdf" "$W/inv-form.txt" "$W/fx.pdf" </dev/null >/dev/null 2>&1; rc=$?
+  check "made: the check found nothing wrong" "[ $rc -eq 0 ] && [ -s '$W/fx.pdf' ] && [ -s '$W/fx.pdf.xml' ]"
+  check "a PDF/A-3 with factur-x.xml as its Alternative, listed in /AF, text/xml, Factur-X XMP (pikepdf)" "python3 -c \"
+import pikepdf
+p = pikepdf.open('$W/fx.pdf')
+a = p.attachments; assert list(a) == ['factur-x.xml'], list(a)
+fs = a['factur-x.xml'].obj; assert fs.AFRelationship == '/Alternative' and fs.EF.F.Subtype == '/text/xml'
+assert any(x.objgen == fs.objgen for x in p.Root.AF)
+m = p.open_metadata(); assert m.get('pdfaid:part') == '3'
+x = p.Root.Metadata.read_bytes().decode('utf-8')
+assert 'DocumentFileName>factur-x.xml<' in x and 'ConformanceLevel>EN 16931<' in x and 'urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#' in x
+d = a['factur-x.xml'].get_file().read_bytes(); assert b'urn:cen.eu:en16931:2017' in d and b'<ram:GrandTotalAmount>2820.30</ram:GrandTotalAmount>' in d
+\""
+  if python3 -c "import facturx" 2>/dev/null; then
+    check "the XML meets the Factur-X EN 16931 schema (factur-x library)" "python3 -c \"import facturx;facturx.xml_check_xsd(open('$W/fx.pdf.xml','rb').read(),flavor='factur-x',level='en16931')\" 2>/dev/null"
+  fi
+  "$prog" --invoice "$W/fx.pdf" "$W/fx.txt" </dev/null >/dev/null 2>&1; rc=$?
+  check "read back: nothing wrong, the sums checked" "[ $rc -eq 0 ] && grep -q '^== file factur-x.xml relationship=Alternative mime=text/xml af=1 pdfa=3' '$W/fx.txt' && ! grep -q '^ERROR' '$W/fx.txt' && grep -q '^OK BR-CO-15' '$W/fx.txt' && grep -q 'Invoice 2024-017' '$W/fx.txt'"
+  sed 's|<ram:GrandTotalAmount>2820.30<|<ram:GrandTotalAmount>2830.30<|' "$W/fx.pdf.xml" > "$W/fx-bad.xml"
+  "$prog" --invoice "$W/fx-bad.xml" "$W/fx-bad.txt" </dev/null >/dev/null 2>&1; rc=$?
+  check "a wrong total is found (BR-CO-15)" "[ $rc -eq 5 ] && grep -q '^ERROR BR-CO-15' '$W/fx-bad.txt'"
+  run --resave "$W/fx.pdf" "$W/fx2.pdf"
+  "$prog" --invoice "$W/fx2.pdf" "$W/fx2.txt" </dev/null >/dev/null 2>&1; rc=$?
+  check "saved again, still a Factur-X invoice" "[ $rc -eq 0 ] && grep -q '^== file factur-x.xml relationship=Alternative mime=text/xml af=1 pdfa=3B xmp=factur-x.xml|EN 16931' '$W/fx2.txt'"
+fi
+"$prog" --invoice "$W/inv.pdf" "$W/inv.txt" </dev/null >/dev/null 2>&1; rc=$?
+check "an ordinary PDF has none" "[ $rc -eq 6 ]"
+cat > "$W/ubl.xml" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</cbc:CustomizationID>
+<cbc:ID>R-77</cbc:ID><cbc:IssueDate>2024-06-01</cbc:IssueDate><cbc:DueDate>2024-06-30</cbc:DueDate><cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>
+<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode><cbc:BuyerReference>04011000-12345-34</cbc:BuyerReference>
+<cac:AccountingSupplierParty><cac:Party><cac:PostalAddress><cbc:StreetName>Lindenweg 4</cbc:StreetName><cbc:CityName>Köln</cbc:CityName><cbc:PostalZone>50667</cbc:PostalZone><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress>
+<cac:PartyTaxScheme><cbc:CompanyID>DE123456789</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>
+<cac:PartyLegalEntity><cbc:RegistrationName>Kontor Ruhr GmbH</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>
+<cac:AccountingCustomerParty><cac:Party><cac:PostalAddress><cbc:StreetName>Rathausplatz 1</cbc:StreetName><cbc:CityName>Bonn</cbc:CityName><cbc:PostalZone>53111</cbc:PostalZone><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress>
+<cac:PartyLegalEntity><cbc:RegistrationName>Stadt Bonn</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>
+<cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode><cac:PayeeFinancialAccount><cbc:ID>DE02120300000000202051</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>
+<cac:TaxTotal><cbc:TaxAmount currencyID="EUR">38.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">200.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">38.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>
+<cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="EUR">200.00</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="EUR">200.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="EUR">238.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">238.00</cbc:PayableAmount></cac:LegalMonetaryTotal>
+<cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="HUR">2</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="EUR">200.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Beratung</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">100.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine>
+</Invoice>
+XML
+"$prog" --invoice "$W/ubl.xml" "$W/ubl.txt" </dev/null >/dev/null 2>&1; rc=$?
+check "an XRechnung in UBL is read and adds up" "[ $rc -eq 0 ] && grep -q '^Profile: XRechnung 3.0' '$W/ubl.txt' && grep -q 'Kontor Ruhr GmbH' '$W/ubl.txt' && grep -q 'Beratung' '$W/ubl.txt' && ! grep -q '^ERROR' '$W/ubl.txt'"
+
 echo "read aloud: words on the page, sentences"
 run --readaloud "$W/version1.pdf" "$W/ra.txt"
 check "each word found on its page"  "grep -q '^Payment=1:Payment$' '$W/ra.txt' && grep -q '^Second=2:Second$' '$W/ra.txt' && grep -q '^Final=3:Final$' '$W/ra.txt'"

@@ -1,6 +1,7 @@
 #include "document.hpp"
 #include <ctime>
 #include "pdfedit.hpp"
+#include "flate.hpp"
 #include "type3font.hpp"
 #include "platform.hpp"
 #ifndef _WIN32
@@ -511,6 +512,69 @@ std::vector<Bookmark> Document::bookmarks() const {
 // ---- saving and undo ----
 
 
+namespace {
+
+// PDFium writes the document's XMP metadata decoded, so that PDF/A readers and other tools find it as plain text. When it
+// cannot decode the stream (files made with pypdf, such as the factur-x library's invoices, and others), it still drops the
+// /Filter but keeps the compressed bytes: the metadata, and with it the PDF/A and Factur-X claims, becomes unreadable.
+// Such a stream is put back decoded, in an update at the end of the file.
+void repairMetadata(std::vector<unsigned char>& out) {
+    static const char kKey[] = "/Type/Metadata";
+    bool broken = false;
+    for (auto it = out.begin(); !broken; ++it) {
+        it = std::search(it, out.end(), kKey, kKey + sizeof(kKey) - 1);
+        if (it == out.end()) break;
+        const size_t at = static_cast<size_t>(it - out.begin());
+        // the dictionary around it and the data after it
+        const size_t from = at > 4096 ? at - 4096 : 0;
+        const std::string before(out.begin() + static_cast<long>(from), it);
+        const size_t obj = before.rfind(" obj");
+        if (obj == std::string::npos) continue;
+        const size_t end = std::min(out.size(), at + 4096);
+        const std::string after(it, out.begin() + static_cast<long>(end));
+        const size_t st = after.find("stream");
+        if (st == std::string::npos) continue;
+        const std::string dict = before.substr(obj) + after.substr(0, st);
+        if (dict.find("/Filter") != std::string::npos || dict.find("endobj") != std::string::npos) continue;
+        size_t d = st + 6;
+        if (d < after.size() && after[d] == '\r') ++d;
+        if (d < after.size() && after[d] == '\n') ++d;
+        if (d + 2 > after.size()) continue;
+        const unsigned b0 = static_cast<unsigned char>(after[d]), b1 = static_cast<unsigned char>(after[d + 1]);
+        broken = (b0 & 0x0F) == 8 && ((b0 << 8) | b1) % 31 == 0;   // a zlib header where XML should start
+    }
+    if (!broken) return;
+    const std::string s(out.begin(), out.end());
+    pdfedit::File f(s);
+    std::string cat, body;
+    if (!f.parseXref() || f.trailer.find("/Encrypt") != std::string::npos) return;   // (an encrypted file's streams are not plain)
+    const int root = pdfedit::refOf(f.trailer, "/Root");
+    if (root < 0 || !f.object(root, cat)) return;
+    const int meta = pdfedit::refOf(cat, "/Metadata");
+    if (meta < 0 || !f.object(meta, body)) return;
+    const size_t st = body.find("stream");
+    if (st == std::string::npos) return;
+    std::string dict = body.substr(0, st);
+    if (dict.find("/Filter") != std::string::npos) return;
+    const size_t lk = dict.find("/Length");
+    if (lk == std::string::npos) return;
+    const size_t len = static_cast<size_t>(std::strtoul(dict.c_str() + lk + 7, nullptr, 10));
+    size_t d = st + 6;
+    if (d < body.size() && body[d] == '\r') ++d;
+    if (d < body.size() && body[d] == '\n') ++d;
+    if (len < 2 || d + len > body.size()) return;
+    std::vector<unsigned char> xmp;
+    flate::inflate(reinterpret_cast<const unsigned char*>(body.data() + d), len, xmp);
+    const std::string text(xmp.begin(), xmp.end());
+    if (text.find("xmpmeta") == std::string::npos && text.find("rdf:RDF") == std::string::npos) return;
+    while (!dict.empty() && (dict[0] == ' ' || dict[0] == '\r' || dict[0] == '\n')) dict.erase(0, 1);
+    while (!dict.empty() && (dict.back() == ' ' || dict.back() == '\r' || dict.back() == '\n')) dict.pop_back();
+    dict = pdfedit::replaceKey(dict, "/Length", std::to_string(text.size()));
+    out = pdfedit::appendIncremental(s, f, {{meta, dict + "\nstream\n" + text + "\nendstream"}}, f.size);
+}
+
+}  // namespace
+
 bool Document::serialize(std::vector<unsigned char>& out, int flags) const {
     if (!doc_) return false;
     out.clear();
@@ -518,7 +582,9 @@ bool Document::serialize(std::vector<unsigned char>& out, int flags) const {
     sink.version = 1;
     sink.WriteBlock = writeBlock;
     sink.out = &out;
-    return pdfium::api().FPDF_SaveAsCopy(doc_, &sink, static_cast<FPDF_DWORD>(flags)) != 0 && out.size() > 8;
+    if (pdfium::api().FPDF_SaveAsCopy(doc_, &sink, static_cast<FPDF_DWORD>(flags)) == 0 || out.size() <= 8) return false;
+    repairMetadata(out);
+    return true;
 }
 
 SaveResult Document::writeFile(const std::wstring& path, const std::vector<unsigned char>& bytes) {

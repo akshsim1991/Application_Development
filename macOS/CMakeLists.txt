@@ -36,6 +36,7 @@ add_executable(FeatherPDFMac MACOSX_BUNDLE
   src/Repair.mm
   src/History.mm
   src/Accessibility.mm
+  src/EInvoice.mm
   src/Review.mm
   src/FormCalc.mm
   src/Palette.mm

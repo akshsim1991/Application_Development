@@ -675,4 +675,15 @@ bool writeRows(const std::vector<std::vector<std::wstring>>& rows, bool xlsx, co
     return writeFileBytes(path, data, error);
 }
 
+std::vector<TextLine> textLines(Document& d, int page) {
+    std::vector<TextLine> out;
+    for (const Line& l : pageLines(d, page)) {
+        TextLine t;
+        t.text = l.text; t.x0 = l.x0; t.x1 = l.x1; t.top = l.top; t.bottom = l.bottom; t.size = l.size; t.bold = l.bold;
+        for (const Word& w : l.words) t.words.push_back({w.text, w.x0, w.x1});
+        out.push_back(std::move(t));
+    }
+    return out;
+}
+
 } // namespace exporter

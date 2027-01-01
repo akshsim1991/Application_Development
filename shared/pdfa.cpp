@@ -235,7 +235,7 @@ std::string srgbProfile() {
     return h + table + data;
 }
 
-bool convert(Document& src, bool allPictures, std::vector<unsigned char>& out, Result& r, std::wstring& error) {
+bool convert(Document& src, bool allPictures, std::vector<unsigned char>& out, Result& r, std::wstring& error, const Embed* embed) {
     const auto& api = pdfium::api();
     std::vector<unsigned char> bytes;
     if (!src.serialize(bytes, FPDF_REMOVE_SECURITY)) { error = L"The document could not be read."; return false; }
@@ -371,11 +371,11 @@ bool convert(Document& src, bool allPictures, std::vector<unsigned char>& out, R
         "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n"
         "<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\""
         " xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\">\n"
-        "<pdfaid:part>2</pdfaid:part>\n<pdfaid:conformance>B</pdfaid:conformance>\n"
+        "<pdfaid:part>" + std::string(embed ? "3" : "2") + "</pdfaid:part>\n<pdfaid:conformance>B</pdfaid:conformance>\n"
         "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">" + xmlEscape(title) + "</rdf:li></rdf:Alt></dc:title>\n"
         "<xmp:CreatorTool>Feather PDF</xmp:CreatorTool>\n<xmp:CreateDate>" + when + "</xmp:CreateDate>\n<xmp:ModifyDate>" + when + "</xmp:ModifyDate>\n"
         "<pdf:Producer>Feather PDF</pdf:Producer>\n"
-        "</rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n" + std::string(20, ' ') + "\n<?xpacket end=\"w\"?>";
+        "</rdf:Description>\n" + (embed ? embed->xmp : std::string()) + "</rdf:RDF>\n</x:xmpmeta>\n" + std::string(20, ' ') + "\n<?xpacket end=\"w\"?>";
     const std::string icc = srgbProfile();
     int next = f.size;
     const int xmpObj = next++, iccObj = next++, oiObj = next++;
@@ -397,6 +397,31 @@ bool convert(Document& src, bool allPictures, std::vector<unsigned char>& out, R
         const int desc = refOf(body, "/FontDescriptor");
         if (desc < 0 || !f.object(desc, fd) || !valueSpan(fd, "/Flags", fb, fe) || (atol(fd.c_str() + fb) & 4)) continue;   // symbolic fonts keep their own
         write[kv.first] = setKey(body, "/Encoding", "/WinAnsiEncoding");
+    }
+    if (embed) {
+        // the attached file: its stream (with its type and date), its file specification (how it relates to the
+        // document), listed in the catalogue's /AF and in the /EmbeddedFiles names
+        const int fileObj = next++, specObj = next++;
+        char mod[40];
+        snprintf(mod, sizeof mod, "D:%04d%02d%02d%02d%02d%02d+00'00'", st.tm_year + 1900, st.tm_mon + 1, st.tm_mday, st.tm_hour, st.tm_min, st.tm_sec);
+        std::string mime;
+        for (char c : embed->mime) { if (c == '/') mime += "#2F"; else mime += c; }
+        write[fileObj] = "<< /Type /EmbeddedFile /Subtype /" + mime + " /Params << /ModDate (" + mod + ") /Size " + std::to_string(embed->data.size()) +
+                         " >> /Length " + std::to_string(embed->data.size()) + " >>\nstream\n" + embed->data + "\nendstream";
+        const std::string fname = pdfString(embed->name);
+        write[specObj] = "<< /Type /Filespec /F " + fname + " /UF " + fname + " /Desc " + pdfString(embed->description) + " /AFRelationship /" +
+                         embed->relationship + " /EF << /F " + std::to_string(fileObj) + " 0 R /UF " + std::to_string(fileObj) + " 0 R >> >>";
+        const std::string entry = "<< /Names [" + fname + " " + std::to_string(specObj) + " 0 R] >>";
+        size_t nb, ne;
+        if (valueSpan(cat, "/Names", nb, ne)) {
+            const std::string v = cat.substr(nb, ne - nb);
+            const int namesRef = refOf(cat, "/Names");
+            std::string names;
+            if (v.rfind("<<", 0) == 0) cat = cat.substr(0, nb) + setKey(v, "/EmbeddedFiles", entry) + cat.substr(ne);
+            else if (namesRef >= 0 && f.object(namesRef, names)) write[namesRef] = setKey(names, "/EmbeddedFiles", entry);
+            else cat = setKey(cat, "/Names", "<< /EmbeddedFiles " + entry + " >>");
+        } else cat = setKey(cat, "/Names", "<< /EmbeddedFiles " + entry + " >>");
+        cat = setKey(cat, "/AF", "[" + std::to_string(specObj) + " 0 R]");
     }
     cat = removeKeyOf(cat, "/AcroForm");
     cat = setKey(cat, "/Metadata", std::to_string(xmpObj) + " 0 R");

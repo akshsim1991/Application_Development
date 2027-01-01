@@ -38,6 +38,17 @@ double readingBodySize(Document& d);
 // are left out, as are words drawn over a picture (they show in it). `body` from readingBodySize (0: from the page).
 std::vector<ReadingBlock> readingPage(Document& d, int page, double body);
 
+// A page's lines of text as PDFium reads them, with their words' places (page points) and the text's size: for the
+// readers that look for labels and values (e-invoices).
+struct TextLine {
+    std::wstring text;
+    struct Word { std::wstring text; double x0, x1; };
+    std::vector<Word> words;
+    double x0 = 0, x1 = 0, top = 0, bottom = 0, size = 0;
+    bool bold = false;
+};
+std::vector<TextLine> textLines(Document& d, int page);
+
 const wchar_t* extension(Format f);
 
 // Writes a table (rows of cells) as an Excel file (.xlsx) or a CSV file that Excel opens.

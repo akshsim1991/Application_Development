@@ -9,7 +9,7 @@
 namespace form {
 
 struct Field {
-    enum Kind { Text, Password, Choice, Check, Note } kind = Text;
+    enum Kind { Text, Password, Choice, Check, Note, Lines } kind = Text;   // Lines: text of many lines, edited in a box of its own
     std::wstring label;
     std::vector<std::wstring> choices;   // Choice; Text: names offered beside the box (typed, or one picked)
     std::wstring text;                   // Text / Password value; Note: the text shown

@@ -2,6 +2,47 @@
 
 Free forever. Windows, macOS, Android, iPhone and iPad. Newest first.
 
+## 2027.01.01 "Sierra" (1 January 2027)
+
+Windows, macOS, Android, iPhone and iPad. Everything happens on the device.
+
+- New: comment replies, resolved comments and filters, kept in the file. Reply to any comment or reply, mark a
+  comment resolved (or reopen it), and filter the list by status, author, kind, page or words. Replies and resolved
+  marks are written the way Acrobat writes them, so other readers show the same threads. Windows and macOS: the
+  Comments and review window; Android: Comments… in the menu; iPhone and iPad: Comments… in the More menu.
+- New: booklet and poster printing. A booklet puts two pages side by side on each side of a sheet turned sideways, in
+  the order that reads right once the printed stack is folded (binding on the left or on the right, long booklets in
+  bundles). A poster prints one page larger over several sheets, with a strip that overlaps the next sheet, cut marks
+  and each sheet's row and column. Windows: Pages per sheet in the Print window; macOS: File > Print as a Booklet… /
+  Print as a Poster…; Android, iPhone and iPad: Print, booklet, poster… in the menu.
+- New (Android, iPhone and iPad): reading mode. The text of the pages flows to fit the screen, at the size you
+  choose with A- and A+, with headings, lists, tables and pictures, in night colours when the pages are.
+- New (Android, iPhone and iPad): the pen's pressure (thinner where you press lightly) with Apple Pencil and Android
+  styluses, and a hand resting on the screen no longer draws. After the pen's first stroke a finger moves the page.
+- New: e-invoices (ZUGFeRD / Factur-X / XRechnung). A PDF with an e-invoice inside shows the invoice in words,
+  checked against the EN 16931 rules (what must be there, the sums, VAT, the IBAN); its XML can be saved and the
+  check opened as a report. An ordinary PDF invoice can be made into a Factur-X one: Feather PDF reads the invoice's
+  number, dates, parties, lines and totals from its pages, you check and correct them, and it makes a PDF/A-3 copy
+  with the invoice's data attached for accounting software. Windows: Tools > E-invoice; macOS: File > E-invoice;
+  Android: the menu; iPhone and iPad: More > E-invoice.
+- New: accessible PDFs (PDF/UA). Feather PDF reads the pages into their parts in reading order (headings, paragraphs,
+  list items, tables, pictures) and shows them one a line: move a line to change the order screen readers read in,
+  change the word before the colon to say what a part is, take a line out for decoration, and write each picture's
+  description after "Figure:". Tag then labels every part of every page, with the links, form fields and comments,
+  and sets the title and language. Running heads and page numbers are left out of the reading, and a file that has
+  tags already keeps what they say. The PDF/UA check says whether the file meets PDF/UA and what is still missing,
+  as a report in a tab. A PDF/A file or an e-invoice stays one after tagging. Windows: Tools > Accessibility: tags
+  (or from the accessibility check); macOS: File > Accessibility: Tags…; Android: Accessibility tags (PDF/UA)… in the
+  menu; iPhone and iPad: More > Accessibility tags.
+- Fixed: saving lost a PDF's metadata (its title, author, and PDF/A and e-invoice properties) when it was stored
+  compressed, as pypdf and other tools write it.
+- Fixed: comments made in the app itself were left out of the review summary and the Comments window.
+- Fixed: Flatten, and printing, lost drawings and stamps made in the app when the page had not been drawn again since.
+- Fixed: words broken by a hyphen at the end of a line came out with a hidden character inside them in exports,
+  copied text and file names.
+- Fixed: bullet points made by Word (in its Symbol font) were read as part of the paragraph in exports.
+- Fixed: the suggested title could be the whole first page, or a title and subtitle joined.
+
 ## 2026.12.20 "Granada" (20 December 2026)
 
 Windows, macOS, Android, iPhone and iPad. Everything happens on the device.

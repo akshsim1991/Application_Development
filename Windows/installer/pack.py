@@ -49,9 +49,14 @@ def files_to_install(build):
 
 
 def version_string(exe, key):
-    """A value of the version information (UTF-16 text after its key and padding)."""
+    """A value of the version information (UTF-16 text after its key and padding). Looked for inside the version
+    resource only (after its "StringFileInfo" block): the same word can be a string of the app itself ("Comments")."""
     data = open(exe, "rb").read()
-    at = data.find(key.encode("utf-16-le") + b"\0\0")
+    block = data.rfind("VS_VERSION_INFO".encode("utf-16-le"))
+    block = data.find("StringFileInfo".encode("utf-16-le"), max(block, 0))
+    if block < 0:
+        sys.exit("FeatherPDF.exe has no version information")
+    at = data.find(key.encode("utf-16-le") + b"\0\0", block)
     if at < 0:
         sys.exit("FeatherPDF.exe has no %s in its version information" % key)
     at += len(key) * 2 + 2

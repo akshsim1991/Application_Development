@@ -2385,3 +2385,11 @@ build). Every download matches latest.json.
   otherwise the lines are joined only while they follow one another. Placeholder titles include "(anonymous)" and
   "(untitled)".
 - **Tests:** the plans of the real-world PDFs (titles checked by hand); cli_check's accessibility section unchanged.
+
+### B-176 The Windows installer could not be packed once the app had a "Comments" string - Low (Windows build)
+- **Found:** packing the Sierra installer: "FeatherPDF.exe has no build date in its version information".
+- **Root cause:** the packer read the build date from the first "Comments" in the app, meant to be the key in the
+  version information. The comments window added the word "Comments" to the app's own texts, earlier in the file.
+- **Fix:** the packer looks for its keys only inside the version information (after its StringFileInfo block).
+- **Tests:** the installer packed (2027.01.01, built 1 January 2027); its payload unpacked as setup.exe reads it: 26
+  files, each the same as in the build.

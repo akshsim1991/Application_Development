@@ -67,6 +67,7 @@ jobs:
           data=$(xcrun simctl get_app_container "$udid" com.featherpdf.ios data)
           mkdir -p "$data/Documents"
           python3 tests/android/make_test_pdf.py "$data/Documents/in.pdf"
+          python3 tests/make_invoice.py "$data/Documents/invoice.pdf" || true
           xcrun simctl launch "$udid" com.featherpdf.ios --selftest
           done=0
           for i in $(seq 1 90); do
@@ -107,6 +108,16 @@ jobs:
           wide = all(float(x.MediaBox[2]) > float(x.MediaBox[3]) for x in bk.pages)
           pok = len(bk.pages) == 2 and wide and len(po.pages) >= 4 and len(pc.pages) == 3 and all("/Annots" not in x for x in pc.pages)
           print(("  ok   " if pok else "  FAIL ") + f"printing: booklet {len(bk.pages)} sheets (sideways {wide}), poster {len(po.pages)} sheets, print copy {len(pc.pages)} pages with the comments drawn in")
+          import os
+          if os.path.exists("sim-check/einvoice.pdf"):
+              try:
+                  fx = pikepdf.open("sim-check/einvoice.pdf"); fs = fx.attachments["factur-x.xml"].obj
+                  xml = fx.attachments["factur-x.xml"].get_file().read_bytes()
+                  eok = fs.AFRelationship == "/Alternative" and fx.open_metadata().get("pdfaid:part") == "3" and b"<ram:GrandTotalAmount>2820.30</ram:GrandTotalAmount>" in xml
+              except Exception as e:
+                  eok = False; print("   ", e)
+              print(("  ok   " if eok else "  FAIL ") + "the e-invoice made on the iPhone: PDF/A-3 with factur-x.xml as its Alternative, the total 2820.30")
+              ok = ok and eok
           sys.exit(0 if ok and pok else 1)
           PY
           python3 tests/android/files_check.py sim-check "Edited on iPhone."

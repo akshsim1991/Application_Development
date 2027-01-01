@@ -49,5 +49,6 @@ Image.new("RGB", (1240, 1754), (250, 250, 245)).save(f"{w}/camera.jpg", quality=
 p = pikepdf.open(f"{w}/plain.pdf")
 p.save(f"{w}/locked.pdf", encryption=pikepdf.Encryption(user="s3cret", owner="owner-pw", R=6))
 PY
+python3 "$root/tests/make_invoice.py" "$work/invoice.pdf" >/dev/null
 FEATHER_PDFIUM="$root/third_party/pdfium-linux/lib/libpdfium.so" \
   java -Djava.library.path="$build" -cp "$work/classes" BridgeCheck "$work"

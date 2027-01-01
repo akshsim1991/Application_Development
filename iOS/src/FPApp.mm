@@ -8,6 +8,7 @@
 #import "FPViewer.h"
 #import "FPComments.h"
 #import "FPReading.h"
+#import "FPInvoice.h"
 #import "FPPagesView.h"
 #import "FPFiles.h"
 #import "FPScan.h"
@@ -475,6 +476,44 @@
         [v dismissViewControllerAnimated:NO completion:nil];
         reading = nil;
     }];
+    // ---- e-invoices: one made of an ordinary invoice, opened, then read back and checked ----
+    NSString* invoice = [[_in stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"invoice.pdf"];
+    if ([NSFileManager.defaultManager fileExistsAtPath:invoice]) {
+        __block FPInvoiceController* inv = nil;
+        __block NSInteger tabsBefore = 0;
+        [self step:@"e-invoice: an ordinary invoice" do:^{ tabsBefore = v.tabCount; [v openPath:invoice]; }];
+        [self step:@"e-invoice form" when:^BOOL { return v.tabCount == tabsBefore + 1 && v.document != NULL && v.document != doc; } do:^{
+            inv = [v showInvoice];
+            [me check:[NSString stringWithFormat:@"no e-invoice inside, the form offered (%@)", inv.shown.count > 5 ? inv.shown[5] : @""]
+                   ok:inv.shown.count == 7 && [inv.shown[0] isEqualToString:@"0"]];
+        }];
+        [self step:@"e-invoice form read" when:^BOOL { return inv.isViewLoaded; } do:^{
+            NSString* t = inv.textView.text;
+            [me check:@"the invoice's fields and its three lines read" ok:[t containsString:@"Invoice number: 2024-017\n"] && [t componentsSeparatedByString:@"\nLine: "].count == 4];
+            [me shot:@"08-einvoice-form"];
+        }];
+        [self step:@"e-invoice made" do:^{
+            NSString* made = [inv makeNow];
+            [me check:@"made and opened in a tab" ok:made != nil];
+            if (made) [NSFileManager.defaultManager copyItemAtPath:made toPath:[self->_out stringByAppendingPathComponent:@"einvoice.pdf"] error:nil];
+            inv = nil;
+        }];
+        [self step:@"e-invoice read back" when:^BOOL { return v.tabCount == tabsBefore + 2 && v.presentedViewController == nil && v.document != NULL; } do:^{
+            inv = [v showInvoice];
+            NSArray<NSString*>* s = inv.shown;
+            [me check:[NSString stringWithFormat:@"an e-invoice inside, nothing wrong (%@)", s.count > 5 ? s[5] : @""]
+                   ok:s.count == 7 && [s[0] isEqualToString:@"1"] && [s[1] isEqualToString:@"1"] && [s[2] isEqualToString:@"0"]];
+        }];
+        [self step:@"e-invoice picture" when:^BOOL { return inv.isViewLoaded; } do:^{
+            [me shot:@"08-einvoice"];
+            [v dismissViewControllerAnimated:NO completion:nil];
+            inv = nil;
+            [v closeTab:v.tabCount - 1];
+            [v closeTab:v.tabCount - 1];
+            [v switchToTab:0];
+            [me check:@"back to the first document" ok:v.tabCount == tabsBefore && v.document == doc];
+        }];
+    }
     [self step:@"find" do:^{
         [v runSearch:@"Edited"];
         [me check:[NSString stringWithFormat:@"finding shows the matches (%lu)", (unsigned long)v.pagesView.matches.count] ok:v.pagesView.matches.count > 0];

@@ -1459,7 +1459,8 @@ void einvoiceDialog(Document& d) {
     SetCursor(old);
     if (!made) { MessageBoxW(app.wnd, (L"The e-invoice could not be made.\n\n" + err).c_str(), kAppName, MB_OK | MB_ICONWARNING); return; }
     std::wstring path;
-    if (!pickSaveFile(L"Save the e-invoice as", L"PDF files (*.pdf)\0*.pdf\0", L"pdf", base + L" (e-invoice).pdf", path)) return;
+    if (const wchar_t* to = _wgetenv(L"FEATHER_UI_EINVOICE_TO")) path = to;   // the build check
+    else if (!pickSaveFile(L"Save the e-invoice as", L"PDF files (*.pdf)\0*.pdf\0", L"pdf", base + L" (e-invoice).pdf", path)) return;
     if (Document::writeFile(path, out) != SaveResult::Ok) { MessageBoxW(app.wnd, L"The e-invoice could not be saved there.", kAppName, MB_OK | MB_ICONWARNING); return; }
     openFile(path);
     notice(L"E-invoice saved: a PDF/A-3 with its Factur-X XML inside.");

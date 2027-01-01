@@ -506,5 +506,43 @@ except Exception as e:
     print(f"  note comments.pdf not readable: {e}", flush=True)
 check("comments: the reply and the resolved mark are kept in the saved file", ok)
 
+# ---- E-invoice: an ordinary invoice made into a Factur-X PDF/A-3 from the command palette, then read back ----
+invoice, made = os.path.join(out, "invoice.pdf"), os.path.join(out, "einvoice.pdf")
+subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "make_invoice.py"), invoice], capture_output=True)
+check("e-invoice: the sample invoice was made", os.path.exists(invoice))
+if os.path.exists(invoice):
+    p = subprocess.Popen([exe, invoice], env=dict(os.environ, FEATHER_UI_EINVOICE_TO=made))
+    for _ in range(60):
+        time.sleep(1)
+        if window(): break
+    time.sleep(3)
+    hh = window()[0][0] if window() else None
+    if hh: u.ShowWindow(hh, 3); u.SetForegroundWindow(hh); time.sleep(2)
+    key(0x11, 0x4B); typed("E-invoice"); time.sleep(0.5); key(0x0D); time.sleep(4)
+    dlg = u.FindWindowW("#32770", "Make an e-invoice (Factur-X / ZUGFeRD)")
+    shot("80-einvoice-form", log=True)
+    check("e-invoice: the form to make one opens", bool(dlg))
+    if dlg:
+        form = text_in(u.GetDlgItem(dlg, 501))
+        check(f"e-invoice: the invoice read from the page ({form[:60]!r}, {form.count(chr(10) + 'Line: ')} lines)",
+              "Invoice number: 2024-017" in form and form.count("\nLine: ") == 3)
+        u.SendMessageW(u.GetDlgItem(dlg, 1), 0x00F5, 0, 0); time.sleep(8)    # BM_CLICK: Make
+    ok = False
+    try:
+        with pikepdf.open(made) as fx:
+            fs = fx.attachments["factur-x.xml"].obj
+            xml = fx.attachments["factur-x.xml"].get_file().read_bytes()
+            ok = fs.AFRelationship == "/Alternative" and fx.open_metadata().get("pdfaid:part") == "3" and b"<ram:GrandTotalAmount>2820.30</ram:GrandTotalAmount>" in xml
+    except Exception as e:
+        print(f"  note einvoice.pdf not readable: {e}", flush=True)
+    check("e-invoice: made, a PDF/A-3 with factur-x.xml as its Alternative, the total 2820.30", ok)
+    shot("81-einvoice-opened")
+    key(0x11, 0x4B); typed("E-invoice"); time.sleep(0.5); key(0x0D); time.sleep(4)   # the made file, opened in a tab
+    dlg = u.FindWindowW("#32770", "E-invoice")
+    shot("82-einvoice", log=True)
+    check("e-invoice: read back, the view opens", bool(dlg))
+    if dlg: u.SendMessageW(u.GetDlgItem(dlg, 2), 0x00F5, 0, 0); time.sleep(1)   # Cancel
+    close_app(p)
+
 print("ALL PASSED" if fails == 0 else f"{fails} FAILED", flush=True)
 sys.exit(1 if fails else 0)

@@ -2,6 +2,7 @@
 #import "FPViewer.h"
 #import "FPComments.h"
 #import "FPReading.h"
+#import "FPInvoice.h"
 #import "FPFiles.h"
 #import "FPSettings.h"
 #import "FPSheets.h"
@@ -361,6 +362,15 @@
     return r;
 }
 
+- (FPInvoiceController*)showInvoice {
+    if (!self.document) return nil;
+    FPInvoiceController* c = [[FPInvoiceController alloc] initWithViewer:self];
+    UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:c];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    [self presentViewController:nav animated:YES completion:nil];
+    return c;
+}
+
 - (FPCommentsController*)showComments {
     FPDoc d = self.document;
     if (!d) return nil;
@@ -419,6 +429,7 @@
         [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
             act(@"Reading mode", @"text.justify.left", ^{ [me showReading]; }),
             act(@"Comments…", @"text.bubble", ^{ [me showComments]; }),
+            act(@"E-invoice (ZUGFeRD / Factur-X)…", @"doc.text.magnifyingglass", ^{ [me showInvoice]; }),
             act(@"Find and blur out…", @"eye.slash", ^{ [me findAndBlur]; }),
             act(@"Find sensitive information…", @"person.text.rectangle", ^{ [me findSensitive]; }),
             redact,

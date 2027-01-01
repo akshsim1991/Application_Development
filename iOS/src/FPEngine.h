@@ -157,6 +157,19 @@ typedef NS_ENUM(int, FPExport) { FPExportPNG = 0, FPExportJPEG = 1, FPExportText
 /// A page's blocks in reading order; page numbers in the margins and words over pictures left out.
 + (NSArray<FPReadingBlock*>*)readingPage:(FPDoc)doc page:(int)page body:(double)body;
 
+// ---- e-invoices (ZUGFeRD / Factur-X, shared/einvoice): the one inside shown and checked, or one made of an invoice ----
+/// {present, readable, errors, warnings, the file's name, a one-sentence headline, the invoice in words and the check}
++ (NSArray<NSString*>*)invoiceShow:(FPDoc)doc;
++ (nullable NSData*)invoiceXml:(FPDoc)doc;
+/// The invoice and its check as a PDF report.
++ (nullable NSData*)invoiceReport:(FPDoc)doc;
+/// The form ("Name: value" lines) read from an ordinary invoice's pages, to check and correct before making one.
++ (NSString*)invoiceDraft:(FPDoc)doc;
+/// What is wrong with an edited form, one problem a line; empty when it can be made.
++ (NSString*)invoiceFormProblems:(NSString*)form;
+/// A Factur-X PDF/A-3 made of the document and the form, or nil with `error` saying why not.
++ (nullable NSData*)invoiceMake:(FPDoc)doc form:(NSString*)form error:(NSString* _Nullable * _Nullable)error;
+
 // ---- printing (shared/impose): the sheets handed to the system's print window ----
 /// The pages as they print: comments, drawings and filled fields made part of them.
 + (nullable NSData*)printCopy:(FPDoc)doc;

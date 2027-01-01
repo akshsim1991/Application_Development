@@ -41,7 +41,7 @@ jobs:
       - name: The toolbar, driven with the mouse
         shell: pwsh
         run: |
-          pip install --quiet pillow pikepdf pdfminer.six
+          pip install --quiet pillow pikepdf pdfminer.six reportlab
           python tests/windows/uicheck.py "$PWD\app\FeatherPDF.exe" "$PWD\app\in.pdf" "$PWD\ui"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: The Office add-in (a fake Word, Excel and PowerPoint; no Office on the runner)

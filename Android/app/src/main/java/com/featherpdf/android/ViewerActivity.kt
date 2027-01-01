@@ -872,6 +872,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         menu.add(0, M_READING, 1, "Reading mode").setIcon(android.R.drawable.ic_menu_view).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         menu.add(0, M_BLUR_FIND, 9, "Find and blur out…")
         menu.add(0, M_SENSITIVE, 9, "Find sensitive information…")
+        menu.add(0, M_EINVOICE, 9, "E-invoice (ZUGFeRD / Factur-X)…")
         menu.add(0, M_REDACT, 9, "Redact the marked areas…")
         menu.add(0, M_SCAN, 13, "Scan with the camera…")
         menu.add(0, M_OPEN, 13, "Open another PDF…")
@@ -889,7 +890,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
     private fun updateMenus() {
         val m = menuRef ?: return
         val open = doc != 0L
-        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_RENAME, M_EXPORT, M_BLUR_FIND, M_SENSITIVE, M_COMMENTS, M_PRINT, M_READING))
+        for (id in listOf(M_FIND, M_SAVE, M_SAVE_AS, M_SHARE, M_GOTO, M_BOOKMARKS, M_PAGES, M_ROTATE, M_DELETE, M_CLOSE_TAB, M_RENAME, M_EXPORT, M_BLUR_FIND, M_SENSITIVE, M_COMMENTS, M_PRINT, M_READING, M_EINVOICE))
             m.findItem(id)?.isEnabled = open
         m.findItem(M_REDACT)?.isEnabled = open && Engine.redactionMarks(doc).isNotEmpty()
         m.findItem(M_UNDO)?.isEnabled = open && Engine.canUndo(doc)
@@ -921,6 +922,7 @@ class ViewerActivity : Activity(), DocumentView.Listener {
             M_COMMENTS -> showComments()
             M_PRINT -> printing.show()
             M_READING -> reading.show()
+            M_EINVOICE -> einvoice.show()
             M_REDACT -> applyRedactions()
             M_SCAN -> startScan()
             M_SETTINGS -> Settings.show(this)
@@ -1446,6 +1448,9 @@ class ViewerActivity : Activity(), DocumentView.Listener {
     /** Reading mode: the text reflowed to the screen (Reading.kt). */
     val reading by lazy { Reading(this) }
 
+    /** E-invoices: the one inside shown and checked, or one made of an ordinary invoice (EInvoice.kt). */
+    val einvoice by lazy { EInvoice(this) }
+
     /** Print, Print as a booklet, Print as a poster (Printing.kt). */
     val printing by lazy { Printing(this) }
 
@@ -1510,6 +1515,14 @@ class ViewerActivity : Activity(), DocumentView.Listener {
     }
 
     private var afterSaveAs: (() -> Unit)? = null
+    private var pendingFile: ByteArray? = null
+
+    /** Asks where to keep `bytes` (a file of type `mime`, `title` suggested) and writes them there (the e-invoice's XML, a made e-invoice). */
+    fun saveFileAs(mime: String, title: String, bytes: ByteArray) {
+        pendingFile = bytes
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, title)
+        runCatching { startActivityForResult(i, REQ_CREATE) }.onFailure { Toast.makeText(this, "No place to save to.", Toast.LENGTH_LONG).show() }
+    }
 
     private fun saveAs(then: (() -> Unit)? = null) {
         afterSaveAs = then
@@ -1524,6 +1537,14 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         if (requestCode == REQ_SAVE_AS && resultCode == RESULT_OK) data?.data?.let { u ->
             runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
             save(u, afterSaveAs)
+        }
+        if (requestCode == REQ_CREATE && resultCode == RESULT_OK) data?.data?.let { u ->
+            val bytes = pendingFile ?: return@let
+            pendingFile = null
+            io.execute {
+                val ok = runCatching { contentResolver.openOutputStream(u, "w")!!.use { it.write(bytes) } }.isSuccess
+                main.post { Toast.makeText(this, if (ok) "Saved." else "The file could not be saved there.", Toast.LENGTH_LONG).show() }
+            }
         }
         if (requestCode == REQ_SCAN && resultCode == RESULT_OK) data?.getStringExtra(ScanActivity.EXTRA_RESULT)?.let { openUri(Uri.fromFile(File(it))) }
         if (requestCode == REQ_OPEN && resultCode == RESULT_OK && data != null) {   // + : each chosen PDF in a tab
@@ -1626,7 +1647,8 @@ class ViewerActivity : Activity(), DocumentView.Listener {
         private const val M_SETTINGS = 13; private const val M_PAGES = 14; private const val M_OPEN = 15; private const val M_CLOSE_TAB = 16
         private const val REQ_OPEN = 2
         private const val REQ_SCAN = 3
+        private const val REQ_CREATE = 4
         private const val M_EXPORT = 17; private const val M_BLUR_FIND = 18; private const val M_SENSITIVE = 19; private const val M_REDACT = 20
-        private const val M_SCAN = 21; private const val M_RENAME = 22; private const val M_COMMENTS = 23; private const val M_PRINT = 24; private const val M_READING = 25
+        private const val M_SCAN = 21; private const val M_RENAME = 22; private const val M_COMMENTS = 23; private const val M_PRINT = 24; private const val M_READING = 25; private const val M_EINVOICE = 26
     }
 }

@@ -10,6 +10,7 @@
 #include "annot.hpp"
 #include "blur.hpp"
 #include "document.hpp"
+#include "einvoice.hpp"
 #include "equation.hpp"
 #include "exporter.hpp"
 #include "filename.hpp"
@@ -730,6 +731,43 @@ static impose::PosterOptions posterOptions(int page, int across, double scale, C
     const std::wstring body = about::body(L"iPhone and iPad", L"your iPhone or iPad");
     const size_t at = body.find(L"Created by:");
     return ns(at == std::wstring::npos ? body : body.substr(at));
+}
+
++ (NSArray<NSString*>*)invoiceShow:(FPDoc)doc {
+    LOCK;
+    if (!doc) return @[];
+    const einvoice::Shown v = einvoice::show(docOf(doc)->d);
+    return @[ v.present ? @"1" : @"0", v.readable ? @"1" : @"0", @(v.errors).stringValue, @(v.warnings).stringValue, ns(v.fileName), ns(v.headline), ns(v.text) ];
+}
+
++ (NSData*)invoiceXml:(FPDoc)doc {
+    LOCK;
+    if (!doc) return nil;
+    const einvoice::Shown v = einvoice::show(docOf(doc)->d);
+    return v.present ? [NSData dataWithBytes:v.xml.data() length:v.xml.size()] : nil;
+}
+
++ (NSData*)invoiceReport:(FPDoc)doc {
+    LOCK;
+    std::vector<unsigned char> pdf;
+    if (!doc || !einvoice::reportPdf(docOf(doc)->d, pdf)) return nil;
+    return [NSData dataWithBytes:pdf.data() length:pdf.size()];
+}
+
++ (NSString*)invoiceDraft:(FPDoc)doc {
+    LOCK;
+    return doc ? ns(einvoice::draft(docOf(doc)->d)) : @"";
+}
+
++ (NSString*)invoiceFormProblems:(NSString*)form { return ns(einvoice::formProblems(ws(form))); }
+
++ (NSData*)invoiceMake:(FPDoc)doc form:(NSString*)form error:(NSString**)error {
+    LOCK;
+    std::vector<unsigned char> pdf;
+    std::wstring err = L"No document.";
+    if (doc && einvoice::makeFromForm(docOf(doc)->d, ws(form), pdf, err)) return [NSData dataWithBytes:pdf.data() length:pdf.size()];
+    if (error) *error = ns(err);
+    return nil;
 }
 
 + (NSString*)feedbackAddress { return ns(about::kFeedbackAddress); }

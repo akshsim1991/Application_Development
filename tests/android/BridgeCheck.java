@@ -199,6 +199,30 @@ public class BridgeCheck {
         check("the pages as they print", pc != null && pc.length > 500);
         check("the document itself is not changed by printing", Engine.pageCount(d) > 0);
 
+        System.out.println("e-invoices (ZUGFeRD / Factur-X)");
+        long iv = Engine.open(w + "/invoice.pdf", "", r);
+        check("an ordinary invoice opens", iv != 0);
+        String[] s0 = Engine.invoiceShow(iv);
+        check("it has no e-invoice inside (" + (s0.length > 5 ? s0[5] : "") + ")", s0.length == 7 && s0[0].equals("0") && Engine.invoiceXml(iv) == null);
+        String form = Engine.invoiceDraft(iv);
+        check("its fields read from the page", form.contains("Invoice number: 2024-017\n") && form.contains("Line: Etiketten-Gestaltung | 12 | HUR | 95.00 | 19 | S"));
+        check("a form without the invoice's number cannot be made", !Engine.invoiceFormProblems(form.replace("Invoice number: 2024-017", "Invoice number: ")).isEmpty());
+        check("the form as read can be made", Engine.invoiceFormProblems(form).isEmpty());
+        String[] ierr = new String[1];
+        byte[] fx = Engine.invoiceMake(iv, form, ierr);
+        check("made (" + (fx == null ? ierr[0] : fx.length + " bytes") + ")", fx != null && fx.length > 1000);
+        long fd = 0;
+        if (fx != null) { java.nio.file.Files.write(java.nio.file.Paths.get(w + "/fx.pdf"), fx); fd = Engine.open(w + "/fx.pdf", "", r); }
+        String[] s1 = fd == 0 ? new String[0] : Engine.invoiceShow(fd);
+        check("read back: an e-invoice, nothing wrong (" + (s1.length > 5 ? s1[5] : "") + ")", s1.length == 7 && s1[0].equals("1") && s1[1].equals("1") && s1[2].equals("0") && s1[4].equals("factur-x.xml"));
+        check("shown in words", s1.length == 7 && s1[6].contains("Brauerei Sonnenberg KG") && s1[6].contains("2820.30"));
+        byte[] xml = fd == 0 ? null : Engine.invoiceXml(fd);
+        check("its XML", xml != null && new String(xml, java.nio.charset.StandardCharsets.UTF_8).contains("<ram:GrandTotalAmount>2820.30</ram:GrandTotalAmount>"));
+        byte[] irep = fd == 0 ? null : Engine.invoiceReport(fd);
+        check("its report", irep != null && irep.length > 1000);
+        if (fd != 0) Engine.close(fd);
+        Engine.close(iv);
+
         System.out.println("comments: replies, resolved, filters");
         String[] cm = Engine.comments(d, 0, "", "", -1, "");
         check("the comments listed (" + (cm.length - 3) + " of " + cm[2] + "), their kinds (" + cm[1].replace('\u001F', ';') + ")",

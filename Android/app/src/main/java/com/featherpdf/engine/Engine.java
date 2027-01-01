@@ -170,6 +170,19 @@ public final class Engine {
     /** Who made Feather PDF, its history, credits and how to write to the developer (shared with the desktop apps). */
     public static native String aboutCredits();
     public static native String feedbackAddress();
+
+    /** E-invoice inside the PDF: {present, readable, errors, warnings, file name, headline, the invoice in words and the check}. */
+    public static native String[] invoiceShow(long doc);
+    /** The e-invoice's XML, or null when there is none. */
+    public static native byte[] invoiceXml(long doc);
+    /** The e-invoice and its check as a PDF report, or null. */
+    public static native byte[] invoiceReport(long doc);
+    /** The form ("Name: value" lines) read from an ordinary invoice's pages, to check and correct before making one. */
+    public static native String invoiceDraft(long doc);
+    /** What is wrong with an edited form, one problem a line; empty when it can be made. */
+    public static native String invoiceFormProblems(String form);
+    /** A Factur-X PDF/A-3 made of the document and the form, or null with error[0] saying why not. */
+    public static native byte[] invoiceMake(long doc, String form, String[] error);
     // ---- reading mode: the text reflowed to the screen's width ----
     public static final int BLOCK_HEADING = 0, BLOCK_PARAGRAPH = 1, BLOCK_BULLET = 2, BLOCK_TABLE = 3, BLOCK_FIGURE = 4;
     /** The body text's size (points), from the first pages: what makes a line a heading. */

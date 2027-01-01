@@ -31,6 +31,7 @@ add_executable(FeatherPDFiOS MACOSX_BUNDLE
   src/FPApp.mm
   src/FPComments.mm
   src/FPReading.mm
+  src/FPInvoice.mm
   src/FPEngine.mm
   src/FPFiles.mm
   src/FPPagesView.mm

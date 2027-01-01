@@ -266,6 +266,38 @@ class SelfTest(private val a: ViewerActivity, private val out: File) {
             if (a.reading.isOpen) a.onBackPressed()
             check("Back closes reading mode, the document still open", !a.reading.isOpen && !a.isFinishing)
         }
+        // ---- e-invoices: one made of an ordinary invoice, opened, then read back and checked ----
+        val invoice = File(File(a.intent.getStringExtra(ViewerActivity.EXTRA_PATH) ?: "").parentFile, "invoice.pdf")
+        if (invoice.exists()) {
+            step("e-invoice: an ordinary invoice") { a.openPathInTab(invoice.path) }
+            stepWhen("e-invoice form", { a.tabCount == 2 && a.documentHandle != 0L && a.documentHandle != doc }) {
+                a.einvoice.show()
+                val s = a.einvoice.shown
+                check("no e-invoice inside, the form offered (${s.getOrNull(5)})", s.getOrNull(0) == "0" && a.einvoice.formBox?.text?.contains("Invoice number: 2024-017") == true)
+                check("the invoice's three lines read", (a.einvoice.formBox?.text?.split("\nLine: ")?.size ?: 0) == 4)
+            }
+            step("e-invoice form picture") { shot("08-einvoice-form") }
+            step("e-invoice made") {
+                val form = a.einvoice.formBox?.text?.toString() ?: ""
+                a.einvoice.dialog?.dismiss()
+                val f = a.einvoice.make(form, askWhere = false)
+                check("made and opened in a tab", f != null && f.length() > 1000)
+                f?.copyTo(File(out, "einvoice.pdf"), overwrite = true)
+            }
+            stepWhen("e-invoice read back", { a.tabCount == 3 && a.documentHandle != 0L }) {
+                a.einvoice.show()
+                val s = a.einvoice.shown
+                check("an e-invoice inside, nothing wrong (${s.getOrNull(5)})", s.getOrNull(0) == "1" && s.getOrNull(1) == "1" && s.getOrNull(2) == "0")
+            }
+            step("e-invoice picture") { shot("08-einvoice") }
+            step("e-invoice closed") {
+                a.einvoice.dialog?.dismiss()
+                a.closeTab(2)
+                a.closeTab(1)
+                a.switchTo(0)
+                check("back to the first document", a.tabCount == 1 && a.documentHandle == doc)
+            }
+        }
         step("save") {
             val bytes = Engine.bytesToSave(doc)
             check("the document is written", bytes != null && bytes.size > 500)

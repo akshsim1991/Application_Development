@@ -15,6 +15,7 @@
 #include "blur.hpp"
 #include "crypto.hpp"
 #include "document.hpp"
+#include "einvoice.hpp"
 #include "equation.hpp"
 #include "exporter.hpp"
 #include "filename.hpp"
@@ -1032,6 +1033,47 @@ JNIEXPORT jboolean FN(addPressureInk)(JNIEnv* env, jclass, jlong h, jint page, j
     std::vector<double> ps;
     for (jsize k = 0; k < m; ++k) { pts.push_back({f[2 * k], f[2 * k + 1]}); ps.push_back(std::clamp(static_cast<double>(pr[k]), 0.0, 1.0)); }
     return annot::addPressureInk(docOf(h)->d, page, pts, ps, colorref(color), width) ? JNI_TRUE : JNI_FALSE;
+}
+
+// ---- e-invoices (ZUGFeRD / Factur-X): the invoice inside shown and checked, or one made of an ordinary invoice ----
+// present, readable, errors, warnings, the file's name, a one-sentence headline, the invoice in words and the check
+JNIEXPORT jobjectArray FN(invoiceShow)(JNIEnv* env, jclass, jlong h) {
+    LOCK;
+    if (!h) return strings(env, {});
+    const einvoice::Shown v = einvoice::show(docOf(h)->d);
+    return strings(env, {v.present ? L"1" : L"0", v.readable ? L"1" : L"0", std::to_wstring(v.errors), std::to_wstring(v.warnings), v.fileName, v.headline, v.text});
+}
+
+JNIEXPORT jbyteArray FN(invoiceXml)(JNIEnv* env, jclass, jlong h) {
+    LOCK;
+    if (!h) return nullptr;
+    const einvoice::Shown v = einvoice::show(docOf(h)->d);
+    if (!v.present) return nullptr;
+    return jbytes(env, std::vector<unsigned char>(v.xml.begin(), v.xml.end()));
+}
+
+JNIEXPORT jbyteArray FN(invoiceReport)(JNIEnv* env, jclass, jlong h) {
+    LOCK;
+    std::vector<unsigned char> pdf;
+    if (!h || !einvoice::reportPdf(docOf(h)->d, pdf)) return nullptr;
+    return jbytes(env, pdf);
+}
+
+JNIEXPORT jstring FN(invoiceDraft)(JNIEnv* env, jclass, jlong h) {
+    LOCK;
+    return jstr(env, h ? einvoice::draft(docOf(h)->d) : std::wstring());
+}
+
+JNIEXPORT jstring FN(invoiceFormProblems)(JNIEnv* env, jclass, jstring form) { return jstr(env, einvoice::formProblems(wstr(env, form))); }
+
+// The Factur-X PDF/A-3 made of the document and the edited form; null with error[0] saying why not.
+JNIEXPORT jbyteArray FN(invoiceMake)(JNIEnv* env, jclass, jlong h, jstring form, jobjectArray error) {
+    LOCK;
+    std::vector<unsigned char> pdf;
+    std::wstring err = L"No document.";
+    if (h && einvoice::makeFromForm(docOf(h)->d, wstr(env, form), pdf, err)) return jbytes(env, pdf);
+    if (error && env->GetArrayLength(error) > 0) env->SetObjectArrayElement(error, 0, jstr(env, err));
+    return nullptr;
 }
 
 JNIEXPORT jstring FN(feedbackAddress)(JNIEnv* env, jclass) { return jstr(env, about::kFeedbackAddress); }

@@ -46,6 +46,7 @@ echo "note the photograph's page corners: $corners"
 adb shell mkdir -p "$dir"
 adb push "$out/in.pdf" "$dir/in.pdf" >/dev/null
 adb push "$out/camera.jpg" "$dir/camera.jpg" >/dev/null
+python3 "$root/tests/make_invoice.py" "$out/invoice.pdf" >/dev/null && adb push "$out/invoice.pdf" "$dir/invoice.pdf" >/dev/null
 adb shell rm -rf "$dir/selftest"
 adb logcat -c
 adb shell am start -W -n $pkg/.ViewerActivity \
@@ -111,6 +112,16 @@ print(("  ok   " if bok else "  FAIL ") + f"printing: booklet {len(bk.pages)} sh
 ok = ok and bok
 print(("  ok   " if cok else "  FAIL ") + f"the comment's replies and its resolved mark are in the file: {replies}, {marked}")
 ok = ok and cok
+ev = os.path.join(d, "einvoice.pdf")
+if os.path.exists(os.path.join(os.path.dirname(d), "invoice.pdf")) or os.path.exists(ev):
+    try:
+        fx = pikepdf.open(ev); fs = fx.attachments["factur-x.xml"].obj
+        xml = fx.attachments["factur-x.xml"].get_file().read_bytes()
+        eok = fs.AFRelationship == "/Alternative" and fx.open_metadata().get("pdfaid:part") == "3" and b"<ram:GrandTotalAmount>2820.30</ram:GrandTotalAmount>" in xml
+    except Exception as e:
+        eok = False; print("   ", e)
+    print(("  ok   " if eok else "  FAIL ") + "the e-invoice made on the phone: PDF/A-3 with factur-x.xml as its Alternative, the total 2820.30")
+    ok = ok and eok
 sys.exit(0 if ok else 1)
 PY
 python3 "$root/tests/android/files_check.py" "$out/selftest" "Edited on Android." || fail=1

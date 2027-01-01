@@ -262,7 +262,8 @@ class Reading(private val a: ViewerActivity) {
     private fun renderArea(d: Long, page: Int, box: FloatArray, width: Int): Bitmap? {
         val sizes = Engine.pageSizes(d) ?: return null
         if (page * 2 + 1 >= sizes.size) return null
-        val pw = sizes[page * 2], ph = sizes[page * 2 + 1]
+        val pw = sizes[page * 2]
+        val ph = sizes[page * 2 + 1]
         val c = Engine.pageToDevice(d, page, pw.roundToInt(), ph.roundToInt(), floatArrayOf(box[0], box[1], box[2], box[3])) ?: return null
         val x0 = min(c[0], c[2]); val x1 = max(c[0], c[2]); val y0 = min(c[1], c[3]); val y1 = max(c[1], c[3])
         if (x1 - x0 < 1 || y1 - y0 < 1) return null
